@@ -1,0 +1,34 @@
+# --- dépendances et secrets
+vendor
+node_modules
+.env
+.env.*
+
+# --- Git et éditeur
+.git
+.gitattributes
+.idea
+.vscode
+.editorconfig
+
+# --- fichiers Laravel inutiles dans l'image (front, assistants IA, doc)
+package.json
+vite.config.js
+.npmrc
+AGENTS.md
+CLAUDE.md
+README.md
+docs
+
+# --- fichiers générés
+storage/logs/*
+storage/framework/cache/*
+storage/framework/sessions/*
+storage/framework/views/*
+bootstrap/cache/*.php
+database/*.sqlite
+
+# --- Docker
+Dockerfile
+.dockerignore
+
