@@ -1,0 +1,45 @@
+# Charge automatiquement en developpement (docker compose up)
+services:
+  agents-api:
+    build:
+      target: development
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    ports: ["${AGENTS_API_PORT:-8000}:8000"]
+    volumes:
+      - ./agents/app:/app/app
+      - ./agents/tests:/app/tests
+      - ./agents/knowledge:/app/knowledge
+
+  agents-worker:
+    build:
+      target: development
+    volumes:
+      - ./agents/app:/app/app
+      - ./agents/knowledge:/app/knowledge
+
+  postgres:
+    ports: ["5432:5432"]
+
+  qdrant:
+    ports: ["6333:6333"]   # dashboard : http://localhost:6333/dashboard
+
+  prometheus:
+    ports: ["9090:9090"]
+
+  grafana:
+    ports: ["3000:3000"]
+
+  # Faux serveur SMTP pour tester les emails (UI : http://localhost:8025)
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ["8025:8025", "1025:1025"]
+    networks: [intelliops-net]
+
+  # LLM local (bonus) : docker compose --profile llm up
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["llm"]
+    ports: ["11434:11434"]
+    volumes:
+      - ollama_data:/root/.ollama
+    networks: [intelliops-net]

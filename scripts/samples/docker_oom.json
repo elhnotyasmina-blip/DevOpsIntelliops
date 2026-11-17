@@ -1,0 +1,11 @@
+{
+  "id": "EVT-00125",
+  "timestamp": "2026-10-05T10:02:11Z",
+  "source": "DOCKER",
+  "component": "backend",
+  "environment": "production",
+  "event_type": "CONTAINER_RESTART",
+  "severity": "HIGH",
+  "message": "Le conteneur backend a ete arrete en raison d'un manque de memoire (OOMKilled, restarts=14)",
+  "status": "NEW"
+}

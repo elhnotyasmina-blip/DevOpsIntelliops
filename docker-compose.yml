@@ -1,0 +1,86 @@
+# Base commune (aucun port publie : voir override en dev).
+name: intelliops
+
+x-agents-common: &agents-common
+  image: intelliops/agents:${IMAGE_TAG:-latest}
+  env_file: .env
+  depends_on:
+    postgres:
+      condition: service_healthy
+    qdrant:
+      condition: service_started
+  networks: [intelliops-net]
+
+services:
+  agents-api:
+    <<: *agents-common
+    build:
+      context: ./agents
+      target: production
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  agents-worker:
+    <<: *agents-common
+    build:
+      context: ./agents
+      target: production
+    command: ["python", "-m", "app.worker"]
+    healthcheck:
+      disable: true
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [intelliops-net]
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    volumes:
+      - qdrant_data:/qdrant/storage
+    networks: [intelliops-net]
+
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    networks: [intelliops-net]
+
+  grafana:
+    image: grafana/grafana:latest
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    depends_on: [prometheus]
+    networks: [intelliops-net]
+
+  # Backend / frontend : a ajouter par les equipes concernees, rattaches a intelliops-net.
+
+networks:
+  intelliops-net:
+    name: intelliops-net
+
+volumes:
+  pgdata:
+  qdrant_data:
+  prometheus_data:
+  grafana_data:
+  ollama_data:
