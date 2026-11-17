@@ -1,7 +1,17 @@
 <?php
 
+use App\Modules\Incidents\Providers\IncidentsServiceProvider;
+use App\Modules\Notifications\Providers\NotificationsServiceProvider;
+use App\Modules\Sources\Providers\SourcesServiceProvider;
+use App\Modules\Users\Providers\UsersServiceProvider;
 use App\Providers\AppServiceProvider;
 
 return [
     AppServiceProvider::class,
+
+    // Modules métier
+    UsersServiceProvider::class,
+    SourcesServiceProvider::class,
+    IncidentsServiceProvider::class,
+    NotificationsServiceProvider::class,
 ];

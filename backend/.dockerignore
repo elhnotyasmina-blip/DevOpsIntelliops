@@ -12,9 +12,6 @@ node_modules
 .editorconfig
 
 # --- fichiers Laravel inutiles dans l'image (front, assistants IA, doc)
-package.json
-vite.config.js
-.npmrc
 AGENTS.md
 CLAUDE.md
 README.md
