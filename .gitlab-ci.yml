@@ -1,0 +1,112 @@
+stages: [lint, test, quality, security, build, scan, publish, deploy]
+
+variables:
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+  IMAGE: "$CI_REGISTRY_IMAGE/agents"
+
+default:
+  cache:
+    paths: [.cache/pip]
+
+#lint:
+#  stage: lint
+#  image: python:3.12-slim
+#  script:
+#    - cd agents && pip install -r requirements-dev.txt
+#    - ruff check app tests
+#    - mypy app
+#
+#unit-tests:
+#  stage: test
+#  image: python:3.12-slim
+#  script:
+#    - cd agents && pip install -r requirements-dev.txt
+#    - pytest
+#  artifacts:
+#    paths: [agents/coverage.xml]
+#    expire_in: 1 week
+#
+#sonarqube:
+#  stage: quality
+#  image:
+#    name: sonarsource/sonar-scanner-cli:latest
+#    entrypoint: [""]
+#  needs: [unit-tests]
+#  script:
+#    - sonar-scanner -Dsonar.host.url="$SONAR_HOST_URL" -Dsonar.token="$SONAR_TOKEN"
+#  allow_failure: true
+#  rules:
+#    - if: $SONAR_TOKEN
+#
+#dependency-audit:
+#  stage: security
+#  image: python:3.12-slim
+#  script:
+#    - pip install pip-audit bandit
+#    - pip-audit -r agents/requirements.txt
+#    - bandit -r agents/app -ll
+#  allow_failure: true
+#
+#trivy-fs:
+#  stage: security
+#  image:
+#    name: aquasec/trivy:latest
+#    entrypoint: [""]
+#  script:
+#    - trivy fs --severity HIGH,CRITICAL --exit-code 0 .
+#  allow_failure: true
+
+build-image:
+  stage: build
+  image: docker:27
+  services: ["docker:27-dind"]
+  variables: { DOCKER_TLS_CERTDIR: "/certs" }
+  script:
+    - docker build --target production -t "$IMAGE:$CI_COMMIT_SHORT_SHA" agents
+    - docker save "$IMAGE:$CI_COMMIT_SHORT_SHA" -o image.tar
+  artifacts:
+    paths: [image.tar]
+    expire_in: 1 day
+
+#trivy-image:
+#  stage: scan
+#  image:
+#    name: aquasec/trivy:latest
+#    entrypoint: [""]
+#  needs: [build-image]
+#  script:
+#    - trivy image --input image.tar --severity HIGH,CRITICAL --exit-code 0
+#  allow_failure: true
+#
+#zap-baseline:
+#  stage: scan
+#  image:
+#    name: ghcr.io/zaproxy/zaproxy:stable
+#    entrypoint: [""]
+#  script:
+#    - zap-baseline.py -t "$ZAP_TARGET_URL" -I
+#  allow_failure: true
+#  rules:
+#    - if: $ZAP_TARGET_URL
+#
+#publish-image:
+#  stage: publish
+#  image: docker:27
+#  services: ["docker:27-dind"]
+#  needs: [build-image]
+#  variables: { DOCKER_TLS_CERTDIR: "/certs" }
+#  script:
+#    - docker load -i image.tar
+#    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+#    - docker push "$IMAGE:$CI_COMMIT_SHORT_SHA"
+#  rules:
+#    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+#
+#deploy-staging:
+#  stage: deploy
+#  image: alpine:3.20
+#  script:
+#    - echo "Deploiement Kubernetes (kubectl apply -k k8s/overlays/staging) - a completer au livrable 2"
+#  when: manual
+#  rules:
+#    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

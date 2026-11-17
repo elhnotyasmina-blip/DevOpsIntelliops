@@ -1,0 +1,11 @@
+{
+  "id": "EVT-00126",
+  "timestamp": "2026-10-05T10:05:00Z",
+  "source": "TRIVY",
+  "component": "backend",
+  "environment": "production",
+  "event_type": "VULNERABILITY",
+  "severity": "CRITICAL",
+  "message": "Vulnerabilite critique detectee dans la bibliotheque lib 1.2.3",
+  "status": "NEW"
+}

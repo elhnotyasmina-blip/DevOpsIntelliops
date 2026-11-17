@@ -1,0 +1,32 @@
+# Usage : docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+services:
+  agents-api:
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1g }
+
+  agents-worker:
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1g }
+
+  qdrant:
+    restart: unless-stopped
+
+  postgres:
+    restart: unless-stopped
+
+  prometheus:
+    restart: unless-stopped
+
+  grafana:
+    restart: unless-stopped
+    ports: ["3000:3000"]
