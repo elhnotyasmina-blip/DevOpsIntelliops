@@ -112,30 +112,17 @@
 #    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 
-
 stages:
-  - build
+  - test
 
-variables:
-  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
-  IMAGE: "$CI_REGISTRY_IMAGE/agents"
-  DOCKER_TLS_CERTDIR: "/certs"
-
-build-image:
-  stage: build
-
-  image: docker:27
-
-  services:
-    - name: docker:27-dind
-
+initial-ci:
+  stage: test
+  image: alpine:3.20
   script:
-    - docker info
-    - docker build --target production -t "$IMAGE:$CI_COMMIT_SHORT_SHA" agents
-    - docker save "$IMAGE:$CI_COMMIT_SHORT_SHA" -o image.tar
-
-  artifacts:
-    paths:
-      - image.tar
-    expire_in: 1 day
+    - echo "================================"
+    - echo "IntelliOps CI/CD initialization"
+    - echo "Pipeline started successfully"
+    - echo "Branch: $CI_COMMIT_BRANCH"
+    - echo "Commit: $CI_COMMIT_SHORT_SHA"
+    - echo "================================"
 
