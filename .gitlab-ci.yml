@@ -122,7 +122,7 @@ initial-ci:
     - echo "================================"
     - echo "IntelliOps CI/CD initialization"
     - echo "Pipeline started successfully"
-    - echo "Branch: $CI_COMMIT_BRANCH"
-    - echo "Commit: $CI_COMMIT_SHORT_SHA"
+    - echo "Branch:$CI_COMMIT_BRANCH"
+    - echo "Commit:$CI_COMMIT_SHORT_SHA"
     - echo "================================"
 
