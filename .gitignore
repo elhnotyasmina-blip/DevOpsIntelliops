@@ -11,6 +11,7 @@ venv/
 .coverage
 coverage.xml
 htmlcov/
+reports/
 .scannerwork/
 *.log
 .idea/

@@ -1,49 +1,91 @@
+# =============================================================================
+# IntelliOps - pipeline GitLab CI
+# Meme approche pour les 3 composants (backend, frontend, agents) :
+#   test  : cible Docker "test"        (chaine qualite + rapports dans /reports)
+#   build : cible Docker "production"  (image livree)
+# Un job ne tourne que si son dossier a change.
+# =============================================================================
 stages: [lint, test, quality, security, build, scan, publish, deploy]
 
-variables:
-  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
-  IMAGE: "$CI_REGISTRY_IMAGE/agents"
+# ----------------------------------------------------------------- modeles
+.docker:
+  image: docker:27.5.1
+  services: ["docker:27.5.1-dind"]
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
 
-default:
-  cache:
-    paths: [.cache/pip]
+.test-component:
+  extends: .docker
+  stage: test
+  script:
+    - docker build --target test -t "$COMPONENT:test" "$COMPONENT"
+    - docker run --name "test-$COMPONENT" "$COMPONENT:test"
+  after_script:
+    - mkdir -p "$COMPONENT/reports"
+    - docker cp "test-$COMPONENT:/reports/." "$COMPONENT/reports/" || true
+  artifacts:
+    when: always
+    paths: ["$COMPONENT/reports/"]
+    expire_in: 1 week
 
-#lint:
-#  stage: lint
-#  image: python:3.12-slim
-#  script:
-#    - cd agents && pip install -r requirements-dev.txt
-#    - ruff check app tests
-#    - mypy app
-#
-#unit-tests:
-#  stage: test
-#  image: python:3.12-slim
-#  script:
-#    - cd agents && pip install -r requirements-dev.txt
-#    - pytest
-#  artifacts:
-#    paths: [agents/coverage.xml]
-#    expire_in: 1 week
-#
-#sonarqube:
-#  stage: quality
-#  image:
-#    name: sonarsource/sonar-scanner-cli:latest
-#    entrypoint: [""]
-#  needs: [unit-tests]
-#  script:
-#    - sonar-scanner -Dsonar.host.url="$SONAR_HOST_URL" -Dsonar.token="$SONAR_TOKEN"
-#  allow_failure: true
-#  rules:
-#    - if: $SONAR_TOKEN
-#
+.build-component:
+  extends: .docker
+  stage: build
+  script:
+    - docker build --target production -t "$CI_REGISTRY_IMAGE/$COMPONENT:$CI_COMMIT_SHORT_SHA" "$COMPONENT"
+    - docker save "$CI_REGISTRY_IMAGE/$COMPONENT:$CI_COMMIT_SHORT_SHA" -o "image-$COMPONENT.tar"
+  artifacts:
+    paths: ["image-$COMPONENT.tar"]
+    expire_in: 1 day
+
+# ----------------------------------------------------------------- test
+test-backend:
+  extends: .test-component
+  variables: { COMPONENT: backend }
+  rules: [{ changes: ["backend/**/*"] }]
+
+test-frontend:
+  extends: .test-component
+  variables: { COMPONENT: frontend }
+  rules: [{ changes: ["frontend/**/*"] }]
+
+test-agents:
+  extends: .test-component
+  variables: { COMPONENT: agents }
+  rules: [{ changes: ["agents/**/*"] }]
+
+# ----------------------------------------------------------------- securite
+# Secrets commites par erreur (bloquant : un secret pousse doit etre revoque)
+gitleaks:
+  stage: security
+  image:
+    name: ghcr.io/gitleaks/gitleaks:v8.30.1
+    entrypoint: [""]
+  script:
+    - gitleaks git --redact --verbose .
+
+composer-audit:
+  stage: security
+  image: composer:2.11.2
+  script:
+    - cd backend && composer audit --locked
+  allow_failure: true
+  rules: [{ changes: ["backend/composer.lock"] }]
+
+npm-audit:
+  stage: security
+  image: node:22.23.5-alpine
+  script:
+    - cd frontend && npm audit --omit=dev --audit-level=high
+  allow_failure: true
+  rules: [{ changes: ["frontend/package-lock.json"] }]
+
 #dependency-audit:
 #  stage: security
-#  image: python:3.12-slim
+#  image: python:3.12.16-slim-bookworm
 #  script:
 #    - pip install pip-audit bandit
-#    - pip-audit -r agents/requirements.txt
+#    - pip-audit --require-hashes --disable-pip -r agents/requirements.lock
 #    - bandit -r agents/app -ll
 #  allow_failure: true
 #
@@ -56,26 +98,48 @@ default:
 #    - trivy fs --severity HIGH,CRITICAL --exit-code 0 .
 #  allow_failure: true
 
-build-image:
-  stage: build
-  image: docker:27
-  services: ["docker:27-dind"]
-  variables: { DOCKER_TLS_CERTDIR: "/certs" }
-  script:
-    - docker build --target production -t "$IMAGE:$CI_COMMIT_SHORT_SHA" agents
-    - docker save "$IMAGE:$CI_COMMIT_SHORT_SHA" -o image.tar
-  artifacts:
-    paths: [image.tar]
-    expire_in: 1 day
+# ----------------------------------------------------------------- qualite
+#sonarqube:
+#  stage: quality
+#  image:
+#    name: sonarsource/sonar-scanner-cli:latest
+#    entrypoint: [""]
+#  needs:
+#    - { job: test-backend, optional: true }
+#    - { job: test-frontend, optional: true }
+#    - { job: test-agents, optional: true }
+#  script:
+#    - sonar-scanner -Dsonar.host.url="$SONAR_HOST_URL" -Dsonar.token="$SONAR_TOKEN"
+#  allow_failure: true
+#  rules:
+#    - if: $SONAR_TOKEN
 
-#trivy-image:
+# ----------------------------------------------------------------- build
+build-backend:
+  extends: .build-component
+  variables: { COMPONENT: backend }
+  rules: [{ changes: ["backend/**/*"] }]
+
+build-frontend:
+  extends: .build-component
+  variables: { COMPONENT: frontend }
+  rules: [{ changes: ["frontend/**/*"] }]
+
+build-agents:
+  extends: .build-component
+  variables: { COMPONENT: agents }
+  rules: [{ changes: ["agents/**/*"] }]
+
+# ----------------------------------------------------------------- scan / publication / deploiement
+# A activer : dupliquer pour chaque composant (needs: [build-<composant>], image-<composant>.tar)
+#trivy-image-agents:
 #  stage: scan
 #  image:
 #    name: aquasec/trivy:latest
 #    entrypoint: [""]
-#  needs: [build-image]
+#  needs: [build-agents]
 #  script:
-#    - trivy image --input image.tar --severity HIGH,CRITICAL --exit-code 0
+#    - trivy image --input image-agents.tar --severity HIGH,CRITICAL --exit-code 0
 #  allow_failure: true
 #
 #zap-baseline:
@@ -89,22 +153,20 @@ build-image:
 #  rules:
 #    - if: $ZAP_TARGET_URL
 #
-#publish-image:
+#publish-agents:
+#  extends: .docker
 #  stage: publish
-#  image: docker:27
-#  services: ["docker:27-dind"]
-#  needs: [build-image]
-#  variables: { DOCKER_TLS_CERTDIR: "/certs" }
+#  needs: [build-agents]
 #  script:
-#    - docker load -i image.tar
+#    - docker load -i image-agents.tar
 #    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
-#    - docker push "$IMAGE:$CI_COMMIT_SHORT_SHA"
+#    - docker push "$CI_REGISTRY_IMAGE/agents:$CI_COMMIT_SHORT_SHA"
 #  rules:
 #    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 #
 #deploy-staging:
 #  stage: deploy
-#  image: alpine:3.20
+#  image: alpine:3.22
 #  script:
 #    - echo "Deploiement Kubernetes (kubectl apply -k k8s/overlays/staging) - a completer au livrable 2"
 #  when: manual
