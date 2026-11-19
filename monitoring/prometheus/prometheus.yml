@@ -1,0 +1,14 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # FastAPI monte prometheus_client sur /metrics/
+  - job_name: agents
+    metrics_path: /metrics/
+    static_configs:
+      - targets: ["agents-api:8080"]
