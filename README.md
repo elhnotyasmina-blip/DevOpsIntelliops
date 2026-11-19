@@ -1,18 +1,65 @@
 # IntelliOps
 Plateforme de supervision, d'analyse et de gestion des incidents (ENSA Tanger - GINF2).
 
+| Composant | Techno | Dossier |
+|---|---|---|
+| Frontend | React 19 + Vite, servi par Nginx | `frontend/` |
+| Backend | Laravel 13 (PHP 8.4), monolithe modulaire | `backend/` |
+| Agents | FastAPI + LangGraph (Python 3.12) | `agents/` |
+
 ## Demarrage rapide
 ```bash
-make init        # cree .env
-make up          # postgres, qdrant, agents, prometheus, grafana, mailpit
-make up-llm      # + Ollama (bonus)
+make init        # cree .env depuis .env.example
+make key         # genere une cle Laravel -> coller dans BACKEND_APP_KEY du .env
+make up          # demarre toute la stack (dev) ; migrations Laravel automatiques
+make up-llm      # + Ollama (LLM local)
+make help        # toutes les commandes
 ```
-| Service | URL |
+
+| Service | URL (dev) |
 |---|---|
+| Frontend | http://localhost:5173 |
+| Backend API | http://localhost:8080/api/v1 (sante : `/up`) |
 | Agents API | http://localhost:8000/health |
 | Qdrant | http://localhost:6333/dashboard |
 | Prometheus | http://localhost:9090 |
 | Grafana | http://localhost:3000 |
 | Mailpit | http://localhost:8025 |
 
-Backend (Laravel) et frontend (React) : geres par d'autres membres, a rattacher au reseau `intelliops-net`.
+Les ports se changent dans `.env` (`FRONTEND_PORT`, `BACKEND_PORT`, ...).
+
+## Environnements Docker Compose
+| Fichier | Role |
+|---|---|
+| `docker-compose.yml` | Base commune : services, reseau `intelliops-net`, volumes. Aucun port publie. |
+| `docker-compose.override.yml` | Dev (charge automatiquement) : code monte, rechargement a chaud, ports publies. |
+| `docker-compose.prod.yml` | Prod (`make prod`) : images `production`, durcissement, seuls frontend et Grafana publies. |
+
+En production le frontend (Nginx) est le seul point d'entree : il sert l'application et relaie `/api` vers le backend (meme origine, pas de CORS). En dev, Vite fait le meme relais.
+
+## Base de donnees
+Une seule instance PostgreSQL et une seule base (`POSTGRES_DB`), avec **un role et un schema par service** :
+
+| Service | Role | Schema |
+|---|---|---|
+| Backend | `backend` | `backend` |
+| Agents | `agents` | `agents` |
+
+Chaque role ne voit que son schema : pas de collision de tables, pas d'acces croise. Les services echangent leurs donnees par API (`BACKEND_API_URL`, `AGENTS_API_URL`), jamais par la base.
+Roles et schemas sont crees par `infra/postgres/init/` a la premiere initialisation du volume ; sur un volume existant : `make db-init`.
+
+## Conventions Dockerfile (communes aux 3 composants)
+- **Cibles identiques** : `development` (outils de dev, code monte), `test` (chaine qualite, rapports dans `/reports`), `production` (cible par defaut, image livree). Etapes internes eventuelles : `dependencies`, `build`.
+- **Port 8080** dans tous les conteneurs applicatifs, dans toutes les cibles.
+- **Images de base figees** a la version exacte (ex. `php:8.4.27-apache-bookworm`), jamais `latest`.
+- **Dependances verrouillees** : `composer.lock`, `package-lock.json`, `requirements.lock` (versions exactes + empreintes ; agents : `make agents-lock` apres modification de `requirements*.txt`).
+- **Etape `build` interne** avant `production` : elle prepare tout, l'image livree ne fait que recopier le resultat.
+- **Production** : utilisateur non-root, `HEALTHCHECK`, labels OCI, ni tests ni outils de dev.
+- **Configuration** par variables d'environnement uniquement, passees explicitement par Compose (jamais de `.env` dans une image).
+
+## Qualite et CI
+```bash
+make test            # les 3 composants via leur cible Docker "test"
+make test-backend    # ou un seul
+```
+La CI GitLab (`.gitlab-ci.yml`) applique la meme approche : `test-<composant>`, `build-<composant>`, plus Gitleaks (secrets), `composer audit` et `npm audit`.
