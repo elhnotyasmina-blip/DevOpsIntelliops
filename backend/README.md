@@ -77,5 +77,9 @@ vendor/bin/pint --test           # style de code
 
 ## Docker
 
-`Dockerfile` multi-stage : `development` (outils de dev, code monté par Compose),
-`build`, `production` (cible par défaut, sans dépendances de dev ni tests).
+`Dockerfile` multi-stage, mêmes cibles que les autres composants (voir le README racine) :
+`development` (outils de dev, code monté par Compose), `test` (Pint, PHPStan, Deptrac, PHPUnit
+avec couverture dans `/reports`), `production` (cible par défaut, non-root, sans dépendances
+de dev ni tests).
+
+Base PostgreSQL : rôle `backend`, schéma `backend` (`DB_SCHEMA`), dans la base commune du projet.

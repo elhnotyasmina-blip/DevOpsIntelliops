@@ -1,9 +1,15 @@
 # syntax=docker/dockerfile:1
-# Cibles : development | test | build | production   (production = cible par défaut)
+# =============================================================================
+# IntelliOps - backend (Laravel 13 / PHP 8.4 / Apache)
+# Cibles : development | test | production (defaut)
+# Conventions communes aux Dockerfiles du projet : voir README.md (racine)
+# =============================================================================
 
-# ============================================================ base (commun à toutes les cibles)
-FROM php:8.4-apache-bookworm AS base
-# libpq-dev ne sert qu'à compiler pdo_pgsql : on le retire ensuite, seul libpq5 (runtime) reste
+FROM composer:2.11.2 AS composer
+
+# ============================================================ base (commun)
+FROM php:8.4.27-apache-bookworm AS base
+# libpq-dev ne sert qu'a compiler pdo_pgsql : on le retire, seul libpq5 (runtime) reste
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libpq5 libpq-dev unzip curl \
     && docker-php-ext-install pdo_pgsql pcntl bcmath \
@@ -12,14 +18,18 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY docker/apache.conf /etc/apache2/sites-available/000-default.conf
 RUN sed -i 's/^Listen 80$/Listen 8080/' /etc/apache2/ports.conf
+COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN sed -i 's/\r$//' /usr/local/bin/docker-entrypoint.sh
 WORKDIR /var/www/html
+EXPOSE 8080
+ENTRYPOINT ["docker-entrypoint.sh"]
+CMD ["apache2-foreground"]
 
 # ============================================================ development
-# Avec les outils de dev (PHPUnit, PHPStan, Deptrac, Pint) et le mode debug.
-# En local, le code est monté depuis votre poste par Compose
-# (prévoir un volume pour /var/www/html/vendor, sinon le montage le masque).
+# Outils de dev (PHPUnit, PHPStan, Deptrac, Pint) et mode debug.
+# En local, le code est monte par Compose (vendor/ dans un volume dedie).
 FROM base AS development
-COPY --from=composer:2.8 /usr/bin/composer /usr/local/bin/composer
+COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 RUN cp "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini"
 COPY composer.json composer.lock ./
 RUN composer install --prefer-dist --no-interaction --no-scripts --no-autoloader
@@ -27,23 +37,20 @@ COPY . .
 RUN mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
     && composer dump-autoload \
     && chown -R www-data:www-data storage bootstrap/cache
-COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN sed -i 's/\r$//' /usr/local/bin/docker-entrypoint.sh && chmod +x /usr/local/bin/docker-entrypoint.sh
-EXPOSE 8080
-ENTRYPOINT ["docker-entrypoint.sh"]
-CMD ["apache2-foreground"]
 
-# ============================================================ test (CI : Jenkins)
-# Lance toute la chaîne qualité ; échoue au premier contrôle en erreur.
+# ============================================================ test (CI)
+# Chaine qualite complete ; s'arrete au premier controle en erreur.
+# Rapports dans /reports (recuperes par la CI).
 FROM development AS test
 RUN pecl install pcov && docker-php-ext-enable pcov \
-    && touch .env
-CMD ["sh", "-c", "vendor/bin/pint --test && vendor/bin/phpstan analyse --no-progress --memory-limit=1G && vendor/bin/deptrac analyse --no-progress && php artisan test --coverage-clover=coverage.xml"]
+    && touch .env \
+    && mkdir -p /reports
+CMD ["sh", "-c", "vendor/bin/pint --test && vendor/bin/phpstan analyse --no-progress --memory-limit=1G && vendor/bin/deptrac analyse --no-progress && php artisan test --coverage-clover=/reports/coverage.xml"]
 
-# ============================================================ build
-# Prépare ce que la production va réutiliser : dépendances sans outils de dev, code nettoyé.
+# ============================================================ build (interne)
+# Dependances sans outils de dev, code nettoye des tests et de la config qualite.
 FROM base AS build
-COPY --from=composer:2.8 /usr/bin/composer /usr/local/bin/composer
+COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 COPY composer.json composer.lock ./
 RUN composer install --no-dev --prefer-dist --no-interaction --no-scripts --no-autoloader
 COPY . .
@@ -52,16 +59,14 @@ RUN rm -rf tests app/Modules/*/Tests app/Shared/Tests \
     && mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
     && composer dump-autoload --no-dev --optimize
 
-# ============================================================ production (image livrée)
+# ============================================================ production (image livree)
 FROM base AS production
+LABEL org.opencontainers.image.title="intelliops-backend" \
+      org.opencontainers.image.source="https://gitlab.com/yasmina-elhnot/intelliops"
 RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
 COPY docker/php/production.ini "$PHP_INI_DIR/conf.d/zz-production.ini"
 COPY --from=build --chown=www-data:www-data /var/www/html /var/www/html
-COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN sed -i 's/\r$//' /usr/local/bin/docker-entrypoint.sh \
-    && chmod +x /usr/local/bin/docker-entrypoint.sh
-EXPOSE 8080
-HEALTHCHECK --interval=15s --timeout=3s --start-period=30s --retries=5 \
+# Apache ecoute sur 8080 (> 1024) : aucun processus root
+USER www-data
+HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \
     CMD curl -fsS http://127.0.0.1:8080/up >/dev/null || exit 1
-ENTRYPOINT ["docker-entrypoint.sh"]
-CMD ["apache2-foreground"]
