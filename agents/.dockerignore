@@ -11,6 +11,6 @@ __pycache__/
 .coverage
 coverage.xml
 htmlcov/
-tests/
+reports/
 Dockerfile
 .dockerignore
