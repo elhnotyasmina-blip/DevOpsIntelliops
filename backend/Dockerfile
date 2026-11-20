@@ -62,11 +62,16 @@ RUN rm -rf tests app/Modules/*/Tests app/Shared/Tests \
 # ============================================================ production (image livree)
 FROM base AS production
 LABEL org.opencontainers.image.title="intelliops-backend" \
-      org.opencontainers.image.source="https://gitlab.com/yasmina-elhnot/intelliops"
+    org.opencontainers.image.source="https://gitlab.com/yasmina-elhnot/intelliops"
 RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
 COPY docker/php/production.ini "$PHP_INI_DIR/conf.d/zz-production.ini"
-COPY --from=build --chown=www-data:www-data /var/www/html /var/www/html
+#root
+#production: the one that faces the internet(strict security terms)
+COPY --from=build /var/www/html /var/www/html
+#www-data
+RUN chown -R www-data:www-data storage bootstrap/cache
 # Apache ecoute sur 8080 (> 1024) : aucun processus root
+USER www-data
 USER www-data
 HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \
     CMD curl -fsS http://127.0.0.1:8080/up >/dev/null || exit 1
