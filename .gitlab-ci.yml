@@ -5,6 +5,13 @@
 #   build : cible Docker "production"  (image livree)
 # Un job ne tourne que si son dossier a change.
 # =============================================================================
+
+# PIPELINE DESACTIVE temporairement (verification d'identite GitLab en attente).
+# Aucun pipeline n'est cree. Pour le reactiver : supprimer ces 3 lignes "workflow".
+workflow:
+  rules:
+    - when: never
+
 stages: [lint, test, quality, security, build, scan, publish, deploy]
 
 # ----------------------------------------------------------------- modeles
