@@ -4,6 +4,10 @@
 #   prod : docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 # Aucun port publie ici : chaque environnement choisit les siens.
 # Conventions : tous les services applicatifs ecoutent sur 8080 dans leur conteneur.
+# Reseaux segmentes (moindre privilege) : chaque service ne voit que ceux dont il a besoin
+#   frontend-net   : frontend <-> backend (relais /api)
+#   backend-net    : backend, workers, agents <-> postgres, qdrant, ollama, mailpit
+#   monitoring-net : prometheus <-> grafana
 # =============================================================================
 name: intelliops
 
@@ -41,7 +45,7 @@ x-backend: &backend
   depends_on:
     postgres:
       condition: service_healthy
-  networks: [intelliops-net]
+  networks: [backend-net]
 
 # ----------------------------------------------------------------- agents
 x-agents: &agents
@@ -81,7 +85,7 @@ x-agents: &agents
       condition: service_healthy
     qdrant:
       condition: service_started
-  networks: [intelliops-net]
+  networks: [backend-net]
 
 services:
   # =============================================================== applications
@@ -91,7 +95,8 @@ services:
       context: ./frontend
       target: production
     depends_on: [backend]   # Nginx resout "backend" au demarrage (proxy /api)
-    networks: [intelliops-net]
+    # Uniquement le backend : ni la base, ni Qdrant, ni les agents ne sont joignables
+    networks: [frontend-net]
 
   # Migrations Laravel a chaque demarrage, AVANT le backend et le worker
   # (sinon le worker interroge des tables qui n'existent pas encore)
@@ -109,6 +114,8 @@ services:
         condition: service_healthy
       backend-migrate:
         condition: service_completed_successfully
+    # Seul pont entre le frontend et le reste de la plateforme
+    networks: [frontend-net, backend-net]
 
   backend-worker:
     <<: *backend
@@ -146,13 +153,13 @@ services:
       retries: 5
       # 1er demarrage : creation de la base + roles/schemas, les echecs ne comptent pas
       start_period: 60s
-    networks: [intelliops-net]
+    networks: [backend-net]
 
   qdrant:
     image: qdrant/qdrant:v1.20.2
     volumes:
       - qdrant_data:/qdrant/storage
-    networks: [intelliops-net]
+    networks: [backend-net]
 
   # LLM local : docker compose --profile llm up -d
   ollama:
@@ -160,7 +167,7 @@ services:
     profiles: ["llm"]
     volumes:
       - ollama_data:/root/.ollama
-    networks: [intelliops-net]
+    networks: [backend-net]
 
   # =============================================================== observabilite
   prometheus:
@@ -168,7 +175,8 @@ services:
     volumes:
       - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
-    networks: [intelliops-net]
+    # backend-net pour collecter les metriques, monitoring-net pour Grafana
+    networks: [backend-net, monitoring-net]
 
   grafana:
     image: grafana/grafana:13.2.6
@@ -179,11 +187,17 @@ services:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - grafana_data:/var/lib/grafana
     depends_on: [prometheus]
-    networks: [intelliops-net]
+    # Expose en prod : ne voit que Prometheus
+    networks: [monitoring-net]
 
+# Pas de "name:" fixe : Compose prefixe par le nom du projet (intelliops_backend-net...),
+# deux projets sur la meme machine ne partagent donc jamais un reseau.
+# Pas de "internal: true" sur backend-net : les ports publies en dev et un LLM externe
+# (LLM_PROVIDER distant, telechargement des modeles Ollama) ont besoin d'une sortie.
 networks:
-  intelliops-net:
-    name: intelliops-net
+  frontend-net:
+  backend-net:
+  monitoring-net:
 
 volumes:
   pgdata:

@@ -79,7 +79,7 @@ services:
     ports:
       - "${MAILPIT_UI_PORT:-8025}:8025"
       - "${MAILPIT_SMTP_PORT:-1025}:1025"
-    networks: [intelliops-net]
+    networks: [backend-net]   # SMTP pour le backend et les agents
 
 volumes:
   backend_vendor:

@@ -11,7 +11,7 @@ flowchart LR
         R["Code React<br/>api.get('/v1/incidents')"]
     end
 
-    subgraph DOCKER["Docker - réseau intelliops-net"]
+    subgraph DOCKER["Docker - réseau frontend-net"]
         F["<b>frontend</b> :8080<br/>dev : Vite<br/>prod : Nginx"]
         B["<b>backend</b> :8080<br/>Laravel"]
     end

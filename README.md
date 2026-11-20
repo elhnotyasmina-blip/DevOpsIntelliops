@@ -31,11 +31,22 @@ Les ports se changent dans `.env` (`FRONTEND_PORT`, `BACKEND_PORT`, ...).
 ## Environnements Docker Compose
 | Fichier | Role |
 |---|---|
-| `docker-compose.yml` | Base commune : services, reseau `intelliops-net`, volumes. Aucun port publie. |
+| `docker-compose.yml` | Base commune : services, reseaux segmentes, volumes. Aucun port publie. |
 | `docker-compose.override.yml` | Dev (charge automatiquement) : code monte, rechargement a chaud, ports publies. |
 | `docker-compose.prod.yml` | Prod (`make prod`) : images `production`, durcissement, seuls frontend et Grafana publies. |
 
 En production le frontend (Nginx) est le seul point d'entree : il sert l'application et relaie `/api` vers le backend (meme origine, pas de CORS). En dev, Vite fait le meme relais.
+
+## Reseaux (segmentation)
+Chaque service ne voit que ceux dont il a besoin : un conteneur compromis n'atteint pas le reste.
+
+| Reseau | Services | Pourquoi |
+|---|---|---|
+| `frontend-net` | frontend, backend | Relais `/api` : le frontend ne joint **que** le backend |
+| `backend-net` | backend, backend-migrate, backend-worker, agents-api, agents-worker, postgres, qdrant, ollama, mailpit, prometheus | Donnees, RAG, LLM, emails, collecte des metriques |
+| `monitoring-net` | prometheus, grafana | Grafana (expose en prod) ne joint que Prometheus |
+
+`backend` et `prometheus` sont les seuls services sur deux reseaux (ce sont les ponts). Un nouveau service doit etre rattache au(x) reseau(x) des services qu'il appelle.
 
 ## Base de donnees
 Une seule instance PostgreSQL et une seule base (`POSTGRES_DB`), avec **un role et un schema par service** :
