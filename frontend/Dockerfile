@@ -6,7 +6,7 @@
 # =============================================================================
 
 # ============================================================ base (commun)
-FROM node:22.23.5-alpine AS base
+FROM node:22.23.5-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS base
 WORKDIR /app
 EXPOSE 8080
 
@@ -41,7 +41,7 @@ RUN npm run build
 
 # ============================================================ production (image livree)
 # Nginx non-root : fichiers statiques + proxy /api vers le backend.
-FROM nginx/nginx-unprivileged:1.30.6-alpine-slim AS production
+FROM nginx/nginx-unprivileged:1.30.6-alpine-slim@sha256:30b5b66412019e6860fb900420758f664f770082d142b614db0d9afadfede1d3 AS production
 LABEL org.opencontainers.image.title="intelliops-frontend" \
       org.opencontainers.image.source="https://gitlab.com/yasmina-elhnot/intelliops"
 COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
