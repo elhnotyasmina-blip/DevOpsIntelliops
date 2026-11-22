@@ -1,0 +1,50 @@
+# =============================================================================
+# Backend (Laravel) : lint ─► test ─► build ─► scan ─► publish  + audit
+# =============================================================================
+
+.backend:
+  variables:
+    COMPONENT: backend
+
+# Pint (style). --ignore-platform-reqs : l'image Composer n'a pas les
+# extensions du projet (pdo_pgsql...), inutiles pour le lint.
+lint-backend:
+  extends: [.lint, .backend]
+  image: $COMPOSER_IMAGE
+  cache:
+    key:
+      files: [backend/composer.lock]
+      prefix: backend-vendor
+    paths: [backend/vendor/]
+  script:
+    - cd backend
+    - composer install --no-interaction --no-progress --no-scripts --prefer-dist --ignore-platform-reqs
+    - vendor/bin/pint --test
+
+# Pint + PHPStan + Deptrac + PHPUnit (cible Docker "test")
+test-backend:
+  extends: [.test, .backend]
+  needs: [lint-backend]
+
+audit-backend:
+  extends: [.audit, .backend]
+  image: $COMPOSER_IMAGE
+  variables:
+    LOCK_FILE: composer.lock
+  script:
+    - cd backend
+    - composer audit --locked
+
+build-backend:
+  extends: [.build, .backend]
+  needs: [test-backend]
+
+scan-backend:
+  extends: [.scan, .backend]
+  needs:
+    - job: build-backend
+      optional: true   # absent du pipeline programme (qui scanne l'image "dev")
+
+publish-backend:
+  extends: [.publish, .backend]
+  needs: [build-backend, scan-backend]

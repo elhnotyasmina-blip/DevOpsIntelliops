@@ -73,4 +73,21 @@ Roles et schemas sont crees par `infra/postgres/init/` a la premiere initialisat
 make test            # les 3 composants via leur cible Docker "test"
 make test-backend    # ou un seul
 ```
-La CI GitLab (`.gitlab-ci.yml`) applique la meme approche : `test-<composant>`, `build-<composant>`, plus Gitleaks (secrets), `composer audit` et `npm audit`.
+La CI GitLab suit la meme chaine pour chaque composant, independante des autres :
+
+```
+lint ─► test ─► build ─► scan ─► publish      + audit des dependances
+```
+
+| Etape | Contenu |
+|---|---|
+| `lint` | Style en ~30 s, sans image Docker (Pint, ESLint + Prettier, Ruff) |
+| `test` | Cible Docker `test` : lint + types + tests + couverture |
+| `security` | Audit des dependances (composer / npm / pip-audit), Gitleaks |
+| `quality` | SonarQube (si `SONAR_HOST_URL` et `SONAR_TOKEN` sont definis) |
+| `build` | Image de production poussee dans le registre GitLab, taguee par commit |
+| `scan` | Trivy sur cette image |
+| `publish` | Tag `dev` / `latest` / version sur l'image deja testee (branches `dev`, `main`, tags git) |
+
+Fichiers : `.gitlab-ci.yml` (point d'entree) et `ci/` (`templates.yml`, un fichier par composant, `global.yml`).
+Un composant ne passe dans le pipeline que si son dossier a change. Un pipeline programme hebdomadaire (CI/CD > Schedules) relance audits et Trivy.
