@@ -1,0 +1,45 @@
+# =============================================================================
+# Jobs transverses (tout le depot)
+# =============================================================================
+
+# Secrets commites par erreur, dans tout l'historique git.
+# Bloquant : un secret pousse doit etre revoque, pas seulement supprime.
+gitleaks:
+  stage: security
+  needs: []
+  image:
+    name: $GITLEAKS_IMAGE
+    entrypoint: [""]
+  variables:
+    GIT_DEPTH: "0"   # historique complet
+  script:
+    - gitleaks git --redact --verbose .
+
+# Qualite des 3 composants (sonar-project.properties), avec les rapports
+# de couverture des jobs test-*. Actif seulement si le serveur est configure :
+# variables SONAR_HOST_URL et SONAR_TOKEN (Settings > CI/CD > Variables, masquee).
+sonarqube:
+  stage: quality
+  image:
+    name: $SONAR_IMAGE
+    entrypoint: [""]
+  needs:
+    - job: test-backend
+      optional: true
+    - job: test-frontend
+      optional: true
+    - job: test-agents
+      optional: true
+  variables:
+    GIT_DEPTH: "0"
+    SONAR_USER_HOME: $CI_PROJECT_DIR/.sonar
+  cache:
+    key: sonar
+    paths: [.sonar/cache/]
+  script:
+    - sonar-scanner -Dsonar.host.url="$SONAR_HOST_URL" -Dsonar.token="$SONAR_TOKEN"
+  allow_failure: true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $SONAR_TOKEN && $SONAR_HOST_URL

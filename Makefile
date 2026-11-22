@@ -1,13 +1,20 @@
 .DEFAULT_GOAL := help
 COMPOSE ?= docker compose
+PROD    := $(COMPOSE) -f docker-compose.yml -f docker-compose.prod.yml
+COMPONENTS := backend frontend agents
 
 help: ## Affiche l'aide
-	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "%-12s %s\n",$$1,$$2}'
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "%-16s %s\n",$$1,$$2}'
 
+# ------------------------------------------------------------------ installation
 init: ## Cree .env depuis .env.example
 	@test -f .env || cp .env.example .env
 
-build: ## Construit les images
+key: ## Genere une APP_KEY Laravel (a coller dans BACKEND_APP_KEY du .env)
+	@docker run --rm alpine:3.22 sh -c 'echo "base64:$$(head -c 32 /dev/urandom | base64)"'
+
+# ------------------------------------------------------------------ developpement
+build: ## Construit les images (dev)
 	$(COMPOSE) build
 
 up: init ## Demarre la stack (dev)
@@ -19,22 +26,63 @@ up-llm: init ## Demarre la stack avec Ollama
 down: ## Arrete la stack
 	$(COMPOSE) down
 
-logs: ## Logs des agents
-	$(COMPOSE) logs -f agents-api agents-worker
+ps: ## Etat des services
+	$(COMPOSE) ps
 
-test: ## Tests unitaires (dans le conteneur)
-	$(COMPOSE) run --rm agents-api pytest
+logs: ## Logs (tous, ou un service : make logs s=backend)
+	$(COMPOSE) logs -f $(s)
 
-lint: ## Ruff + mypy
-	$(COMPOSE) run --rm agents-api sh -c "ruff check app tests && mypy app"
+# ------------------------------------------------------------------ base de donnees
+db-init: ## (Re)cree roles et schemas PostgreSQL sur un volume existant
+	$(COMPOSE) exec postgres sh /docker-entrypoint-initdb.d/01-roles-schemas.sh
 
-scan: ## Scan Trivy de l'image
-	trivy image intelliops/agents:latest
+migrate: ## Migrations Laravel (dev)
+	$(COMPOSE) exec backend php artisan migrate
 
+# ------------------------------------------------------------------ backend
+backend-shell: ## Shell dans le conteneur backend
+	$(COMPOSE) exec backend bash
+
+backend-install: ## composer install (apres modification de composer.lock)
+	$(COMPOSE) exec backend composer install
+
+# ------------------------------------------------------------------ agents
+agents-lock: ## Regenere requirements.lock / requirements-dev.lock (apres modif des .txt)
+	docker run --rm -v "$(CURDIR)/agents:/src" -w /src python:3.12.16-slim-bookworm sh -c '\
+	  pip install -q uv==0.13.7 && \
+	  uv pip compile requirements.txt --universal --python-version 3.12 --generate-hashes -o requirements.lock && \
+	  uv pip compile requirements-dev.txt --universal --python-version 3.12 --generate-hashes -c requirements.lock -o requirements-dev.lock'
+
+# ------------------------------------------------------------------ qualite
+test: $(addprefix test-,$(COMPONENTS)) ## Chaine qualite des 3 composants (cible Docker "test")
+
+test-backend: ## Pint + PHPStan + Deptrac + PHPUnit
+	docker build --target test -t intelliops/backend:test backend
+	docker run --rm intelliops/backend:test
+
+test-frontend: ## ESLint + Prettier + tsc + Vitest
+	docker build --target test -t intelliops/frontend:test frontend
+	docker run --rm intelliops/frontend:test
+
+test-agents: ## Ruff + mypy + pytest
+	docker build --target test -t intelliops/agents:test agents
+	docker run --rm intelliops/agents:test
+
+scan: ## Scan Trivy des images de production
+	@for c in $(COMPONENTS); do trivy image --severity HIGH,CRITICAL intelliops/$$c:latest; done
+
+# ------------------------------------------------------------------ production
 prod: ## Demarre en mode production
-	$(COMPOSE) -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+	$(PROD) up -d --build
 
-clean: ## Supprime conteneurs ET volumes
+prod-migrate: ## Migrations Laravel (production)
+	$(PROD) exec backend php artisan migrate --force
+
+prod-down: ## Arrete la production
+	$(PROD) down
+
+clean: ## Supprime conteneurs ET volumes (donnees perdues)
 	$(COMPOSE) down -v
 
-.PHONY: help init build up up-llm down logs test lint scan prod clean
+.PHONY: help init key build up up-llm down ps logs db-init migrate backend-shell backend-install agents-lock \
+	test test-backend test-frontend test-agents scan prod prod-migrate prod-down clean

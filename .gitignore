@@ -11,7 +11,13 @@ venv/
 .coverage
 coverage.xml
 htmlcov/
+reports/
 .scannerwork/
+# Caches crees par la CI (ci/)
+.npm/
+.pip-cache/
+.trivycache/
+.sonar/
 *.log
 .idea/
 .vscode/
