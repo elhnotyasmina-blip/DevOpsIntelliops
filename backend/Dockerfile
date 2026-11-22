@@ -8,7 +8,7 @@
 FROM composer:2.11.2@sha256:919efe8e62179c71dfd31fad035fd671fe7454211c6b2aa30a10af0ab4acedba AS composer
 
 # ============================================================ base (commun)
-FROM php:8.4.27-apache-bookworm@sha256:5d55c49594dd833e2e4ff677b65f7d8ff48817f443a60691d9b2b382413bba42 AS base
+FROM php:8.4.28-apache-bookworm@sha256:530fe79ff4c2737a4de714a7b1e6c741dbdb3dafcee0ce49a2b4993ca11ad7dd AS base
 # libpq-dev ne sert qu'a compiler pdo_pgsql : on le retire, seul libpq5 (runtime) reste
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libpq5 libpq-dev unzip curl \

@@ -62,7 +62,7 @@ Roles et schemas sont crees par `infra/postgres/init/` a la premiere initialisat
 ## Conventions Dockerfile (communes aux 3 composants)
 - **Cibles identiques** : `development` (outils de dev, code monte), `test` (chaine qualite, rapports dans `/reports`), `production` (cible par defaut, image livree). Etapes internes eventuelles : `dependencies`, `build`.
 - **Port 8080** dans tous les conteneurs applicatifs, dans toutes les cibles.
-- **Images de base figees** a la version exacte **et a l'empreinte** (`php:8.4.27-apache-bookworm@sha256:...`), jamais `latest` : un build d'aujourd'hui et un build dans 6 mois partent de la meme image, a l'octet pres. Aucun `apt-get upgrade` : les mises a jour (correctifs de securite) se font par une Merge Request qui change le tag et l'empreinte, testee par la CI.
+- **Images de base figees** a la version exacte **et a l'empreinte** (`php:8.4.28-apache-bookworm@sha256:...`), jamais `latest` : un build d'aujourd'hui et un build dans 6 mois partent de la meme image, a l'octet pres. Aucun `apt-get upgrade` : les mises a jour (correctifs de securite) se font par une Merge Request qui change le tag et l'empreinte, testee par la CI.
 - **Dependances verrouillees** : `composer.lock`, `package-lock.json`, `requirements.lock` (versions exactes + empreintes ; agents : `make agents-lock` apres modification de `requirements*.txt`).
 - **Etape `build` interne** avant `production` : elle prepare tout, l'image livree ne fait que recopier le resultat.
 - **Production** : utilisateur non-root, `HEALTHCHECK`, labels OCI, ni tests ni outils de dev.

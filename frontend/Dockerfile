@@ -41,7 +41,7 @@ RUN npm run build
 
 # ============================================================ production (image livree)
 # Nginx non-root : fichiers statiques + proxy /api vers le backend.
-FROM nginx/nginx-unprivileged:1.30.6-alpine-slim@sha256:30b5b66412019e6860fb900420758f664f770082d142b614db0d9afadfede1d3 AS production
+FROM nginx/nginx-unprivileged:1.30.7-alpine-slim@sha256:8432c57ac86f178741af2b89948bd9087cb9df1c415bc1ab4d23735c4f0e3e61 AS production
 LABEL org.opencontainers.image.title="intelliops-frontend" \
       org.opencontainers.image.source="https://gitlab.com/yasmina-elhnot/intelliops"
 COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
