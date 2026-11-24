@@ -1,0 +1,178 @@
+{
+  "$defs": {
+    "Environment": {
+      "description": "Environnement concerné par l'événement.",
+      "enum": [
+        "production",
+        "staging",
+        "development",
+        "test",
+        "unknown"
+      ],
+      "title": "Environment",
+      "type": "string"
+    },
+    "EventType": {
+      "description": "Types d'événement normalisés par l'Agent 1.",
+      "enum": [
+        "PIPELINE_FAILURE",
+        "VULNERABILITY",
+        "SERVICE_DOWN",
+        "CONTAINER_RESTART",
+        "RESOURCE_ALERT",
+        "AUTH_FAILED",
+        "CODE_QUALITY",
+        "SECURITY_FINDING",
+        "UNKNOWN"
+      ],
+      "title": "EventType",
+      "type": "string"
+    },
+    "Flag": {
+      "description": "Marqueurs posés par l'Agent 1 lors de la normalisation.",
+      "enum": [
+        "SUSPECTED_INJECTION",
+        "TRUNCATED"
+      ],
+      "title": "Flag",
+      "type": "string"
+    },
+    "Severity": {
+      "description": "Gravité d'origine normalisée, de la plus faible à la plus forte.",
+      "enum": [
+        "INFO",
+        "LOW",
+        "MEDIUM",
+        "HIGH",
+        "CRITICAL"
+      ],
+      "title": "Severity",
+      "type": "string"
+    },
+    "Source": {
+      "description": "Sources autorisées",
+      "enum": [
+        "gitlab",
+        "jenkins",
+        "trivy",
+        "sonarqube",
+        "zap",
+        "docker",
+        "kubernetes",
+        "prometheus",
+        "system_logs"
+      ],
+      "title": "Source",
+      "type": "string"
+    },
+    "Status": {
+      "description": "État signalé par la source (pas l'état de l'incident).",
+      "enum": [
+        "NEW",
+        "FIRING",
+        "RESOLVED"
+      ],
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "description": "Événement normalisé produit par l'Agent 1 et consommé par l'Agent 2.",
+  "properties": {
+    "collected_at": {
+      "format": "date-time",
+      "title": "Collected At",
+      "type": "string"
+    },
+    "component": {
+      "title": "Component",
+      "type": "string"
+    },
+    "details": {
+      "additionalProperties": true,
+      "title": "Details",
+      "type": "object"
+    },
+    "environment": {
+      "$ref": "#/$defs/Environment"
+    },
+    "event_type": {
+      "$ref": "#/$defs/EventType"
+    },
+    "flags": {
+      "items": {
+        "$ref": "#/$defs/Flag"
+      },
+      "title": "Flags",
+      "type": "array"
+    },
+    "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+    },
+    "message": {
+      "maxLength": 4000,
+      "pattern": "\\S",
+      "title": "Message",
+      "type": "string"
+    },
+    "origin_id": {
+      "maxLength": 256,
+      "pattern": "^\\S+$",
+      "title": "Origin Id",
+      "type": "string"
+    },
+    "raw_ref": {
+      "title": "Raw Ref",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "severity": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "source": {
+      "$ref": "#/$defs/Source"
+    },
+    "status": {
+      "$ref": "#/$defs/Status"
+    },
+    "timestamp": {
+      "format": "date-time",
+      "title": "Timestamp",
+      "type": "string"
+    },
+    "trace_id": {
+      "title": "Trace Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "id",
+    "origin_id",
+    "timestamp",
+    "collected_at",
+    "source",
+    "component",
+    "environment",
+    "event_type",
+    "message",
+    "status",
+    "raw_ref",
+    "trace_id"
+  ],
+  "title": "Event",
+  "type": "object"
+}
