@@ -1,11 +1,11 @@
 """Contrat ÉVÉNEMENT (Agent 1 -> Agent 2)"""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
 
 class Source(StrEnum):
@@ -79,8 +79,8 @@ class Event(BaseModel):
     schema_version: Literal["1.0"]
     id: UUID
     origin_id: str
-    timestamp: datetime
-    collected_at: datetime
+    timestamp: AwareDatetime
+    collected_at: AwareDatetime
     source: Source
     component: str
     environment: Environment
@@ -92,3 +92,9 @@ class Event(BaseModel):
     flags: list[Flag] = Field(default_factory=list)
     raw_ref: str
     trace_id: str
+
+    @field_validator("timestamp", "collected_at")
+    @classmethod
+    def convertir_en_utc(cls, valeur: datetime) -> datetime:
+        """Ramène la date au fuseau UTC : même instant, décalage nul."""
+        return valeur.astimezone(UTC)
