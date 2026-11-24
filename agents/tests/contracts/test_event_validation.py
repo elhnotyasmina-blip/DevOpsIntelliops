@@ -78,3 +78,17 @@ def test_message_valide_conserve_tel_quel(donnees_valides: dict[str, Any], messa
     evenement = Event.model_validate(donnees_valides)
 
     assert evenement.message == message
+
+
+def test_severity_hors_liste_refusee(donnees_valides: dict[str, Any]) -> None:
+    donnees_valides["severity"] = "URGENT"
+
+    with pytest.raises(ValidationError):
+        Event.model_validate(donnees_valides)
+
+
+def test_flag_inconnu_refuse(donnees_valides: dict[str, Any]) -> None:
+    donnees_valides["flags"] = ["FOO"]
+
+    with pytest.raises(ValidationError):
+        Event.model_validate(donnees_valides)
