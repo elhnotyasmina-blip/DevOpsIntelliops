@@ -1,7 +1,11 @@
 """Contrat ÉVÉNEMENT (Agent 1 -> Agent 2)"""
 
+from datetime import datetime
 from enum import StrEnum
+from typing import Any, Literal
+from uuid import UUID
 
+from pydantic import BaseModel, ConfigDict, Field
 
 class Source(StrEnum):
     """Sources autorisées"""
@@ -64,3 +68,26 @@ class Flag(StrEnum):
 
     SUSPECTED_INJECTION = "SUSPECTED_INJECTION"
     TRUNCATED = "TRUNCATED"
+
+
+class Event(BaseModel):
+    """Événement normalisé produit par l'Agent 1 et consommé par l'Agent 2."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    schema_version: Literal["1.0"]
+    id: UUID
+    origin_id: str
+    timestamp: datetime
+    collected_at: datetime
+    source: Source
+    component: str
+    environment: Environment
+    event_type: EventType
+    severity: Severity | None = None
+    message: str
+    details: dict[str, Any] = Field(default_factory=dict)
+    status: Status
+    flags: list[Flag] = Field(default_factory=list)
+    raw_ref: str
+    trace_id: str
