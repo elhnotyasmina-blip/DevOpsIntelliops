@@ -10,7 +10,7 @@ function LoginForm() {
     event.preventDefault();
 
     // Redirection temporaire vers le Dashboard
-    navigate('/dashboard');
+    navigate('/app/dashboard');
   };
 
   return (
