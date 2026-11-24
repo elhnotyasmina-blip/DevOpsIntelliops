@@ -1,0 +1,47 @@
+/* Le layout prend TOUTE la largeur, même si le body global est en flex */
+.main-layout {
+  --sidebar-width: 16.25rem;
+
+  display: flex;
+  width: 100%;
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at 80% 0%, rgba(109, 40, 217, 0.12), transparent 50%),
+    var(--color-background);
+  color: var(--color-text);
+  font-family: var(--font-primary);
+}
+
+/* Sidebar réduite (desktop uniquement) */
+@media (min-width: 56.3125rem) {
+  .main-layout--collapsed {
+    --sidebar-width: 4.5rem;
+  }
+}
+
+/* Zone à droite de la sidebar (la sidebar est en position: fixed) */
+.main-layout-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  margin-left: var(--sidebar-width);
+  transition: margin-left 0.25s ease;
+}
+
+.main-layout-content {
+  flex: 1;
+  padding: 1.75rem;
+  text-align: left;
+}
+
+@media (max-width: 56.25rem) {
+  .main-layout-body {
+    margin-left: 0;
+  }
+
+  .main-layout-content {
+    padding: 1.25rem 1rem;
+  }
+}
