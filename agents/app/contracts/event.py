@@ -86,7 +86,7 @@ class Event(BaseModel):
     environment: Environment
     event_type: EventType
     severity: Severity | None = None
-    message: str
+    message: str = Field(max_length=4000, pattern=r"\S")
     details: dict[str, Any] = Field(default_factory=dict)
     status: Status
     flags: list[Flag] = Field(default_factory=list)

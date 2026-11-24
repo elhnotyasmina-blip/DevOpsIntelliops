@@ -54,3 +54,27 @@ def test_origin_id_de_256_caracteres_accepte(donnees_valides: dict[str, Any]) ->
     evenement = Event.model_validate(donnees_valides)
 
     assert len(evenement.origin_id) == 256
+
+
+@pytest.mark.parametrize("message", ["", "   ", "\n\t", "a" * 4001])
+def test_message_invalide_refuse(donnees_valides: dict[str, Any], message: str) -> None:
+    donnees_valides["message"] = message
+
+    with pytest.raises(ValidationError):
+        Event.model_validate(donnees_valides)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "a" * 4000,
+        "Job unit-tests failed\nexit code 1",
+        " Job failed ",
+    ],
+)
+def test_message_valide_conserve_tel_quel(donnees_valides: dict[str, Any], message: str) -> None:
+    donnees_valides["message"] = message
+
+    evenement = Event.model_validate(donnees_valides)
+
+    assert evenement.message == message
