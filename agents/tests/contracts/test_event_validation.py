@@ -29,3 +29,28 @@ def test_date_avec_decalage_convertie_en_utc(donnees_valides: dict[str, Any], ch
     assert date.utcoffset() == timedelta(0)
     assert date.hour == 10
     assert date.minute == 15
+
+
+@pytest.mark.parametrize(
+    "origin_id",
+    [
+        "",
+        "   ",
+        "gitlab:pipeline: 48213",
+        "gitlab:pipeline:48213\n",
+        "a" * 257,
+    ],
+)
+def test_origin_id_invalide_refuse(donnees_valides: dict[str, Any], origin_id: str) -> None:
+    donnees_valides["origin_id"] = origin_id
+
+    with pytest.raises(ValidationError):
+        Event.model_validate(donnees_valides)
+
+
+def test_origin_id_de_256_caracteres_accepte(donnees_valides: dict[str, Any]) -> None:
+    donnees_valides["origin_id"] = "a" * 256
+
+    evenement = Event.model_validate(donnees_valides)
+
+    assert len(evenement.origin_id) == 256
