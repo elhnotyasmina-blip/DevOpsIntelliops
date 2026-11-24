@@ -1,9 +1,7 @@
+import LoginPage from './modules/auth/pages/LoginPage';
+
 function App() {
-  return (
-    <div>
-      <h1>IntelliOps</h1>
-    </div>
-  );
+  return <LoginPage />;
 }
 
 export default App;
