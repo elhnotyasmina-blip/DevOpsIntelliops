@@ -78,7 +78,7 @@ class Event(BaseModel):
 
     schema_version: Literal["1.0"]
     id: UUID
-    origin_id: str
+    origin_id: str = Field(max_length=256, pattern=r"^\S+$")
     timestamp: AwareDatetime
     collected_at: AwareDatetime
     source: Source
