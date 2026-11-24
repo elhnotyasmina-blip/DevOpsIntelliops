@@ -1,4 +1,3 @@
-
 import { useState } from 'react';
 import type { InputHTMLAttributes } from 'react';
 import './Input.css';
@@ -9,21 +8,13 @@ type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> & {
   error?: string;
 };
 
-function Input({
-  label,
-  type = 'text',
-  error,
-  id,
-  disabled = false,
-  ...props
-}: InputProps) {
+function Input({ label, type = 'text', error, id, disabled = false, ...props }: InputProps) {
   const [showPassword, setShowPassword] = useState(false);
 
   const inputId = id ?? `input-${label.toLowerCase().replace(/\s+/g, '-')}`;
   const errorId = `${inputId}-error`;
 
-  const inputType =
-    type === 'password' && showPassword ? 'text' : type;
+  const inputType = type === 'password' && showPassword ? 'text' : type;
 
   return (
     <div className="ui-input-group">

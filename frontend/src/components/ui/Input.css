@@ -1,4 +1,3 @@
-
 .ui-input-group {
   display: flex;
   flex-direction: column;
@@ -32,7 +31,9 @@
   font-family: var(--font-primary);
   font-size: var(--font-size-sm);
 
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
 }
 
 .ui-input::placeholder {
@@ -75,10 +76,10 @@
 }
 
 .ui-input-wrapper.has-error .ui-input {
-  border-color: #EF4444;
+  border-color: #ef4444;
 }
 
 .ui-input-error {
-  color: #F87171;
+  color: #f87171;
   font-size: var(--font-size-xs);
 }

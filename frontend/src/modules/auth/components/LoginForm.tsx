@@ -1,4 +1,3 @@
-
 import { useNavigate } from 'react-router-dom';
 
 import Input from '../../../components/ui/Input';
@@ -40,10 +39,7 @@ function LoginForm() {
               autoComplete="current-password"
               required
             />
-            <button
-              type="button"
-              className="forgot-password forgot-password--inline"
-            >
+            <button type="button" className="forgot-password forgot-password--inline">
               Forgot password?
             </button>
           </div>

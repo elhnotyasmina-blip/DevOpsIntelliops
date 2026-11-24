@@ -1,17 +1,17 @@
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 :root {
   /* Colors */
-  --color-primary: #6D28D9;
-  --color-primary-light: #A855F7;
-  --color-accent: #C084FC;
-  --color-accent-soft: #E9D5FF;
+  --color-primary: #6d28d9;
+  --color-primary-light: #a855f7;
+  --color-accent: #c084fc;
+  --color-accent-soft: #e9d5ff;
 
-  --color-background: #0B0B0F;
-  --color-surface: #1A1A24;
+  --color-background: #0b0b0f;
+  --color-surface: #1a1a24;
   --color-surface-light: #242432;
 
-  --color-text: #FFFFFF;
-  --color-text-muted: #A1A1AA;
+  --color-text: #ffffff;
+  --color-text-muted: #a1a1aa;
   --color-border: rgba(255, 255, 255, 0.12);
 
   /* Typography */
