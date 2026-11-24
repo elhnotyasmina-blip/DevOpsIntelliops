@@ -1,11 +1,17 @@
+
+import { useNavigate } from 'react-router-dom';
+
 import Input from '../../../components/ui/Input';
 import Button from '../../../components/ui/Button';
 
 function LoginForm() {
+  const navigate = useNavigate();
+
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    // L'authentification sera intégrée ensuite.
+    // Redirection temporaire vers le Dashboard
+    navigate('/dashboard');
   };
 
   return (
