@@ -1,4 +1,4 @@
-"""Contrat Evenement : listes fermées de valeurs """
+"""Contrat Event : listes fermées de valeurs """
 
 import pytest
 
