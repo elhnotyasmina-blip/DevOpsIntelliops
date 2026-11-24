@@ -8,6 +8,7 @@ from pydantic import ValidationError
 
 from app.contracts.event import Event, Severity, Source
 
+
 def test_exemple_du_rapport_est_valide(donnees_valides: dict[str, Any]) -> None:
     evenement = Event.model_validate(donnees_valides)
 
