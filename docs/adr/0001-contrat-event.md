@@ -1,6 +1,5 @@
 # ADR 0001 : Contrat ÉVÉNEMENT (Agent 1 → Agent 2) en Pydantic v2
 
-- **Statut** : proposé, en attente de validation par le responsable de l'Agent 1
 - **Date** : 25 novembre 2026
 - **Auteure** : Aya El Jebari (Agent 2)
 - **Code** : `agents/app/contracts/event.py`, `validation.py`, `schemas/event.v1.json`
