@@ -1,23 +1,28 @@
 import { NavLink } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, LogOut } from 'lucide-react';
-// 👇 LIGNE DU LOGO : changez juste le nom du fichier si besoin
+import { ChevronLeft, ChevronRight, LoaderCircle, LogOut } from 'lucide-react';
 import logo from '../../../assets/logos/intelliops-logo.svg';
 import { getSidebarForRole } from './sidebar.config';
 import type { Role } from './sidebar.config';
 import './Sidebar.css';
 
 type SidebarProps = {
-  role: Role;
+  role: Role | null;
   userName: string;
   userTitle: string;
+
   /** Mobile : tiroir ouvert ou fermé */
   isOpen: boolean;
   onClose: () => void;
-  /** Desktop : sidebar réduite (icônes seulement) ou non */
+
+  /** Desktop : sidebar réduite ou non */
   isCollapsed: boolean;
   onToggleCollapse: () => void;
+
+  /** Déconnexion */
   onLogout?: () => void;
-  /** Compteurs affichés à droite d'un item, par chemin. Ex : { '/app/approvals': 3 } */
+  isLoggingOut?: boolean;
+
+  /** Compteurs affichés à droite des éléments du menu */
   badges?: Record<string, number>;
 };
 
@@ -30,6 +35,7 @@ function Sidebar({
   isCollapsed,
   onToggleCollapse,
   onLogout,
+  isLoggingOut = false,
   badges = {},
 }: SidebarProps) {
   const sections = getSidebarForRole(role);
@@ -55,7 +61,7 @@ function Sidebar({
           isCollapsed ? 'sidebar--collapsed' : '',
         ].join(' ')}
       >
-        {/* Bouton collapse / expand, en haut de la sidebar */}
+        {/* Bouton collapse / expand */}
         <button
           type="button"
           className="sidebar-toggle"
@@ -65,13 +71,16 @@ function Sidebar({
           {isCollapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
         </button>
 
+        {/* Logo et identité visuelle */}
         <div className="sidebar-brand">
           <img src={logo} alt="IntelliOps" className="sidebar-logo" />
+
           <span className="sidebar-brand-name">
             Intelli<span>Ops</span>
           </span>
         </div>
 
+        {/* Navigation */}
         <nav className="sidebar-nav">
           {sections.map((section) => (
             <div key={section.title} className="sidebar-section">
@@ -88,7 +97,9 @@ function Sidebar({
                   }
                 >
                   <Icon size={20} strokeWidth={1.6} />
+
                   <span className="sidebar-link-label">{label}</span>
+
                   {badges[path] ? <span className="sidebar-badge">{badges[path]}</span> : null}
                 </NavLink>
               ))}
@@ -96,20 +107,30 @@ function Sidebar({
           ))}
         </nav>
 
+        {/* Profil de l'utilisateur connecté */}
         <div className="sidebar-footer">
           <span className="sidebar-avatar">{initials}</span>
+
           <div className="sidebar-user">
             <span className="sidebar-user-name">{userName}</span>
             <span className="sidebar-user-title">{userTitle}</span>
           </div>
+
+          {/* Bouton de déconnexion */}
           <button
             type="button"
             className="sidebar-logout"
             onClick={onLogout}
-            aria-label="Sign out"
-            title="Sign out"
+            disabled={isLoggingOut}
+            aria-busy={isLoggingOut}
+            aria-label={isLoggingOut ? 'Signing out' : 'Sign out'}
+            title={isLoggingOut ? 'Signing out...' : 'Sign out'}
           >
-            <LogOut size={20} strokeWidth={1.6} />
+            {isLoggingOut ? (
+              <LoaderCircle size={20} strokeWidth={1.6} className="sidebar-logout-spinner" />
+            ) : (
+              <LogOut size={20} strokeWidth={1.6} />
+            )}
           </button>
         </div>
       </aside>
