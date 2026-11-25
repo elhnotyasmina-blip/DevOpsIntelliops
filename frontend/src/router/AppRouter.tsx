@@ -1,6 +1,7 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
 
 import MainLayout from '../layouts/MainLayout';
+import ProtectedRoute from './ProtectedRoute';
 
 import LoginPage from '../modules/auth/pages/LoginPage';
 import ForgotPasswordPage from '../modules/auth/pages/ForgotPasswordPage';
@@ -29,16 +30,18 @@ function AppRouter() {
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/reset-success" element={<ResetSuccessPage />} />
 
-      {/* Application (chemins alignés avec sidebar.config.ts) */}
-      <Route path="/app" element={<MainLayout />}>
-        <Route index element={<Navigate to="dashboard" replace />} />
+      {/* Protected routes */}
+      <Route element={<ProtectedRoute />}>
+        <Route path="/app" element={<MainLayout />}>
+          <Route index element={<Navigate to="dashboard" replace />} />
 
-        <Route path="dashboard" element={<DashboardPage />} />
-        <Route path="incidents" element={<IncidentsPage />} />
-        <Route path="approvals" element={<ApprovalsPage />} />
+          <Route path="dashboard" element={<DashboardPage />} />
+          <Route path="incidents" element={<IncidentsPage />} />
+          <Route path="approvals" element={<ApprovalsPage />} />
 
-        {/* URL inconnue sous /app */}
-        <Route path="*" element={<Navigate to="/app/dashboard" replace />} />
+          {/* URL inconnue sous /app */}
+          <Route path="*" element={<Navigate to="/app/dashboard" replace />} />
+        </Route>
       </Route>
 
       {/* Default routes */}
