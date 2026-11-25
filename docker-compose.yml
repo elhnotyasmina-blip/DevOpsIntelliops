@@ -1,0 +1,207 @@
+# =============================================================================
+# IntelliOps - base commune a tous les environnements
+#   dev  : docker compose up -d        (+ docker-compose.override.yml, charge automatiquement)
+#   prod : docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+# Aucun port publie ici : chaque environnement choisit les siens.
+# Conventions : tous les services applicatifs ecoutent sur 8080 dans leur conteneur.
+# Reseaux segmentes (moindre privilege) : chaque service ne voit que ceux dont il a besoin
+#   frontend-net   : frontend <-> backend (relais /api)
+#   backend-net    : backend, workers, agents <-> postgres, qdrant, ollama, mailpit
+#   monitoring-net : prometheus <-> grafana
+# =============================================================================
+name: intelliops
+
+# ----------------------------------------------------------------- backend
+x-backend: &backend
+  image: intelliops/backend:${IMAGE_TAG:-latest}
+  build:
+    context: ./backend
+    target: production
+  # Variables explicites (pas de env_file : le .env racine contient aussi celles des agents)
+  environment: &backend-env
+    APP_NAME: IntelliOps
+    APP_ENV: production
+    APP_DEBUG: "false"
+    APP_KEY: ${BACKEND_APP_KEY:?BACKEND_APP_KEY manquant dans .env (make key)}
+    APP_URL: ${BACKEND_APP_URL:-http://localhost:8080}
+    LOG_CHANNEL: stderr
+    LOG_LEVEL: info
+    DB_CONNECTION: pgsql
+    DB_HOST: postgres
+    DB_PORT: "5432"
+    DB_DATABASE: ${POSTGRES_DB}
+    DB_USERNAME: backend
+    DB_PASSWORD: ${BACKEND_DB_PASSWORD:?BACKEND_DB_PASSWORD manquant dans .env}
+    DB_SCHEMA: backend
+    SESSION_DRIVER: database
+    CACHE_STORE: database
+    QUEUE_CONNECTION: database
+    MAIL_MAILER: smtp
+    MAIL_HOST: ${SMTP_HOST:-mailpit}
+    MAIL_PORT: ${SMTP_PORT:-1025}
+    MAIL_FROM_ADDRESS: ${SMTP_FROM:-intelliops@example.local}
+    MAIL_FROM_NAME: IntelliOps
+    AGENTS_API_URL: http://agents-api:8080
+  depends_on:
+    postgres:
+      condition: service_healthy
+  networks: [backend-net]
+
+# ----------------------------------------------------------------- agents
+x-agents: &agents
+  image: intelliops/agents:${IMAGE_TAG:-latest}
+  build:
+    context: ./agents
+    target: production
+    args:
+      # Modele d'embeddings integre a l'image de production (reconstruire si on le change)
+      RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}
+  # Variables explicites : chaque service ne recoit que ce dont il a besoin
+  # (pas de env_file : le .env contient aussi le mot de passe admin PostgreSQL)
+  environment:
+    APP_ENV: ${APP_ENV:-dev}
+    LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    DATABASE_URL: postgresql://agents:${AGENTS_DB_PASSWORD:?AGENTS_DB_PASSWORD manquant dans .env}@postgres:5432/${POSTGRES_DB}
+    BACKEND_API_URL: http://backend:8080
+    LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+    LLM_MODEL: ${LLM_MODEL:-llama3.1:8b}
+    LLM_BASE_URL: ${LLM_BASE_URL:-http://ollama:11434}
+    LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0}
+    LLM_CONFIDENCE_THRESHOLD: ${LLM_CONFIDENCE_THRESHOLD:-0.7}
+    QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+    QDRANT_API_KEY: ${QDRANT_API_KEY:-}
+    RAG_COLLECTION: ${RAG_COLLECTION:-intelliops_knowledge}
+    RAG_KNOWLEDGE_DIR: ${RAG_KNOWLEDGE_DIR:-/app/knowledge}
+    RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}
+    RAG_TOP_K: ${RAG_TOP_K:-4}
+    SMTP_HOST: ${SMTP_HOST:-mailpit}
+    SMTP_PORT: ${SMTP_PORT:-1025}
+    SMTP_FROM: ${SMTP_FROM:-intelliops@example.local}
+    TEAMS_WEBHOOK_URL: ${TEAMS_WEBHOOK_URL:-}
+    SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+    HITL_APPROVER_ROLES: ${HITL_APPROVER_ROLES:-admin,devops}
+  depends_on:
+    postgres:
+      condition: service_healthy
+    qdrant:
+      condition: service_started
+  networks: [backend-net]
+
+services:
+  # =============================================================== applications
+  frontend:
+    image: intelliops/frontend:${IMAGE_TAG:-latest}
+    build:
+      context: ./frontend
+      target: production
+    depends_on: [backend]   # Nginx resout "backend" au demarrage (proxy /api)
+    # Uniquement le backend : ni la base, ni Qdrant, ni les agents ne sont joignables
+    networks: [frontend-net]
+
+  # Migrations Laravel a chaque demarrage, AVANT le backend et le worker
+  # (sinon le worker interroge des tables qui n'existent pas encore)
+  backend-migrate:
+    <<: *backend
+    command: ["php", "artisan", "migrate", "--force"]
+    restart: "no"
+    healthcheck:
+      disable: true
+
+  backend:
+    <<: *backend
+    depends_on: &after-migrate
+      postgres:
+        condition: service_healthy
+      backend-migrate:
+        condition: service_completed_successfully
+    # Seul pont entre le frontend et le reste de la plateforme
+    networks: [frontend-net, backend-net]
+
+  backend-worker:
+    <<: *backend
+    command: ["php", "artisan", "queue:work", "--tries=3", "--sleep=3"]
+    depends_on: *after-migrate
+    healthcheck:
+      disable: true   # le healthcheck de l'image vise Apache, pas le worker
+
+  agents-api:
+    <<: *agents
+
+  agents-worker:
+    <<: *agents
+    command: ["python", "-m", "app.worker"]
+    healthcheck:
+      disable: true
+
+  # =============================================================== donnees
+  postgres:
+    image: postgres:16.16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env}
+      POSTGRES_DB: ${POSTGRES_DB}
+      # Lus par infra/postgres/init : un role + un schema par service
+      BACKEND_DB_PASSWORD: ${BACKEND_DB_PASSWORD}
+      AGENTS_DB_PASSWORD: ${AGENTS_DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      # 1er demarrage : creation de la base + roles/schemas, les echecs ne comptent pas
+      start_period: 60s
+    networks: [backend-net]
+
+  qdrant:
+    image: qdrant/qdrant:v1.20.2
+    volumes:
+      - qdrant_data:/qdrant/storage
+    networks: [backend-net]
+
+  # LLM local : docker compose --profile llm up -d
+  ollama:
+    image: ollama/ollama:0.40.16
+    profiles: ["llm"]
+    volumes:
+      - ollama_data:/root/.ollama
+    networks: [backend-net]
+
+  # =============================================================== observabilite
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    # backend-net pour collecter les metriques, monitoring-net pour Grafana
+    networks: [backend-net, monitoring-net]
+
+  grafana:
+    image: grafana/grafana:13.2.6
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD manquant dans .env}
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    depends_on: [prometheus]
+    # Expose en prod : ne voit que Prometheus
+    networks: [monitoring-net]
+
+# Pas de "name:" fixe : Compose prefixe par le nom du projet (intelliops_backend-net...),
+# deux projets sur la meme machine ne partagent donc jamais un reseau.
+# Pas de "internal: true" sur backend-net : les ports publies en dev et un LLM externe
+# (LLM_PROVIDER distant, telechargement des modeles Ollama) ont besoin d'une sortie.
+networks:
+  frontend-net:
+  backend-net:
+  monitoring-net:
+
+volumes:
+  pgdata:
+  qdrant_data:
+  ollama_data:
+  prometheus_data:
+  grafana_data:

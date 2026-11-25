@@ -1,0 +1,33 @@
+# =============================================================================
+# IntelliOps - pipeline GitLab CI (point d'entree)
+#
+# Chaque composant suit la meme chaine, independante des autres (needs:) :
+#   lint ─► test ─► build ─► scan ─► publish        + audit des dependances
+#
+#   ci/templates.yml  modeles communs (images, Docker, cache, regles)
+#   ci/backend.yml    jobs du backend
+#   ci/frontend.yml   jobs du frontend
+#   ci/agents.yml     jobs des agents
+#   ci/global.yml     jobs transverses (gitleaks, SonarQube)
+#
+# Un composant ne passe dans le pipeline que si son dossier a change.
+# Pipeline programme (CI/CD > Schedules, hebdomadaire) : audits + Trivy seulement.
+# =============================================================================
+
+include:
+  - local: ci/templates.yml
+  - local: ci/backend.yml
+  - local: ci/frontend.yml
+  - local: ci/agents.yml
+  - local: ci/global.yml
+
+stages: [lint, test, security, quality, build, scan, publish]
+
+workflow:
+  rules:
+    # Un seul pipeline par push : celui de la Merge Request s'il y en a une
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS && $CI_PIPELINE_SOURCE == "push"
+      when: never
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG

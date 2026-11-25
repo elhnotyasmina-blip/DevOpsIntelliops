@@ -1,0 +1,80 @@
+# syntax=docker/dockerfile:1
+# =============================================================================
+# IntelliOps - agents (Python 3.12 / FastAPI / LangGraph)
+# Cibles : development | test | production (defaut)
+# Etapes internes : dependencies, build
+# Conventions communes aux Dockerfiles du projet : voir README.md (racine)
+# =============================================================================
+
+# ============================================================ base (commun)
+FROM python:3.12.16-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df AS base
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    VIRTUAL_ENV=/opt/venv \
+    PATH="/opt/venv/bin:$PATH"
+WORKDIR /app
+EXPOSE 8080
+
+# ============================================================ dependencies (interne)
+# Dependances d'execution dans un environnement virtuel (/opt/venv), depuis le
+# fichier verrouille : versions exactes + empreintes (hash) verifiees.
+# Couche en cache tant que requirements.lock ne change pas.
+FROM base AS dependencies
+RUN python -m venv /opt/venv
+COPY requirements.lock ./
+RUN pip install --require-hashes --no-deps -r requirements.lock
+
+# ============================================================ development
+# + outils de dev (pytest, ruff, mypy...) et rechargement a chaud.
+# En local, le code est monte par Compose.
+FROM dependencies AS development
+COPY requirements-dev.lock ./
+RUN pip install --require-hashes --no-deps -r requirements-dev.lock
+COPY . .
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080", "--reload"]
+
+# ============================================================ test (CI)
+# Chaine qualite complete ; s'arrete au premier controle en erreur.
+# Rapports dans /reports (recuperes par la CI).
+FROM development AS test
+RUN mkdir -p /reports
+CMD ["sh", "-c", "ruff check app tests && mypy app && pytest --cov-report=xml:/reports/coverage.xml"]
+
+# ============================================================ build (interne)
+# Prepare tout ce que la production recopie : rien d'autre n'en sortira.
+FROM dependencies AS build
+# Modele d'embeddings du RAG telecharge ici, une fois pour toutes
+# (en production : systeme de fichiers en lecture seule, pas d'acces internet requis).
+# Changer de modele = reconstruire l'image avec --build-arg RAG_EMBEDDING_MODEL=...
+ARG RAG_EMBEDDING_MODEL=BAAI/bge-small-en-v1.5
+ENV FASTEMBED_CACHE_PATH=/opt/models
+RUN python -c "import sys; from fastembed import TextEmbedding; TextEmbedding(model_name=sys.argv[1])" "$RAG_EMBEDDING_MODEL"
+COPY app ./app
+COPY knowledge ./knowledge
+# Bytecode precompile (le conteneur de prod ne peut pas l'ecrire) ;
+# pip n'est pas utile a l'execution : retire de l'environnement livre.
+RUN python -m compileall -q app \
+    && pip uninstall -y pip
+
+# ============================================================ production (image livree)
+# Uniquement : l'environnement virtuel, le modele, le code. Ni pip, ni tests, ni outils de dev.
+FROM base AS production
+LABEL org.opencontainers.image.title="intelliops-agents" \
+      org.opencontainers.image.source="https://gitlab.com/yasmina-elhnot/intelliops"
+# pip du Python systeme retire aussi (celui du venv l'est deja dans "build")
+RUN /usr/local/bin/python -m pip uninstall -y pip \
+    && groupadd --system --gid 10001 app \
+    && useradd --system --uid 10001 --gid app --home-dir /app --shell /usr/sbin/nologin app
+COPY --from=build /opt/venv /opt/venv
+COPY --from=build /opt/models /opt/models
+COPY --from=build /app/app ./app
+COPY --from=build /app/knowledge ./knowledge
+# Le modele est deja dans l'image : interdiction de le retelecharger
+ENV FASTEMBED_CACHE_PATH=/opt/models \
+    HF_HUB_OFFLINE=1
+USER app
+HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \
+    CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health').status==200 else 1)"
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]

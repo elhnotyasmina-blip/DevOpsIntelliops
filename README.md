@@ -1,93 +1,93 @@
 # IntelliOps
+Plateforme de supervision, d'analyse et de gestion des incidents (ENSA Tanger - GINF2).
 
+| Composant | Techno | Dossier |
+|---|---|---|
+| Frontend | React 19 + Vite, servi par Nginx | `frontend/` |
+| Backend | Laravel 13 (PHP 8.4), monolithe modulaire | `backend/` |
+| Agents | FastAPI + LangGraph (Python 3.12) | `agents/` |
 
-
-## Getting started
-
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
-
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
-
-## Add your files
-
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
-
-```
-cd existing_repo
-git remote add origin https://gitlab.com/yasmina-elhnot/intelliops.git
-git branch -M main
-git push -uf origin main
+## Demarrage rapide
+```bash
+make init        # cree .env depuis .env.example
+make key         # genere une cle Laravel -> coller dans BACKEND_APP_KEY du .env
+make up          # demarre toute la stack (dev) ; migrations Laravel automatiques
+make up-llm      # + Ollama (LLM local)
+make help        # toutes les commandes
 ```
 
-## Integrate with your tools
+| Service | URL (dev) |
+|---|---|
+| Frontend | http://localhost:5173 |
+| Backend API | http://localhost:8080/api/v1 (sante : `/up`) |
+| Agents API | http://localhost:8000/health |
+| Qdrant | http://localhost:6333/dashboard |
+| Prometheus | http://localhost:9090 |
+| Grafana | http://localhost:3000 |
+| Mailpit | http://localhost:8025 |
 
-* [Set up project integrations](https://gitlab.com/yasmina-elhnot/intelliops/-/settings/integrations)
+Les ports se changent dans `.env` (`FRONTEND_PORT`, `BACKEND_PORT`, ...).
 
-## Collaborate with your team
+## Environnements Docker Compose
+| Fichier | Role |
+|---|---|
+| `docker-compose.yml` | Base commune : services, reseaux segmentes, volumes. Aucun port publie. |
+| `docker-compose.override.yml` | Dev (charge automatiquement) : code monte, rechargement a chaud, ports publies. |
+| `docker-compose.prod.yml` | Prod (`make prod`) : images `production`, durcissement, seuls frontend et Grafana publies. |
 
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+En production le frontend (Nginx) est le seul point d'entree : il sert l'application et relaie `/api` vers le backend (meme origine, pas de CORS). En dev, Vite fait le meme relais.
 
-## Test and Deploy
+## Reseaux (segmentation)
+Chaque service ne voit que ceux dont il a besoin : un conteneur compromis n'atteint pas le reste.
 
-Use the built-in continuous integration in GitLab.
+| Reseau | Services | Pourquoi |
+|---|---|---|
+| `frontend-net` | frontend, backend | Relais `/api` : le frontend ne joint **que** le backend |
+| `backend-net` | backend, backend-migrate, backend-worker, agents-api, agents-worker, postgres, qdrant, ollama, mailpit, prometheus | Donnees, RAG, LLM, emails, collecte des metriques |
+| `monitoring-net` | prometheus, grafana | Grafana (expose en prod) ne joint que Prometheus |
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
+`backend` et `prometheus` sont les seuls services sur deux reseaux (ce sont les ponts). Un nouveau service doit etre rattache au(x) reseau(x) des services qu'il appelle.
 
-***
+## Base de donnees
+Une seule instance PostgreSQL et une seule base (`POSTGRES_DB`), avec **un role et un schema par service** :
 
-# Editing this README
+| Service | Role | Schema |
+|---|---|---|
+| Backend | `backend` | `backend` |
+| Agents | `agents` | `agents` |
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+Chaque role ne voit que son schema : pas de collision de tables, pas d'acces croise. Les services echangent leurs donnees par API (`BACKEND_API_URL`, `AGENTS_API_URL`), jamais par la base.
+Roles et schemas sont crees par `infra/postgres/init/` a la premiere initialisation du volume ; sur un volume existant : `make db-init`.
 
-## Suggestions for a good README
+## Conventions Dockerfile (communes aux 3 composants)
+- **Cibles identiques** : `development` (outils de dev, code monte), `test` (chaine qualite, rapports dans `/reports`), `production` (cible par defaut, image livree). Etapes internes eventuelles : `dependencies`, `build`.
+- **Port 8080** dans tous les conteneurs applicatifs, dans toutes les cibles.
+- **Images de base figees** a la version exacte **et a l'empreinte** (`php:8.4.28-apache-bookworm@sha256:...`), jamais `latest` : un build d'aujourd'hui et un build dans 6 mois partent de la meme image, a l'octet pres. Aucun `apt-get upgrade` : les mises a jour (correctifs de securite) se font par une Merge Request qui change le tag et l'empreinte, testee par la CI.
+- **Dependances verrouillees** : `composer.lock`, `package-lock.json`, `requirements.lock` (versions exactes + empreintes ; agents : `make agents-lock` apres modification de `requirements*.txt`).
+- **Etape `build` interne** avant `production` : elle prepare tout, l'image livree ne fait que recopier le resultat.
+- **Production** : utilisateur non-root, `HEALTHCHECK`, labels OCI, ni tests ni outils de dev.
+- **Configuration** par variables d'environnement uniquement, passees explicitement par Compose (jamais de `.env` dans une image).
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+## Qualite et CI
+```bash
+make test            # les 3 composants via leur cible Docker "test"
+make test-backend    # ou un seul
+```
+La CI GitLab suit la meme chaine pour chaque composant, independante des autres :
 
-## Name
-Choose a self-explaining name for your project.
+```
+lint ─► test ─► build ─► scan ─► publish      + audit des dependances
+```
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+| Etape | Contenu |
+|---|---|
+| `lint` | Style en ~30 s, sans image Docker (Pint, ESLint + Prettier, Ruff) |
+| `test` | Cible Docker `test` : lint + types + tests + couverture |
+| `security` | Audit des dependances (composer / npm / pip-audit), Gitleaks |
+| `quality` | SonarQube (si `SONAR_HOST_URL` et `SONAR_TOKEN` sont definis) |
+| `build` | Image de production poussee dans le registre GitLab, taguee par commit |
+| `scan` | Trivy sur cette image |
+| `publish` | Tag `dev` / `latest` / version sur l'image deja testee (branches `dev`, `main`, tags git) |
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+Fichiers : `.gitlab-ci.yml` (point d'entree) et `ci/` (`templates.yml`, un fichier par composant, `global.yml`).
+Un composant ne passe dans le pipeline que si son dossier a change. Un pipeline programme hebdomadaire (CI/CD > Schedules) relance audits et Trivy.

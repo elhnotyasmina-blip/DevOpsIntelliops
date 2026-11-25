@@ -1,0 +1,66 @@
+# =============================================================================
+# Production : docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+# Seuls le frontend (point d'entree, proxy /api) et Grafana sont publies.
+# =============================================================================
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  frontend:
+    <<: *hardening
+    read_only: true
+    tmpfs: [/tmp]
+    ports: ["${FRONTEND_PORT:-80}:8080"]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256m }
+
+  # Pas de read_only : Laravel ecrit dans storage/ et bootstrap/cache
+  backend:
+    <<: *hardening
+    environment:
+      LARAVEL_CACHE: "true"
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512m }
+
+  backend-worker:
+    <<: *hardening
+    environment:
+      LARAVEL_CACHE: "true"
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 512m }
+
+  agents-api:
+    <<: *hardening
+    read_only: true
+    tmpfs: [/tmp]
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1g }
+
+  agents-worker:
+    <<: *hardening
+    read_only: true
+    tmpfs: [/tmp]
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1g }
+
+  postgres:
+    restart: unless-stopped
+
+  qdrant:
+    restart: unless-stopped
+
+  ollama:
+    restart: unless-stopped
+
+  prometheus:
+    restart: unless-stopped
+
+  grafana:
+    restart: unless-stopped
+    ports: ["${GRAFANA_PORT:-3000}:3000"]

@@ -1,0 +1,52 @@
+# =============================================================================
+# Frontend (React) : lint ─► test ─► build ─► scan ─► publish  + audit
+# =============================================================================
+
+.frontend:
+  variables:
+    COMPONENT: frontend
+
+# ESLint + Prettier. Cache npm a la racine (hors de frontend/ : sinon
+# ESLint et Prettier analyseraient aussi le cache).
+lint-frontend:
+  extends: [.lint, .frontend]
+  image: $NODE_IMAGE
+  cache:
+    key:
+      files: [frontend/package-lock.json]
+      prefix: frontend-npm
+    paths: [.npm/]
+  script:
+    - cd frontend
+    - npm ci --cache "$CI_PROJECT_DIR/.npm" --prefer-offline --no-audit --no-fund
+    - npm run lint
+    - npm run format:check
+
+# ESLint + Prettier + TypeScript + Vitest (cible Docker "test")
+test-frontend:
+  extends: [.test, .frontend]
+  needs: [lint-frontend]
+
+# Dependances livrees uniquement (--omit=dev), echec a partir de HIGH
+audit-frontend:
+  extends: [.audit, .frontend]
+  image: $NODE_IMAGE
+  variables:
+    LOCK_FILE: package-lock.json
+  script:
+    - cd frontend
+    - npm audit --omit=dev --audit-level=high
+
+build-frontend:
+  extends: [.build, .frontend]
+  needs: [test-frontend]
+
+scan-frontend:
+  extends: [.scan, .frontend]
+  needs:
+    - job: build-frontend
+      optional: true   # absent du pipeline programme (qui scanne l'image "dev")
+
+publish-frontend:
+  extends: [.publish, .frontend]
+  needs: [build-frontend, scan-frontend]

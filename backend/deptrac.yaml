@@ -1,0 +1,93 @@
+# Règle : un module ne peut utiliser d'un autre module que son dossier Contracts/
+# (et Users/Enums, vocabulaire commun des rôles).
+deptrac:
+  paths:
+    - ./app
+
+  layers:
+    # --- noyau partagé
+    - {
+        name: Shared,
+        collectors: [{ type: directory, value: "app/Shared/.*" }],
+      }
+
+    # --- partie publique de chaque module (ce que les autres ont le droit d'utiliser)
+    - {
+        name: SourcesContracts,
+        collectors:
+          [{ type: directory, value: "app/Modules/Sources/Contracts/.*" }],
+      }
+    - {
+        name: IncidentsContracts,
+        collectors:
+          [{ type: directory, value: "app/Modules/Incidents/Contracts/.*" }],
+      }
+    - {
+        name: NotificationsContracts,
+        collectors:
+          [
+            {
+              type: directory,
+              value: "app/Modules/Notifications/Contracts/.*",
+            },
+          ],
+      }
+    - {
+        name: UsersContracts,
+        collectors:
+          [
+            {
+              type: directory,
+              value: "app/Modules/Users/(Contracts|Enums)/.*",
+            },
+          ],
+      }
+
+    # --- reste de chaque module (privé)
+    - {
+        name: Sources,
+        collectors:
+          [{ type: directory, value: "app/Modules/Sources/(?!Contracts/).*" }],
+      }
+    - {
+        name: Incidents,
+        collectors:
+          [
+            {
+              type: directory,
+              value: "app/Modules/Incidents/(?!Contracts/).*",
+            },
+          ],
+      }
+    - {
+        name: Notifications,
+        collectors:
+          [
+            {
+              type: directory,
+              value: "app/Modules/Notifications/(?!Contracts/).*",
+            },
+          ],
+      }
+    - {
+        name: Users,
+        collectors:
+          [
+            {
+              type: directory,
+              value: "app/Modules/Users/(?!Contracts/|Enums/).*",
+            },
+          ],
+      }
+
+  ruleset:
+    Shared: ~
+    SourcesContracts: [Shared]
+    IncidentsContracts: [Shared]
+    NotificationsContracts: [Shared]
+    UsersContracts: [Shared]
+    Users: [Shared, UsersContracts]
+    Sources: [Shared, SourcesContracts, UsersContracts]
+    Incidents: [Shared, IncidentsContracts, SourcesContracts, UsersContracts]
+    Notifications:
+      [Shared, NotificationsContracts, IncidentsContracts, UsersContracts]
