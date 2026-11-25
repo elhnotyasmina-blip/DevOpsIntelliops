@@ -5,6 +5,8 @@ import MainLayout from '../layouts/MainLayout';
 import LoginPage from '../modules/auth/pages/LoginPage';
 import ForgotPasswordPage from '../modules/auth/pages/ForgotPasswordPage';
 import ResetPasswordPage from '../modules/auth/pages/ResetPasswordPage';
+import CheckEmailPage from '../modules/auth/pages/CheckEmailPage';
+import ResetSuccessPage from '../modules/auth/pages/ResetSuccessPage';
 import DashboardPage from '../modules/dashboard/pages/DashboardPage';
 import IncidentsPage from '../modules/incidents/pages/IncidentsPage';
 import ApprovalsPage from '../modules/approvals/pages/ApprovalsPage';
@@ -23,7 +25,9 @@ function AppRouter() {
       {/* Public routes */}
       <Route path="/login" element={<LoginPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/check-email" element={<CheckEmailPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/reset-success" element={<ResetSuccessPage />} />
 
       {/* Application (chemins alignés avec sidebar.config.ts) */}
       <Route path="/app" element={<MainLayout />}>
