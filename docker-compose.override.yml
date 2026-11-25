@@ -1,7 +1,7 @@
 # =============================================================================
-# Developpement - charge automatiquement par `docker compose up`
-# Code monte depuis le poste, rechargement a chaud, ports publies (voir .env).
-# =============================================================================
+#  Code monte depuis le poste, rechargement a chaud, ports publies (voir .env).
+# Ports lies a 127.0.0.1 : joignables uniquement depuis ce PC, pas depuis le reseau (Wi-Fi).
+#=============================================================================
 services:
   frontend:
     build:
@@ -9,7 +9,7 @@ services:
     environment:
       API_PROXY_TARGET: http://backend:8080
       VITE_USE_POLLING: "true"           # montage Windows : pas d'evenements fichiers
-    ports: ["${FRONTEND_PORT:-5173}:8080"]
+    ports: ["127.0.0.1:${FRONTEND_PORT:-5173}:8080"]
     volumes:
       - ./frontend:/app
       - frontend_node_modules:/app/node_modules   # sinon le montage masque node_modules
@@ -19,6 +19,8 @@ services:
   backend-migrate:
     build:
       target: development
+    # Dev : migrations + contenu partage (seeders idempotents, interdits en prod)
+    command: ["php", "artisan", "migrate", "--seed", "--force"]
     environment: &backend-dev-env
       APP_ENV: local
       APP_DEBUG: "true"
@@ -31,7 +33,7 @@ services:
     build:
       target: development
     environment: *backend-dev-env
-    ports: ["${BACKEND_PORT:-8080}:8080"]
+    ports: ["127.0.0.1:${BACKEND_PORT:-8080}:8080"]
     volumes: *backend-dev-volumes
 
   backend-worker:
@@ -47,7 +49,7 @@ services:
       target: development
     environment:
       WATCHFILES_FORCE_POLLING: "true"   # montage Windows : uvicorn --reload par polling
-    ports: ["${AGENTS_API_PORT:-8000}:8080"]
+    ports: ["127.0.0.1:${AGENTS_API_PORT:-8000}:8080"]
     volumes: &agents-dev-volumes
       - ./agents/app:/app/app
       - ./agents/tests:/app/tests
@@ -59,26 +61,26 @@ services:
     volumes: *agents-dev-volumes
 
   postgres:
-    ports: ["${POSTGRES_PORT:-5432}:5432"]
+    ports: ["127.0.0.1:${POSTGRES_PORT:-5432}:5432"]
 
   qdrant:
-    ports: ["${QDRANT_PORT:-6333}:6333"]   # dashboard : http://localhost:6333/dashboard
+    ports: ["127.0.0.1:${QDRANT_PORT:-6333}:6333"]   # dashboard : http://localhost:6333/dashboard
 
   ollama:
-    ports: ["${OLLAMA_PORT:-11434}:11434"]
+    ports: ["127.0.0.1:${OLLAMA_PORT:-11434}:11434"]
 
   prometheus:
-    ports: ["${PROMETHEUS_PORT:-9090}:9090"]
+    ports: ["127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"]
 
   grafana:
-    ports: ["${GRAFANA_PORT:-3000}:3000"]
+    ports: ["127.0.0.1:${GRAFANA_PORT:-3000}:3000"]
 
   # Faux serveur SMTP pour tester les emails (UI : http://localhost:8025)
   mailpit:
     image: axllent/mailpit:v1.34.0
     ports:
-      - "${MAILPIT_UI_PORT:-8025}:8025"
-      - "${MAILPIT_SMTP_PORT:-1025}:1025"
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
+      - "127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025"
     networks: [backend-net]   # SMTP pour le backend et les agents
 
 volumes:

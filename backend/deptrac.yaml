@@ -83,7 +83,7 @@ deptrac:
   ruleset:
     Shared: ~
     SourcesContracts: [Shared]
-    IncidentsContracts: [Shared]
+    IncidentsContracts: [Shared, UsersContracts]
     NotificationsContracts: [Shared]
     UsersContracts: [Shared]
     Users: [Shared, UsersContracts]
