@@ -144,6 +144,7 @@
   color: #c794f5;
   font-size: 0.6875rem;
   font-weight: 600;
+  text-decoration: none;
 }
 
 .forgot-password:hover {
