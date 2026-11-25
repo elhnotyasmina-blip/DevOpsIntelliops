@@ -19,6 +19,8 @@ services:
   backend-migrate:
     build:
       target: development
+    # Dev : migrations + contenu partage (seeders idempotents, interdits en prod)
+    command: ["php", "artisan", "migrate", "--seed", "--force"]
     environment: &backend-dev-env
       APP_ENV: local
       APP_DEBUG: "true"

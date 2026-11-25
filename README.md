@@ -59,6 +59,17 @@ Une seule instance PostgreSQL et une seule base (`POSTGRES_DB`), avec **un role 
 Chaque role ne voit que son schema : pas de collision de tables, pas d'acces croise. Les services echangent leurs donnees par API (`BACKEND_API_URL`, `AGENTS_API_URL`), jamais par la base.
 Roles et schemas sont crees par `infra/postgres/init/` a la premiere initialisation du volume ; sur un volume existant : `make db-init`.
 
+**Journal d'audit** (`audit.audit_logs`, cree par `infra/postgres/init/02-audit.sql`) : appartient a l'administrateur ; `backend` et `agents` peuvent seulement **ajouter et lire** (UPDATE, DELETE, TRUNCATE refuses). Chaque ligne est chainee a la precedente par une empreinte SHA-256 : `select * from audit.verify_chain();` liste les lignes falsifiees (aucune ligne = journal intact).
+
+**Donnees de dev** : en dev, `docker compose up` lance les migrations **et** les seeders (idempotents, refuses en production). Comptes crees, mot de passe `password` :
+
+| Email | Role |
+|---|---|
+| `admin@intelliops.local` | admin (gere la plateforme, n'approuve pas) |
+| `backend@`, `frontend@`, `devops@`, `security@`, `sysadmin@`, `ai@intelliops.local` | Responsable d'un type d'incident (seul a approuver ses actions sensibles) |
+
+Contrat d'echange entre agents et backend : [docs/contrat-echange.md](docs/contrat-echange.md).
+
 ## Conventions Dockerfile (communes aux 3 composants)
 - **Cibles identiques** : `development` (outils de dev, code monte), `test` (chaine qualite, rapports dans `/reports`), `production` (cible par defaut, image livree). Etapes internes eventuelles : `dependencies`, `build`.
 - **Port 8080** dans tous les conteneurs applicatifs, dans toutes les cibles.
