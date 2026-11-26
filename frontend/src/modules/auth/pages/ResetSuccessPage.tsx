@@ -1,11 +1,22 @@
 import { ArrowRight, ShieldCheck } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 
 import AuthLayout from '../../../layouts/AuthLayout';
 import Button from '../../../components/ui/Button';
 
+interface ResetSuccessState {
+  resetSuccessful?: boolean;
+}
+
 function ResetSuccessPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+
+  const state = location.state as ResetSuccessState | null;
+
+  if (state?.resetSuccessful !== true) {
+    return <Navigate to="/login" replace />;
+  }
 
   return (
     <AuthLayout variant="recovery">
