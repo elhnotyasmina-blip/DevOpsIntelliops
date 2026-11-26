@@ -4,8 +4,10 @@ namespace App\Modules\Incidents\Models;
 
 use App\Modules\Incidents\Database\Factories\ApprovalFactory;
 use App\Modules\Incidents\Enums\ApprovalStatus;
+use App\Modules\Users\Contracts\HasRole;
 use App\Shared\Enums\Severity;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -61,5 +63,15 @@ class Approval extends Model
     public function isPending(): bool
     {
         return $this->status === ApprovalStatus::Pending;
+    }
+
+    /**
+     * Demandes visibles par l'utilisateur : celles des incidents de son espace.
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeVisibleTo(Builder $query, HasRole $user): void
+    {
+        $query->whereHas('incident', fn (Builder $incident) => $incident->visibleTo($user));
     }
 }

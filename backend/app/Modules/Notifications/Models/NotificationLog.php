@@ -5,7 +5,9 @@ namespace App\Modules\Notifications\Models;
 use App\Modules\Notifications\Database\Factories\NotificationLogFactory;
 use App\Modules\Notifications\Enums\Channel;
 use App\Modules\Notifications\Enums\NotificationStatus;
+use App\Modules\Users\Contracts\HasRole;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
@@ -48,5 +50,25 @@ class NotificationLog extends Model
             'status' => NotificationStatus::class,
             'sent_at' => 'datetime',
         ];
+    }
+
+    /**
+     * L'administrateur voit tout ; un membre du groupe IT, ce qui lui a ete envoye.
+     */
+    public function isVisibleTo(HasRole $user): bool
+    {
+        return $user->isAdmin() || $this->user_id === $user->getId();
+    }
+
+    /**
+     * Meme regle que isVisibleTo(), appliquee a une liste.
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeVisibleTo(Builder $query, HasRole $user): void
+    {
+        if (! $user->isAdmin()) {
+            $query->where('user_id', $user->getId());
+        }
     }
 }
