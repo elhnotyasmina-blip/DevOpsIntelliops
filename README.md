@@ -91,3 +91,36 @@ lint ─► test ─► build ─► scan ─► publish      + audit des depend
 
 Fichiers : `.gitlab-ci.yml` (point d'entree) et `ci/` (`templates.yml`, un fichier par composant, `global.yml`).
 Un composant ne passe dans le pipeline que si son dossier a change. Un pipeline programme hebdomadaire (CI/CD > Schedules) relance audits et Trivy.
+
+## Documentation et contrat API
+
+Le projet IntelliOps adopte une approche **Contract-first** avec OpenAPI 3.1 et Swagger UI.
+
+Le contrat API est centralisé dans `docs/openapi.yaml`.
+
+### Démarrer Swagger UI
+
+```bash
+docker compose up -d swagger-ui
+```
+
+La documentation est accessible à l'adresse : http://localhost:8081
+
+Swagger UI est disponible uniquement en développement.
+
+### Ajouter ou modifier une API
+
+1. Définir le contrat avec les développeurs frontend et backend.
+2. Mettre à jour `docs/openapi.yaml`.
+3. Implémenter les endpoints conformément au contrat.
+4. Vérifier les requêtes et les réponses depuis Swagger UI.
+5. Soumettre les modifications via une Merge Request GitLab.
+
+### Tester les endpoints protégés
+
+1. Exécuter `GET /sanctum/csrf-cookie`.
+2. Exécuter `POST /api/v1/users/login` avec un compte de test.
+3. Tester les endpoints nécessitant une authentification.
+4. Exécuter `POST /api/v1/users/logout` pour fermer la session.
+
+Les cookies de session et le header CSRF sont gérés automatiquement. Le reverse proxy Nginx transmet les requêtes au backend Laravel sans nécessiter de configuration CORS supplémentaire.

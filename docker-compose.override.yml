@@ -1,4 +1,4 @@
-# =============================================================================
+﻿# =============================================================================
 # Developpement - charge automatiquement par `docker compose up`
 # Code monte depuis le poste, rechargement a chaud, ports publies (voir .env).
 # =============================================================================
@@ -23,7 +23,7 @@ services:
       APP_ENV: local
       APP_DEBUG: "true"
       LOG_LEVEL: debug
-      SANCTUM_STATEFUL_DOMAINS: "${BACKEND_SANCTUM_STATEFUL_DOMAINS:-localhost:${FRONTEND_PORT:-5173},localhost:${BACKEND_PORT:-8080},127.0.0.1:${FRONTEND_PORT:-5173},127.0.0.1:${BACKEND_PORT:-8080}}"
+      SANCTUM_STATEFUL_DOMAINS: "${BACKEND_SANCTUM_STATEFUL_DOMAINS:-localhost:${FRONTEND_PORT:-5173},localhost:${BACKEND_PORT:-8080},127.0.0.1:${FRONTEND_PORT:-5173},127.0.0.1:${BACKEND_PORT:-8080},localhost:${SWAGGER_UI_PORT:-8081},127.0.0.1:${SWAGGER_UI_PORT:-8081}}"
     volumes: &backend-dev-volumes
       - ./backend:/var/www/html
       - backend_vendor:/var/www/html/vendor       # sinon le montage masque vendor
@@ -81,6 +81,22 @@ services:
       - "${MAILPIT_UI_PORT:-8025}:8025"
       - "${MAILPIT_SMTP_PORT:-1025}:1025"
     networks: [backend-net]   # SMTP pour le backend et les agents
+
+    # Documentation interactive du contrat API OpenAPI
+  swagger-ui:
+    image: swaggerapi/swagger-ui:v5.31.0
+    ports:
+      - "127.0.0.1:${SWAGGER_UI_PORT:-8081}:8080"
+    environment:
+      SWAGGER_JSON: /docs/openapi.yaml
+      VALIDATOR_URL: "none"
+    volumes:
+      - ./docs/openapi.yaml:/docs/openapi.yaml:ro
+      - ./infra/swagger/nginx.conf:/etc/nginx/templates/default.conf.template:ro
+      - ./infra/swagger/swagger-initializer.js:/docs/swagger-initializer.js:ro
+    networks: [frontend-net]
+    depends_on:
+      - backend
 
 volumes:
   backend_vendor:
