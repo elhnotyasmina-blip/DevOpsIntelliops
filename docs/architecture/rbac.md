@@ -3,59 +3,68 @@
 **Authentification** (qui est connecté ?) : API `auth` du module Users, session Sanctum.
 **Autorisation** (qu'a-t-il le droit de faire ?) : ce document.
 
-## Rôles
+## Rôles et espaces
 
-| Rôle | Fonction | Type d'incident dont il est responsable |
+| Rôle | Espace | Type d'incident dont il est responsable |
 |---|---|---|
-| `admin` | Administre la plateforme (utilisateurs, sources, règles) | Aucun : il n'approuve jamais une action sensible |
-| `backend` | Responsable backend | `backend` |
-| `frontend` | Responsable frontend | `frontend` |
-| `devops` | Responsable CI/CD | `pipeline` |
-| `security` | Responsable sécurité | `vulnerability` |
-| `sysadmin` | Responsable infrastructure | `infrastructure` |
-| `ai` | Responsable agents, LLM, RAG | `ai` |
+| `admin` | **Espace administrateur** : voit tout, administre la plateforme (utilisateurs, sources, règles, audit) | Aucun : il n'approuve jamais une action sensible |
+| `backend` | Espace du groupe IT | `backend` |
+| `frontend` | Espace du groupe IT | `frontend` |
+| `devops` | Espace du groupe IT | `pipeline` |
+| `security` | Espace du groupe IT | `vulnerability` |
+| `sysadmin` | Espace du groupe IT | `infrastructure` |
+| `ai` | Espace du groupe IT | `ai` |
 
+Chaque membre du groupe IT ne voit **que les incidents de son espace** : ceux du type dont son rôle est responsable.
 Un nouvel utilisateur n'a **aucun rôle**, donc aucun droit, tant qu'un administrateur ne lui en attribue pas un (moindre privilège).
 
 ## Matrice des droits
 
-| Action | admin | Rôle responsable | Sans rôle |
+| Action | admin | Membre du groupe IT | Sans rôle |
 |---|---|---|---|
-| Se connecter | ✅ | ✅ | ✅ |
-| Voir son propre profil | ✅ | ✅ | ✅ |
-| Voir le tableau de bord, les incidents, les événements, les analyses | ✅ | ✅ (tous les types : pas de travail en silo) | ❌ |
-| Voir les sources, les règles et l'historique des notifications | ✅ | ✅ | ❌ |
-| Changer le statut d'un incident | ✅ | ✅ uniquement son type | ❌ |
-| **Approuver ou refuser une action sensible** | ❌ | ✅ uniquement son type, une seule fois (demande en attente) | ❌ |
+| Se connecter, voir son propre profil | ✅ | ✅ | ✅ |
+| Voir les incidents, leurs analyses et leurs demandes de validation | ✅ tous | ✅ uniquement **son espace** | ❌ |
+| Voir l'historique des notifications | ✅ tout | ✅ uniquement **ce qui lui a été envoyé** | ❌ |
+| Voir la liste brute des événements (toutes sources) | ✅ | ❌ (il les voit à travers les incidents de son espace) | ❌ |
+| Voir les sources et les règles de notification | ✅ | ✅ (lecture) | ❌ |
+| Changer le statut d'un incident | ✅ | ✅ uniquement son espace | ❌ |
+| **Approuver ou refuser une action sensible** | ❌ | ✅ uniquement son espace, une seule fois (demande en attente) | ❌ |
 | Gérer les utilisateurs et attribuer les rôles | ✅ sauf sur son propre compte | ❌ | ❌ |
 | Gérer les sources et les règles de notification | ✅ | ❌ | ❌ |
 | Consulter le journal d'audit | ✅ | ❌ | ❌ |
 
 **Principes appliqués**
-- **Moindre privilège** : sans rôle, aucun droit.
-- **Séparation des responsabilités** : l'administrateur gère la plateforme mais n'autorise pas les actions techniques ; il ne peut pas modifier son propre rôle ni supprimer son propre compte.
-- **Responsabilité par type** : seul le rôle responsable d'un type d'incident décide de ses actions sensibles.
+- **Moindre privilège** : sans rôle, aucun droit ; chaque membre du groupe IT ne voit que son espace.
+- **Séparation des responsabilités** : l'administrateur supervise et gère la plateforme, mais n'autorise pas les actions techniques ; il ne peut pas modifier son propre rôle ni supprimer son propre compte.
+- **Responsabilité par type** : seul le rôle responsable d'un type d'incident voit ses incidents et décide de leurs actions sensibles.
 
 ## Implémentation
 
 | Élément | Emplacement |
 |---|---|
 | Rôles | `Users/Enums/Role.php`, colonne `users.role` |
-| Lien type d'incident → rôle responsable | `Incidents/Contracts/Enums/IncidentType::responsibleRole()` |
+| Lien type d'incident ↔ rôle | `Incidents/Contracts/Enums/IncidentType` : `responsibleRole()` et `forRole()` |
 | Contrat entre modules | `Users/Contracts/HasRole.php` : les policies reçoivent ce contrat, jamais le modèle `User` (frontière Deptrac) |
-| Policies | `Users/Policies/UserPolicy`, `Sources/Policies/{Source,Event}Policy`, `Incidents/Policies/{Incident,Approval}Policy`, `Notifications/Policies/{NotificationRule,NotificationLog}Policy` |
+| Règle pour **un** élément | Policies : `Users/Policies/UserPolicy`, `Sources/Policies/{Source,Event}Policy`, `Incidents/Policies/{Incident,Approval}Policy`, `Notifications/Policies/{NotificationRule,NotificationLog}Policy` |
+| Règle pour une **liste** | Filtres `visibleTo($user)` : `Incident`, `Approval`, `NotificationLog` |
 | Gate | `view-audit` (journal d'audit), déclarée dans `UsersServiceProvider` |
 | Enregistrement | Chaque module déclare `policies()` et `gates()` dans son provider (`ModuleServiceProvider`) |
-| Tests | `tests/Feature/RbacMatrixTest.php` : la matrice ci-dessus, via le vrai système d'autorisation de Laravel |
+| Tests | `tests/Feature/RbacMatrixTest.php` (la matrice), `tests/Feature/RbacSpacesTest.php` (les listes filtrées en base) |
 
-**Dans une API**, le contrôleur applique la règle en une ligne ; un refus renvoie `403 Forbidden` :
+## Utilisation dans une API
+
+Un refus renvoie `403 Forbidden`.
+
 ```php
-$this->authorize('decide', $approval);       // approuver ou refuser
-$this->authorize('create', Source::class);   // créer une source
-Gate::authorize('view-audit');               // consulter le journal d'audit
+// Un element precis : la policy decide
+$this->authorize('view', $incident);
+$this->authorize('decide', $approval);
+$this->authorize('create', Source::class);
+Gate::authorize('view-audit');
+
+// Une liste : la policy autorise l'acces, le filtre limite le contenu a l'espace de l'utilisateur
+$this->authorize('viewAny', Incident::class);
+$incidents = Incident::visibleTo($request->user())->latest()->paginate();
 ```
 
-## À valider par l'équipe
-
-1. Un responsable voit-il les incidents **de tous les types** (choix actuel) ou seulement les siens ?
-2. Le journal d'audit reste-t-il réservé à l'administrateur (choix actuel), ou chaque responsable peut-il consulter ses propres décisions ?
+**Règle à respecter dans chaque API** : une liste d'incidents, de demandes de validation ou de notifications passe **toujours** par `visibleTo($user)`. Sans ce filtre, un membre du groupe IT verrait les incidents des autres espaces.

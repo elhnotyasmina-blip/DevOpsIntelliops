@@ -10,6 +10,8 @@ use App\Modules\Users\Enums\Role;
  */
 interface HasRole
 {
+    public function getId(): int;
+
     public function getRole(): ?Role;
 
     /**

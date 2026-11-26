@@ -31,4 +31,17 @@ enum IncidentType: string
             self::Ai => Role::Ai,
         };
     }
+
+    /**
+     * Types d'incident dont un role est responsable (ceux de son espace).
+     *
+     * @return list<self>
+     */
+    public static function forRole(Role $role): array
+    {
+        return array_values(array_filter(
+            self::cases(),
+            fn (self $type) => $type->responsibleRole() === $role,
+        ));
+    }
 }

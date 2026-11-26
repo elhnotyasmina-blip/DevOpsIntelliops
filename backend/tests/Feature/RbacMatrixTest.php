@@ -55,14 +55,59 @@ class RbacMatrixTest extends TestCase
         $this->assertFalse($this->can(null, 'view-audit'));
     }
 
-    public function test_every_role_can_view_incidents_events_and_sources(): void
+    public function test_every_role_can_open_its_lists(): void
     {
         foreach (Role::cases() as $role) {
             $this->assertTrue($this->can($role, 'viewAny', Incident::class), $role->value);
-            $this->assertTrue($this->can($role, 'viewAny', Event::class), $role->value);
             $this->assertTrue($this->can($role, 'viewAny', Source::class), $role->value);
             $this->assertTrue($this->can($role, 'viewAny', NotificationRule::class), $role->value);
         }
+    }
+
+    public function test_raw_events_are_in_the_admin_space(): void
+    {
+        $this->assertTrue($this->can(Role::Admin, 'viewAny', Event::class));
+
+        foreach (Role::responsibles() as $role) {
+            $this->assertFalse($this->can($role, 'viewAny', Event::class), $role->value);
+        }
+    }
+
+    public function test_admin_sees_every_incident_and_each_role_only_its_own(): void
+    {
+        foreach (IncidentType::cases() as $type) {
+            $incident = Incident::factory()->type($type)->make();
+
+            $this->assertTrue($this->can(Role::Admin, 'view', $incident), "admin sur {$type->value}");
+            $this->assertFalse($this->can(null, 'view', $incident), "sans role sur {$type->value}");
+
+            foreach (Role::responsibles() as $role) {
+                $this->assertSame(
+                    $role === $type->responsibleRole(),
+                    $this->can($role, 'view', $incident),
+                    "{$role->value} voit un incident {$type->value}",
+                );
+            }
+        }
+    }
+
+    public function test_approvals_follow_the_incident_space(): void
+    {
+        $approval = $this->approvalFor(IncidentType::Vulnerability);
+
+        $this->assertTrue($this->can(Role::Admin, 'view', $approval));
+        $this->assertTrue($this->can(Role::Security, 'view', $approval));
+        $this->assertFalse($this->can(Role::Devops, 'view', $approval));
+    }
+
+    public function test_notification_history_shows_only_what_was_sent_to_the_user(): void
+    {
+        $mine = NotificationLog::factory()->make(['incident_id' => 1, 'user_id' => 1]);
+        $other = NotificationLog::factory()->make(['incident_id' => 1, 'user_id' => 2]);
+
+        $this->assertTrue($this->can(Role::Security, 'view', $mine));
+        $this->assertFalse($this->can(Role::Security, 'view', $other));
+        $this->assertTrue($this->can(Role::Admin, 'view', $other));
     }
 
     public function test_only_admin_manages_the_platform(): void

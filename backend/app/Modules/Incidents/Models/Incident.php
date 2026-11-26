@@ -5,9 +5,11 @@ namespace App\Modules\Incidents\Models;
 use App\Modules\Incidents\Contracts\Enums\IncidentType;
 use App\Modules\Incidents\Database\Factories\IncidentFactory;
 use App\Modules\Incidents\Enums\IncidentStatus;
+use App\Modules\Users\Contracts\HasRole;
 use App\Shared\Enums\Environment;
 use App\Shared\Enums\Severity;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -72,5 +74,33 @@ class Incident extends Model
     public function approvals(): HasMany
     {
         return $this->hasMany(Approval::class);
+    }
+
+    /**
+     * Espace de l'utilisateur : l'administrateur voit tout,
+     * un membre du groupe IT uniquement le type dont son role est responsable.
+     */
+    public function isVisibleTo(HasRole $user): bool
+    {
+        return $user->isAdmin()
+            || $user->getRole() === $this->type->responsibleRole();
+    }
+
+    /**
+     * Meme regle que isVisibleTo(), appliquee a une liste : Incident::visibleTo($user)->get().
+     * Sans role : liste vide.
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeVisibleTo(Builder $query, HasRole $user): void
+    {
+        if ($user->isAdmin()) {
+            return;
+        }
+
+        $role = $user->getRole();
+        $types = $role === null ? [] : IncidentType::forRole($role);
+
+        $query->whereIn('type', array_map(fn (IncidentType $type) => $type->value, $types));
     }
 }

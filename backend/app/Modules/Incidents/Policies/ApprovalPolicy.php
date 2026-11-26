@@ -10,14 +10,20 @@ use App\Modules\Users\Contracts\HasRole;
  */
 class ApprovalPolicy
 {
+    /**
+     * Acceder a la liste (son contenu est ensuite filtre par Approval::visibleTo).
+     */
     public function viewAny(HasRole $user): bool
     {
         return $user->hasAnyRole();
     }
 
-    public function view(HasRole $user): bool
+    /**
+     * Une demande est visible si son incident est dans l'espace de l'utilisateur.
+     */
+    public function view(HasRole $user, Approval $approval): bool
     {
-        return $user->hasAnyRole();
+        return $approval->incident->isVisibleTo($user);
     }
 
     /**

@@ -5,18 +5,19 @@ namespace App\Modules\Sources\Policies;
 use App\Modules\Users\Contracts\HasRole;
 
 /**
- * Evenements : consultation par tout utilisateur avec un role.
- * Ils sont crees par l'agent 1 (authentification machine), jamais par un utilisateur.
+ * Liste brute des evenements, toutes sources confondues : espace administrateur.
+ * Un membre du groupe IT voit les evenements a travers les incidents de son espace.
+ * Les evenements sont crees par l'agent 1 (authentification machine), jamais par un utilisateur.
  */
 class EventPolicy
 {
     public function viewAny(HasRole $user): bool
     {
-        return $user->hasAnyRole();
+        return $user->isAdmin();
     }
 
     public function view(HasRole $user): bool
     {
-        return $user->hasAnyRole();
+        return $user->isAdmin();
     }
 }

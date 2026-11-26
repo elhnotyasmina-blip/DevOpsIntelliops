@@ -43,6 +43,11 @@ class User extends Authenticatable implements HasRole
         ];
     }
 
+    public function getId(): int
+    {
+        return $this->id;
+    }
+
     public function getRole(): ?Role
     {
         return $this->role;

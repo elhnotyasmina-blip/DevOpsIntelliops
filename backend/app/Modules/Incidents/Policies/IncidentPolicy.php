@@ -6,19 +6,23 @@ use App\Modules\Incidents\Models\Incident;
 use App\Modules\Users\Contracts\HasRole;
 
 /**
- * Incidents : tout utilisateur avec un role les voit (pas de travail en silo) ;
- * seuls l'administrateur et le role responsable du type en changent le statut.
+ * Incidents : l'administrateur voit tout ; chaque membre du groupe IT ne voit que
+ * les incidents de son espace (le type dont son role est responsable).
+ * Les listes sont filtrees par Incident::visibleTo($user).
  */
 class IncidentPolicy
 {
+    /**
+     * Acceder a la liste (son contenu est ensuite filtre par visibleTo).
+     */
     public function viewAny(HasRole $user): bool
     {
         return $user->hasAnyRole();
     }
 
-    public function view(HasRole $user): bool
+    public function view(HasRole $user, Incident $incident): bool
     {
-        return $user->hasAnyRole();
+        return $incident->isVisibleTo($user);
     }
 
     /**
