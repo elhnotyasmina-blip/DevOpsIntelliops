@@ -2,6 +2,7 @@
 
 namespace App\Shared\Support;
 
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use ReflectionClass;
@@ -12,6 +13,9 @@ use ReflectionClass;
  * Charge automatiquement, s'ils existent, depuis le dossier du module :
  *  - Database/Migrations/
  *  - Routes/api.php  (servi sous /api/v1, middleware "api")
+ * et enregistre les autorisations (RBAC) declarees par le module :
+ *  - policies() : regles d'acces par modele
+ *  - gates()    : regles d'acces generales, nommees
  *
  * Un module surcharge register()/boot() pour ses bindings et listeners,
  * en appelant parent::boot().
@@ -31,6 +35,34 @@ abstract class ModuleServiceProvider extends ServiceProvider
                 ->prefix('api/v1')
                 ->group($path.'/Routes/api.php');
         }
+
+        foreach ($this->policies() as $model => $policy) {
+            Gate::policy($model, $policy);
+        }
+
+        foreach ($this->gates() as $ability => $callback) {
+            Gate::define($ability, $callback);
+        }
+    }
+
+    /**
+     * Policies du module : modele => policy.
+     *
+     * @return array<class-string, class-string>
+     */
+    protected function policies(): array
+    {
+        return [];
+    }
+
+    /**
+     * Gates du module : nom de la regle => fonction qui recoit l'utilisateur connecte.
+     *
+     * @return array<string, callable>
+     */
+    protected function gates(): array
+    {
+        return [];
     }
 
     /**

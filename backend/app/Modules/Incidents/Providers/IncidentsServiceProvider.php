@@ -2,10 +2,22 @@
 
 namespace App\Modules\Incidents\Providers;
 
+use App\Modules\Incidents\Models\Approval;
+use App\Modules\Incidents\Models\Incident;
+use App\Modules\Incidents\Policies\ApprovalPolicy;
+use App\Modules\Incidents\Policies\IncidentPolicy;
 use App\Shared\Support\ModuleServiceProvider;
 
 class IncidentsServiceProvider extends ModuleServiceProvider
 {
+    protected function policies(): array
+    {
+        return [
+            Incident::class => IncidentPolicy::class,
+            Approval::class => ApprovalPolicy::class,
+        ];
+    }
+
     public function register(): void
     {
         // Bindings des Contracts/ du module vers leurs implémentations.
