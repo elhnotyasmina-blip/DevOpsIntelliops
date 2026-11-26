@@ -12,7 +12,6 @@ use Illuminate\Notifications\Notifiable;
 /**
  * @property string $email
  * @property string $password
- *
  */
 #[Fillable(['name', 'email', 'password'])]
 #[Hidden(['password', 'remember_token'])]
