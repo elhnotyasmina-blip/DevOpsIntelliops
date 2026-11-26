@@ -38,6 +38,7 @@ RUN mkdir -p storage/framework/cache storage/framework/sessions storage/framewor
     && composer dump-autoload \
     && chown -R www-data:www-data storage bootstrap/cache
 
+
 # ============================================================ test (CI)
 # Chaine qualite complete ; s'arrete au premier controle en erreur.
 # Rapports dans /reports (recuperes par la CI).
@@ -45,7 +46,9 @@ FROM development AS test
 RUN pecl install pcov && docker-php-ext-enable pcov \
     && touch .env \
     && mkdir -p /reports
-CMD ["sh", "-c", "vendor/bin/pint --test && vendor/bin/phpstan analyse --no-progress --memory-limit=1G && vendor/bin/deptrac analyse --no-progress && php artisan test --coverage-clover=/reports/coverage.xml"]
+
+# Cle temporaire generee au demarrage, uniquement pour les tests.
+CMD ["sh", "-c", "APP_KEY=$(php artisan key:generate --show) && export APP_KEY && vendor/bin/pint --test && vendor/bin/phpstan analyse --no-progress --memory-limit=1G && vendor/bin/deptrac analyse --no-progress && php artisan test --coverage-clover=/reports/coverage.xml"]
 
 # ============================================================ build (interne)
 # Dependances sans outils de dev, code nettoye des tests et de la config qualite.

@@ -23,6 +23,7 @@ services:
       APP_ENV: local
       APP_DEBUG: "true"
       LOG_LEVEL: debug
+      SANCTUM_STATEFUL_DOMAINS: "${BACKEND_SANCTUM_STATEFUL_DOMAINS:-localhost:${FRONTEND_PORT:-5173},localhost:${BACKEND_PORT:-8080},127.0.0.1:${FRONTEND_PORT:-5173},127.0.0.1:${BACKEND_PORT:-8080}}"
     volumes: &backend-dev-volumes
       - ./backend:/var/www/html
       - backend_vendor:/var/www/html/vendor       # sinon le montage masque vendor
