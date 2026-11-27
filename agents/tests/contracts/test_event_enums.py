@@ -2,20 +2,20 @@
 
 import pytest
 
-from app.contracts.event import Environment, EventType, Flag, Severity, Source, Status
+from app.contracts.event import Environment, EventType, Flag, Severity, Source, SourceStatus
 
 
 def test_sources_autorisees() -> None:
     assert {s.value for s in Source} == {
-        "gitlab",
-        "jenkins",
-        "trivy",
-        "sonarqube",
-        "zap",
-        "docker",
-        "kubernetes",
-        "prometheus",
-        "system_logs",
+        "GITLAB",
+        "JENKINS",
+        "SONARQUBE",
+        "TRIVY",
+        "ZAP",
+        "DOCKER",
+        "KUBERNETES",
+        "PROMETHEUS",
+        "LINUX_LOGS",
     }
 
 
@@ -23,12 +23,13 @@ def test_types_evenement_autorises() -> None:
     assert {t.value for t in EventType} == {
         "PIPELINE_FAILURE",
         "VULNERABILITY",
-        "SERVICE_DOWN",
-        "CONTAINER_RESTART",
-        "RESOURCE_ALERT",
-        "AUTH_FAILED",
-        "CODE_QUALITY",
         "SECURITY_FINDING",
+        "QUALITY_ISSUE",
+        "CONTAINER_FAILURE",
+        "SERVICE_DOWN",
+        "METRIC_ALERT",
+        "AUTH_FAILED",
+        "LOG",
         "UNKNOWN",
     }
 
@@ -38,17 +39,17 @@ def test_gravites_autorisees() -> None:
 
 
 def test_environnements_autorises() -> None:
-    assert {e.value for e in Environment} == {
-        "production",
-        "staging",
-        "development",
-        "test",
-        "unknown",
+        assert {e.value for e in Environment} == {
+        "DEVELOPMENT",
+        "TEST",
+        "STAGING",
+        "PRODUCTION",
+        "UNKNOWN",
     }
 
 
-def test_statuts_autorises() -> None:
-    assert {s.value for s in Status} == {"NEW", "FIRING", "RESOLVED"}
+def test_statuts_source_autorises() -> None:
+    assert {s.value for s in SourceStatus} == {"NEW", "FIRING", "RESOLVED"}
 
 
 def test_flags_autorises() -> None:
@@ -62,4 +63,4 @@ def test_un_membre_est_aussi_une_chaine() -> None:
 
 def test_valeur_hors_liste_refusee() -> None:
     with pytest.raises(ValueError):
-        Source("github")
+        Source("gitlab")

@@ -92,3 +92,11 @@ def test_flag_inconnu_refuse(donnees_valides: dict[str, Any]) -> None:
 
     with pytest.raises(ValidationError):
         Event.model_validate(donnees_valides)
+
+
+@pytest.mark.parametrize("component", ["", "   ", "a" * 101])
+def test_component_invalide_refuse(donnees_valides: dict[str, Any], component: str) -> None:
+    donnees_valides["component"] = component
+
+    with pytest.raises(ValidationError):
+        Event.model_validate(donnees_valides)

@@ -3,11 +3,11 @@
     "Environment": {
       "description": "Environnement concerné par l'événement.",
       "enum": [
-        "production",
-        "staging",
-        "development",
-        "test",
-        "unknown"
+        "DEVELOPMENT",
+        "TEST",
+        "STAGING",
+        "PRODUCTION",
+        "UNKNOWN"
       ],
       "title": "Environment",
       "type": "string"
@@ -17,12 +17,13 @@
       "enum": [
         "PIPELINE_FAILURE",
         "VULNERABILITY",
-        "SERVICE_DOWN",
-        "CONTAINER_RESTART",
-        "RESOURCE_ALERT",
-        "AUTH_FAILED",
-        "CODE_QUALITY",
         "SECURITY_FINDING",
+        "QUALITY_ISSUE",
+        "CONTAINER_FAILURE",
+        "SERVICE_DOWN",
+        "METRIC_ALERT",
+        "AUTH_FAILED",
+        "LOG",
         "UNKNOWN"
       ],
       "title": "EventType",
@@ -52,27 +53,27 @@
     "Source": {
       "description": "Sources autorisées",
       "enum": [
-        "gitlab",
-        "jenkins",
-        "trivy",
-        "sonarqube",
-        "zap",
-        "docker",
-        "kubernetes",
-        "prometheus",
-        "system_logs"
+        "GITLAB",
+        "JENKINS",
+        "SONARQUBE",
+        "TRIVY",
+        "ZAP",
+        "DOCKER",
+        "KUBERNETES",
+        "PROMETHEUS",
+        "LINUX_LOGS"
       ],
       "title": "Source",
       "type": "string"
     },
-    "Status": {
+    "SourceStatus": {
       "description": "État signalé par la source (pas l'état de l'incident).",
       "enum": [
         "NEW",
         "FIRING",
         "RESOLVED"
       ],
-      "title": "Status",
+      "title": "SourceStatus",
       "type": "string"
     }
   },
@@ -84,13 +85,10 @@
       "type": "string"
     },
     "component": {
+      "maxLength": 100,
+      "pattern": "\\S",
       "title": "Component",
       "type": "string"
-    },
-    "details": {
-      "additionalProperties": true,
-      "title": "Details",
-      "type": "object"
     },
     "environment": {
       "$ref": "#/$defs/Environment"
@@ -110,6 +108,18 @@
       "title": "Id",
       "type": "string"
     },
+    "log_level": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Log Level"
+    },
     "message": {
       "maxLength": 4000,
       "pattern": "\\S",
@@ -122,6 +132,11 @@
       "title": "Origin Id",
       "type": "string"
     },
+    "payload": {
+      "additionalProperties": true,
+      "title": "Payload",
+      "type": "object"
+    },
     "raw_ref": {
       "title": "Raw Ref",
       "type": "string"
@@ -132,21 +147,13 @@
       "type": "string"
     },
     "severity": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/Severity"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null
+      "$ref": "#/$defs/Severity"
     },
     "source": {
       "$ref": "#/$defs/Source"
     },
-    "status": {
-      "$ref": "#/$defs/Status"
+    "source_status": {
+      "$ref": "#/$defs/SourceStatus"
     },
     "timestamp": {
       "format": "date-time",
@@ -168,8 +175,9 @@
     "component",
     "environment",
     "event_type",
+    "severity",
     "message",
-    "status",
+    "source_status",
     "raw_ref",
     "trace_id"
   ],

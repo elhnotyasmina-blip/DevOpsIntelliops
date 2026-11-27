@@ -29,8 +29,9 @@ def test_exemple_du_rapport_est_valide(donnees_valides: dict[str, Any]) -> None:
         "component",
         "environment",
         "event_type",
+        "severity",
         "message",
-        "status",
+        "source_status",
         "raw_ref",
         "trace_id",
     ],
@@ -43,13 +44,13 @@ def test_champ_obligatoire_manquant_refuse(donnees_valides: dict[str, Any], cham
 
 
 def test_champs_optionnels_ont_des_valeurs_par_defaut(donnees_valides: dict[str, Any]) -> None:
-    for champ in ("severity", "details", "flags"):
+    for champ in ("payload", "log_level", "flags"):
         del donnees_valides[champ]
 
     evenement = Event.model_validate(donnees_valides)
 
-    assert evenement.severity is None
-    assert evenement.details == {}
+    assert evenement.payload == {}
+    assert evenement.log_level is None
     assert evenement.flags == []
 
 

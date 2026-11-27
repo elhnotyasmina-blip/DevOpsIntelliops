@@ -11,15 +11,15 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validato
 class Source(StrEnum):
     """Sources autorisées"""
 
-    GITLAB = "gitlab"
-    JENKINS = "jenkins"
-    TRIVY = "trivy"
-    SONARQUBE = "sonarqube"
-    ZAP = "zap"
-    DOCKER = "docker"
-    KUBERNETES = "kubernetes"
-    PROMETHEUS = "prometheus"
-    SYSTEM_LOGS = "system_logs"
+    GITLAB = "GITLAB"
+    JENKINS = "JENKINS"
+    SONARQUBE = "SONARQUBE"
+    TRIVY = "TRIVY"
+    ZAP = "ZAP"
+    DOCKER = "DOCKER"
+    KUBERNETES = "KUBERNETES"
+    PROMETHEUS = "PROMETHEUS"
+    LINUX_LOGS = "LINUX_LOGS"
 
 
 class EventType(StrEnum):
@@ -27,12 +27,13 @@ class EventType(StrEnum):
 
     PIPELINE_FAILURE = "PIPELINE_FAILURE"
     VULNERABILITY = "VULNERABILITY"
-    SERVICE_DOWN = "SERVICE_DOWN"
-    CONTAINER_RESTART = "CONTAINER_RESTART"
-    RESOURCE_ALERT = "RESOURCE_ALERT"
-    AUTH_FAILED = "AUTH_FAILED"
-    CODE_QUALITY = "CODE_QUALITY"
     SECURITY_FINDING = "SECURITY_FINDING"
+    QUALITY_ISSUE = "QUALITY_ISSUE"
+    CONTAINER_FAILURE = "CONTAINER_FAILURE"
+    SERVICE_DOWN = "SERVICE_DOWN"
+    METRIC_ALERT = "METRIC_ALERT"
+    AUTH_FAILED = "AUTH_FAILED"
+    LOG = "LOG"
     UNKNOWN = "UNKNOWN"
 
 
@@ -49,14 +50,14 @@ class Severity(StrEnum):
 class Environment(StrEnum):
     """Environnement concerné par l'événement."""
 
-    PRODUCTION = "production"
-    STAGING = "staging"
-    DEVELOPMENT = "development"
-    TEST = "test"
-    UNKNOWN = "unknown"
+    DEVELOPMENT = "DEVELOPMENT"
+    TEST = "TEST"
+    STAGING = "STAGING"
+    PRODUCTION = "PRODUCTION"
+    UNKNOWN = "UNKNOWN"
 
 
-class Status(StrEnum):
+class SourceStatus(StrEnum):
     """État signalé par la source (pas l'état de l'incident)."""
 
     NEW = "NEW"
@@ -82,13 +83,14 @@ class Event(BaseModel):
     timestamp: AwareDatetime
     collected_at: AwareDatetime
     source: Source
-    component: str
+    component: str = Field(max_length=100, pattern=r"\S")
     environment: Environment
     event_type: EventType
-    severity: Severity | None = None
+    severity: Severity
     message: str = Field(max_length=4000, pattern=r"\S")
-    details: dict[str, Any] = Field(default_factory=dict)
-    status: Status
+    payload: dict[str, Any] = Field(default_factory=dict)
+    log_level: str | None = None
+    source_status: SourceStatus
     flags: list[Flag] = Field(default_factory=list)
     raw_ref: str
     trace_id: str
