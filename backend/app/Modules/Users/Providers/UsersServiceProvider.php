@@ -2,7 +2,6 @@
 
 namespace App\Modules\Users\Providers;
 
-
 use App\Modules\Users\Contracts\HasRole;
 use App\Modules\Users\Models\User;
 use App\Modules\Users\Policies\UserPolicy;
