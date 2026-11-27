@@ -29,14 +29,21 @@ sources externes : elles sont **non fiables** et doivent être vérifiées à l'
 10. **Validation sûre** : `valider_evenement()` est la seule porte d'entrée ; ses
     erreurs ne contiennent jamais la valeur reçue (risque de fuite de secrets).
 
-## Écarts par rapport au rapport (à valider avec l'Agent 1)
+## Alignement sur contrat-echange.md (backend) et propositions
 
-| Point | Rapport | Choix retenu | Raison |
-|---|---|---|---|
-| `severity` | gravité normalisée | **optionnelle** | certaines sources n'en fournissent pas ; l'Agent 2 calcule la criticité |
-| `source` | 7 sources | **+ `zap` et `kubernetes`** | cités par le cahier des charges ; une source manquante ferait rejeter ses événements |
-| Limite de `message` | non fixée | **4 000 caractères** | protège la base et le contexte du LLM ; l'Agent 1 tronque et pose `TRUNCATED` |
-| Limite de `origin_id` | non fixée | **256 caractères** | clé d'idempotence stockée et indexée |
+Le contrat interne (Agent 1 → Agent 2) reprend le vocabulaire du contrat externe
+`docs/contrat-echange.md`, pour éviter toute traduction entre agents et backend.
+
+| Point | Choix retenu | Statut |
+|---|---|---|
+| Sources, champs `payload`, `log_level` | repris du backend | aligné |
+| Écriture des valeurs | MAJUSCULES partout | **proposé au backend** pour `environment` |
+| `environment` | `DEVELOPMENT`, `TEST`, `STAGING`, `PRODUCTION`, `UNKNOWN` | `DEVELOPMENT`, `STAGING` et `UNKNOWN` **proposés au backend** |
+| `event_type` | types du backend + `SECURITY_FINDING`, `SERVICE_DOWN`, `AUTH_FAILED`, `UNKNOWN` | **proposé au backend** (précision nécessaire aux règles de l'Agent 2) |
+| `severity` | obligatoire, avec `INFO` | `INFO` **proposé au backend** (nécessaire au filtrage) |
+| `status` | renommé `source_status` (état à la source) | distinct du statut de traitement du backend |
+| `origin_id` | clé d'idempotence stable | **proposé au backend** (l'`id` créé par l'Agent 1 ne détecte pas les doublons) |
+| `fingerprint` | calculé par l'Agent 2 (décision Agent 1 / Agent 2) |
 
 ## Alternatives écartées
 
