@@ -55,6 +55,8 @@ def test_composant_immuable(composant_valide: dict[str, Any]) -> None:
 
 
 def test_catalogue_valide_accepte(composant_valide: dict[str, Any]) -> None:
+    composant_valide["depends_on"] = []
+
     catalogue = Catalogue.model_validate({"version": 1, "components": [composant_valide]})
 
     assert len(catalogue.components) == 1

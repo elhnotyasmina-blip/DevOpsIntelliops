@@ -16,3 +16,15 @@ def composant_valide() -> dict[str, Any]:
         "depends_on": ["postgres"],
         "aliases": ["api"],
     }
+
+@pytest.fixture
+def catalogue_valide(composant_valide: dict[str, Any]) -> dict[str, Any]:
+    """Un catalogue correct de deux composants : backend dépend de postgres."""
+    postgres = {
+        "id": "postgres",
+        "name": "Base de données",
+        "critical": True,
+        "incident_type": "infrastructure",
+        "aliases": ["db"],
+    }
+    return {"version": 1, "components": [composant_valide, postgres]}
