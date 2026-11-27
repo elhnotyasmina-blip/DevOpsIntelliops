@@ -2,24 +2,32 @@
 
 namespace Database\Seeders;
 
-use App\Modules\Users\Models\User;
+use App\Modules\Notifications\Database\Seeders\NotificationRulesSeeder;
+use App\Modules\Sources\Database\Seeders\SourcesSeeder;
+use App\Modules\Users\Database\Seeders\UsersSeeder;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
+use RuntimeException;
 
+/**
+ * Contenu de developpement partage par l'equipe. Idempotent : relance sans doublon.
+ */
 class DatabaseSeeder extends Seeder
 {
     use WithoutModelEvents;
 
-    /**
-     * Seed the application's database.
-     */
     public function run(): void
     {
-        // User::factory(10)->create();
+        // Comptes avec le mot de passe "password" : jamais en production
+        if (app()->isProduction()) {
+            throw new RuntimeException('Seeders de developpement interdits en production.');
+        }
 
-        User::factory()->create([
-            'name' => 'Test User',
-            'email' => 'test@example.com',
+        $this->call([
+            UsersSeeder::class,
+            SourcesSeeder::class,
+            NotificationRulesSeeder::class,
+            DemoScenarioSeeder::class,
         ]);
     }
 }

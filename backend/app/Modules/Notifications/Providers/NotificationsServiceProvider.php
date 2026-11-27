@@ -2,10 +2,22 @@
 
 namespace App\Modules\Notifications\Providers;
 
+use App\Modules\Notifications\Models\NotificationLog;
+use App\Modules\Notifications\Models\NotificationRule;
+use App\Modules\Notifications\Policies\NotificationLogPolicy;
+use App\Modules\Notifications\Policies\NotificationRulePolicy;
 use App\Shared\Support\ModuleServiceProvider;
 
 class NotificationsServiceProvider extends ModuleServiceProvider
 {
+    protected function policies(): array
+    {
+        return [
+            NotificationRule::class => NotificationRulePolicy::class,
+            NotificationLog::class => NotificationLogPolicy::class,
+        ];
+    }
+
     public function register(): void
     {
         // Bindings des Contracts/ du module vers leurs implémentations.

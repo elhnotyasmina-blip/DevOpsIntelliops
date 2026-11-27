@@ -33,8 +33,9 @@ logs: ## Logs (tous, ou un service : make logs s=backend)
 	$(COMPOSE) logs -f $(s)
 
 # ------------------------------------------------------------------ base de donnees
-db-init: ## (Re)cree roles et schemas PostgreSQL sur un volume existant
+db-init: ## (Re)joue l'initialisation PostgreSQL (roles, schemas, audit) sur un volume existant
 	$(COMPOSE) exec postgres sh /docker-entrypoint-initdb.d/01-roles-schemas.sh
+	$(COMPOSE) exec postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -f /docker-entrypoint-initdb.d/02-audit.sql'
 
 migrate: ## Migrations Laravel (dev)
 	$(COMPOSE) exec backend php artisan migrate
