@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from ....catalogue.models import MOTIF_ID
 from ....contracts.event import Environment, EventType, Severity, Source
 
 
@@ -25,7 +26,7 @@ class Conditions(BaseModel):
     event_type: EventType | None = None
     severity: Severity | None = None
     environment: Environment | None = None
-    component: str | None = Field(default=None, max_length=100, pattern=r"^[a-z0-9][a-z0-9-]*$")
+    component: str | None = Field(default=None, max_length=100, pattern=MOTIF_ID)
     message_contient: str | None = Field(default=None, min_length=1, max_length=200)
 
     @model_validator(mode="after")
