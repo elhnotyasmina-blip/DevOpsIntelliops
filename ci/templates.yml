@@ -139,9 +139,9 @@ default:
 
 # ----------------------------------------------------------------- scan
 # Trivy sur l'image poussee :
-#   1. rapport HIGH + CRITICAL (informatif)
-#   2. echec si une faille CRITICAL a un correctif disponible
-# allow_failure : le job passe en orange, il ne bloque pas encore le pipeline.
+#   1. rapport JSON de toutes les vulnerabilites
+#   2. affichage HIGH + CRITICAL dans les logs
+#   3. blocage si une faille CRITICAL a un correctif disponible
 # Pipeline programme : rescanne l'image "dev" deja publiee.
 .scan:
   stage: scan
@@ -157,9 +157,15 @@ default:
     key: trivy-db
     paths: [.trivycache/]
   script:
+    - trivy image --scanners vuln --format json --output "trivy-$COMPONENT.json" --exit-code 0 "$CI_REGISTRY_IMAGE/$COMPONENT:$SCAN_TAG"
     - trivy image --severity HIGH,CRITICAL --exit-code 0 "$CI_REGISTRY_IMAGE/$COMPONENT:$SCAN_TAG"
     - trivy image --severity CRITICAL --ignore-unfixed --exit-code 1 "$CI_REGISTRY_IMAGE/$COMPONENT:$SCAN_TAG"
-  allow_failure: true
+  allow_failure: false
+  artifacts:
+    when: always
+    paths:
+      - trivy-$COMPONENT.json
+    expire_in: 1 week
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
       variables:
