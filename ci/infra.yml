@@ -1,0 +1,125 @@
+# =============================================================================
+# Fichiers hors composants : configuration, scripts, contrat d'API.
+# gitleaks (ci/global.yml) cherche deja les secrets PARTOUT. Ici : les
+# erreurs qu'un secret ne revele pas (config cassee, script bogue, mauvaise
+# configuration de securite). Chaque job ne tourne que si SES fichiers changent.
+# Simple texte (docs/, README.md) : gitleaks suffit.
+# =============================================================================
+
+# Meme condition que dans ci/templates.yml (push sur une branche de travail :
+# comparer a dev). Recopiee : une ancre YAML ne traverse pas les fichiers inclus.
+.infra-conditions:
+  feature-push: &feature-push $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH != "dev" && $CI_COMMIT_BRANCH != "main"
+
+# docker-compose : la configuration se charge-t-elle (YAML, variables, fusion
+# des fichiers) ? Sinon "docker compose up" casse pour toute l'equipe.
+# Verifie aussi que .env.example declare toutes les variables.
+# Les secrets sont vides dans .env.example : valeurs factices ici (pas des secrets).
+lint-compose:
+  stage: lint
+  needs: []
+  image: $DOCKER_CLI_IMAGE
+  variables:
+    BACKEND_APP_KEY: ci-placeholder
+    BACKEND_DB_PASSWORD: ci-placeholder
+    AGENTS_DB_PASSWORD: ci-placeholder
+    POSTGRES_PASSWORD: ci-placeholder
+    GRAFANA_ADMIN_PASSWORD: ci-placeholder
+  script:
+    - docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.override.yml config --quiet
+    - docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: *feature-push
+      changes:
+        paths: &compose-changes
+          - docker-compose*.yml
+          - .env.example
+          - ci/infra.yml
+        compare_to: refs/heads/dev
+    - if: *feature-push
+      when: never
+    - changes: *compose-changes
+
+# Scripts shell (init PostgreSQL, entrypoint, scripts/) : erreurs classiques
+# (variable non protegee par des guillemets, commande qui echoue en silence...),
+# sinon visibles seulement a la creation du volume ou au demarrage du conteneur.
+lint-shell:
+  stage: lint
+  needs: []
+  image: $SHELLCHECK_IMAGE
+  script:
+    - find . -name '*.sh' -not -path '*/vendor/*' -not -path '*/node_modules/*' -not -path './.git/*' -print -exec shellcheck {} +
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: *feature-push
+      changes:
+        paths: &shell-changes
+          - "**/*.sh"
+          - ci/infra.yml
+        compare_to: refs/heads/dev
+    - if: *feature-push
+      when: never
+    - changes: *shell-changes
+
+# Contrat d'API OpenAPI : un contrat invalide casserait le travail du frontend
+# et la documentation Swagger. exists : le job attend que le contrat existe.
+lint-api:
+  stage: lint
+  needs: []
+  image:
+    name: $REDOCLY_IMAGE
+    entrypoint: [""]
+  script:
+    - redocly lint docs/openapi.yaml
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: *feature-push
+      exists: [docs/openapi.yaml]
+      changes:
+        paths: &api-changes
+          - docs/openapi.yaml
+          - docs/api/**/*
+          - ci/infra.yml
+        compare_to: refs/heads/dev
+    - if: *feature-push
+      when: never
+    - exists: [docs/openapi.yaml]
+      changes: *api-changes
+
+# Mauvaises configurations de securite (Trivy en mode IaC) : Dockerfiles,
+# Kubernetes, Terraform... ex. conteneur en root, conteneur privilegie,
+# pas de limites de ressources. N'analyse pas docker-compose (lint-compose).
+# Non bloquant comme le scan des images : signale, l'equipe decide.
+# Pipeline programme : les regles de Trivy evoluent, on revérifie chaque semaine.
+scan-config:
+  stage: security
+  needs: []
+  image:
+    name: $TRIVY_IMAGE
+    entrypoint: [""]
+  variables:
+    TRIVY_CACHE_DIR: .trivycache/
+  cache:
+    key: trivy-db
+    paths: [.trivycache/]
+  script:
+    - trivy config --severity HIGH,CRITICAL --exit-code 1 .
+  allow_failure: true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: *feature-push
+      changes:
+        paths: &config-changes
+          - "**/Dockerfile"
+          - k8s/**/*
+          - infra/**/*
+          - monitoring/**/*
+          - ci/infra.yml
+        compare_to: refs/heads/dev
+    - if: *feature-push
+      when: never
+    - changes: *config-changes

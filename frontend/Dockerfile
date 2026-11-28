@@ -46,6 +46,9 @@ LABEL org.opencontainers.image.title="intelliops-frontend" \
       org.opencontainers.image.source="https://gitlab.com/yasmina-elhnot/intelliops"
 COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
+# Deja l'utilisateur de l'image de base (nginx, uid 101) : rendu explicite,
+# pour ne pas dependre de l'image de base (et verifiable par Trivy)
+USER 101
 EXPOSE 8080
 # L'image alpine-slim n'a pas curl : wget (busybox) suffit.
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \

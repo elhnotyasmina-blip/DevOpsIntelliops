@@ -20,6 +20,8 @@ variables:
   TRIVY_IMAGE: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
   SONAR_IMAGE: sonarsource/sonar-scanner-cli:12.3@sha256:38207bba3d98c8ce6f6c051ea2b9f05a24480da78c9ee5945ceafc3d9de02b88
   GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+  SHELLCHECK_IMAGE: koalaman/shellcheck-alpine:v0.11.0@sha256:9955be09ea7f0dbf7ae942ac1f2094355bb30d96fffba0ec09f5432207544002
+  REDOCLY_IMAGE: redocly/cli:2.11.1@sha256:681bd61aa0c5a0bdc8860d482746dc02747118ef7a0488710cfae87f1b4848ca
 
 # Un nouveau push annule le pipeline precedent encore en cours (sauf publish)
 default:
@@ -28,6 +30,16 @@ default:
 # ----------------------------------------------------------------- regles
 # Le composant ne tourne que si son dossier (ou sa config CI) a change.
 # Jamais dans le pipeline programme (qui ne fait qu'audits + Trivy).
+#
+# "A change" = compare a quoi ?
+#   - Merge Request        : au contenu de la branche cible (GitLab le fait seul)
+#   - push sur dev / main  : au push precedent
+#   - push sur une branche de travail : a dev (compare_to). Sans cela, le
+#     PREMIER push d'une nouvelle branche n'a pas de "push precedent" et
+#     GitLab considere que tout a change : tout le pipeline tournait.
+.conditions:
+  feature-push: &feature-push $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH != "dev" && $CI_COMMIT_BRANCH != "main"
+
 .component-changes: &component-changes
   - $COMPONENT/**/*
   - ci/$COMPONENT.yml
@@ -36,6 +48,12 @@ default:
 .rules-component:
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: *feature-push
+      changes:
+        paths: *component-changes
+        compare_to: refs/heads/dev
+    - if: *feature-push
       when: never
     - changes: *component-changes
 
@@ -95,9 +113,15 @@ default:
   allow_failure: true
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
-    - changes:
-        - $COMPONENT/$LOCK_FILE
-        - ci/$COMPONENT.yml
+    - if: *feature-push
+      changes:
+        paths: &audit-changes
+          - $COMPONENT/$LOCK_FILE
+          - ci/$COMPONENT.yml
+        compare_to: refs/heads/dev
+    - if: *feature-push
+      when: never
+    - changes: *audit-changes
 
 # ----------------------------------------------------------------- build
 # Image de production construite UNE fois et poussee dans le registre,
@@ -140,6 +164,12 @@ default:
     - if: $CI_PIPELINE_SOURCE == "schedule"
       variables:
         SCAN_TAG: dev
+    - if: *feature-push
+      changes:
+        paths: *component-changes
+        compare_to: refs/heads/dev
+    - if: *feature-push
+      when: never
     - changes: *component-changes
 
 # ----------------------------------------------------------------- publish

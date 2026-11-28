@@ -9,6 +9,7 @@
 #   ci/frontend.yml   jobs du frontend
 #   ci/agents.yml     jobs des agents
 #   ci/global.yml     jobs transverses (gitleaks, SonarQube)
+#   ci/infra.yml      fichiers hors composants (compose, scripts shell, contrat API, IaC)
 #
 # Un composant ne passe dans le pipeline que si son dossier a change.
 # Pipeline programme (CI/CD > Schedules, hebdomadaire) : audits + Trivy seulement.
@@ -20,6 +21,7 @@ include:
   - local: ci/frontend.yml
   - local: ci/agents.yml
   - local: ci/global.yml
+  - local: ci/infra.yml
 
 stages: [lint, test, security, quality, build, scan, publish]
 
