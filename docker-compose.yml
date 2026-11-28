@@ -24,6 +24,7 @@ x-backend: &backend
     APP_DEBUG: "false"
     APP_KEY: ${BACKEND_APP_KEY:?BACKEND_APP_KEY manquant dans .env (make key)}
     APP_URL: ${BACKEND_APP_URL:-http://localhost:8080}
+    SANCTUM_STATEFUL_DOMAINS: "${BACKEND_SANCTUM_STATEFUL_DOMAINS:-}"
     LOG_CHANNEL: stderr
     LOG_LEVEL: info
     DB_CONNECTION: pgsql

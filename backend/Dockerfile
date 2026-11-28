@@ -11,6 +11,7 @@ FROM composer:2.11.2@sha256:919efe8e62179c71dfd31fad035fd671fe7454211c6b2aa30a10
 FROM php:8.4.28-apache-bookworm@sha256:530fe79ff4c2737a4de714a7b1e6c741dbdb3dafcee0ce49a2b4993ca11ad7dd AS base
 # libpq-dev ne sert qu'a compiler pdo_pgsql : on le retire, seul libpq5 (runtime) reste
 RUN apt-get update \
+    && apt-get install -y --only-upgrade linux-libc-dev \
     && apt-get install -y --no-install-recommends libpq5 libpq-dev unzip curl \
     && docker-php-ext-install pdo_pgsql pcntl bcmath \
     && apt-get purge -y libpq-dev \
@@ -38,6 +39,7 @@ RUN mkdir -p storage/framework/cache storage/framework/sessions storage/framewor
     && composer dump-autoload \
     && chown -R www-data:www-data storage bootstrap/cache
 
+
 # ============================================================ test (CI)
 # Chaine qualite complete ; s'arrete au premier controle en erreur.
 # Rapports dans /reports (recuperes par la CI).
@@ -45,7 +47,9 @@ FROM development AS test
 RUN pecl install pcov && docker-php-ext-enable pcov \
     && touch .env \
     && mkdir -p /reports
-CMD ["sh", "-c", "vendor/bin/pint --test && vendor/bin/phpstan analyse --no-progress --memory-limit=1G && vendor/bin/deptrac analyse --no-progress && php artisan test --coverage-clover=/reports/coverage.xml"]
+
+# Cle temporaire generee au demarrage, uniquement pour les tests.
+CMD ["sh", "-c", "APP_KEY=$(php artisan key:generate --show) && export APP_KEY && vendor/bin/pint --test && vendor/bin/phpstan analyse --no-progress --memory-limit=1G && vendor/bin/deptrac analyse --no-progress && php artisan test --coverage-clover=/reports/coverage.xml"]
 
 # ============================================================ build (interne)
 # Dependances sans outils de dev, code nettoye des tests et de la config qualite.

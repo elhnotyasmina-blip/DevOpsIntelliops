@@ -1,0 +1,431 @@
+﻿openapi: 3.1.0
+
+info:
+  title: IntelliOps API
+  version: 1.0.0
+  description: >
+    REST API contract for the IntelliOps platform.
+    This specification defines the communication between
+    the frontend and backend services.
+
+servers:
+  - url: /
+    description: Same-origin API through the frontend reverse proxy
+
+tags:
+  - name: Authentication
+    description: User authentication and password management
+
+paths:
+  /sanctum/csrf-cookie:
+    get:
+      tags:
+        - Authentication
+      summary: Initialize CSRF protection
+      operationId: initializeCsrf
+      description: >
+        Initializes CSRF protection for the stateful SPA.
+        The browser receives the XSRF-TOKEN and session cookies.
+        Call this endpoint before submitting authentication requests.
+      security: []
+      responses:
+        '204':
+          description: CSRF cookies initialized successfully.
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/users/login:
+    post:
+      tags:
+        - Authentication
+      summary: Authenticate a user
+      operationId: login
+      description: >
+        Authenticates a user using email and password.
+        Requires an initialized stateful session.
+        Rate limit: 5 requests per minute.
+      security:
+        - csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Invalid credentials.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                message: Invalid credentials.
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/users/logout:
+    post:
+      tags:
+        - Authentication
+      summary: Log out the authenticated user
+      operationId: logout
+      description: >
+        Invalidates the current session and regenerates
+        the CSRF token.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '200':
+          description: Logout successful.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                message: Logout successful.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/users/me:
+    get:
+      tags:
+        - Authentication
+      summary: Get the authenticated user
+      operationId: getCurrentUser
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Authenticated user information.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/users/forgot-password:
+    post:
+      tags:
+        - Authentication
+      summary: Request a password reset link
+      operationId: forgotPassword
+      description: >
+        Requests a password reset email.
+        Returns the same response whether the email exists or not
+        to reduce user enumeration risks.
+        Rate limit: 3 requests per minute.
+      security:
+        - csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForgotPasswordRequest'
+      responses:
+        '200':
+          description: Password reset request processed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                message: If the email exists, a password reset link will be sent.
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/users/reset-password:
+    post:
+      tags:
+        - Authentication
+      summary: Reset the user password
+      operationId: resetPassword
+      description: >
+        Resets the password using a valid password reset token.
+        Invalidates existing sessions belonging to the user.
+        Rate limit: 5 requests per minute.
+      security:
+        - csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordRequest'
+      responses:
+        '200':
+          description: Password reset successful.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                message: Password reset successful.
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
+        '422':
+          description: Validation failed or invalid password reset token.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/ValidationError'
+                  - $ref: '#/components/schemas/MessageResponse'
+              examples:
+                invalidToken:
+                  value:
+                    message: Invalid or expired password reset token.
+                validationError:
+                  value:
+                    message: The email field is required.
+                    errors:
+                      email:
+                        - The email field is required.
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+components:
+  schemas:
+    User:
+      type: object
+      required:
+        - id
+        - name
+        - email
+        - email_verified_at
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        name:
+          type: string
+          maxLength: 255
+          example: Test User
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          example: user@example.com
+        email_verified_at:
+          type: [string, "null"]
+          format: date-time
+        created_at:
+          type: [string, "null"]
+          format: date-time
+        updated_at:
+          type: [string, "null"]
+          format: date-time
+
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        password:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 255
+          writeOnly: true
+
+    ForgotPasswordRequest:
+      type: object
+      required:
+        - email
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+
+    ResetPasswordRequest:
+      type: object
+      required:
+        - email
+        - token
+        - password
+        - password_confirmation
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        token:
+          type: string
+          minLength: 1
+          maxLength: 255
+          writeOnly: true
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 72
+          writeOnly: true
+          description: >
+            Must contain uppercase and lowercase letters,
+            at least one number and one symbol.
+        password_confirmation:
+          type: string
+          format: password
+          writeOnly: true
+          description: Must match the password field.
+
+    MessageResponse:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string
+
+    LoginResponse:
+      type: object
+      required:
+        - message
+        - user
+      properties:
+        message:
+          type: string
+          example: Login successful.
+        user:
+          $ref: '#/components/schemas/User'
+
+    MeResponse:
+      type: object
+      required:
+        - user
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+
+    ValidationError:
+      type: object
+      required:
+        - message
+        - errors
+      properties:
+        message:
+          type: string
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+  responses:
+    Unauthenticated:
+      description: Authentication required.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/MessageResponse'
+          example:
+            message: Unauthenticated.
+
+    Forbidden:
+      description: Access forbidden or stateful session required.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/MessageResponse'
+
+    CsrfTokenMismatch:
+      description: Missing or invalid CSRF token.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/MessageResponse'
+          example:
+            message: CSRF token mismatch.
+
+    ValidationFailed:
+      description: Request validation failed.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ValidationError'
+          example:
+            message: The email field is required.
+            errors:
+              email:
+                - The email field is required.
+
+    TooManyRequests:
+      description: Rate limit exceeded.
+      headers:
+        Retry-After:
+          description: Time in seconds before retrying.
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/MessageResponse'
+
+    InternalServerError:
+      description: Unexpected server error.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/MessageResponse'
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: intelliops-session
+      description: >
+        Laravel Sanctum stateful session cookie.
+        Automatically managed by the browser after authentication.
+        The cookie name may vary depending on the environment.
+
+    csrfToken:
+      type: apiKey
+      in: header
+      name: X-XSRF-TOKEN
+      description: >
+        CSRF token required for state-changing requests
+        in the stateful SPA authentication flow.
+        Obtain the XSRF-TOKEN cookie by calling
+        GET /sanctum/csrf-cookie, then URL-decode its value
+        and send it in this header.
