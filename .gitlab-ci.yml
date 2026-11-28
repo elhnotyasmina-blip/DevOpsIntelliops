@@ -17,13 +17,34 @@
 
 include:
   - local: ci/templates.yml
-  - local: ci/backend.yml
-  - local: ci/frontend.yml
-  - local: ci/agents.yml
-  - local: ci/global.yml
-  - local: ci/infra.yml
+    rules:
+      - if: '$CI_PIPELINE_SOURCE != "schedule" || $RENOVATE_RUN != "true"'
 
-stages: [lint, test, security, quality, build, scan, publish]
+  - local: ci/backend.yml
+    rules:
+      - if: '$CI_PIPELINE_SOURCE != "schedule" || $RENOVATE_RUN != "true"'
+
+  - local: ci/frontend.yml
+    rules:
+      - if: '$CI_PIPELINE_SOURCE != "schedule" || $RENOVATE_RUN != "true"'
+
+  - local: ci/agents.yml
+    rules:
+      - if: '$CI_PIPELINE_SOURCE != "schedule" || $RENOVATE_RUN != "true"'
+
+  - local: ci/global.yml
+    rules:
+      - if: '$CI_PIPELINE_SOURCE != "schedule" || $RENOVATE_RUN != "true"'
+
+  - local: ci/infra.yml
+    rules:
+      - if: '$CI_PIPELINE_SOURCE != "schedule" || $RENOVATE_RUN != "true"'
+
+  - local: ci/renovate.yml
+    rules:
+      - if: '$CI_PIPELINE_SOURCE == "schedule" && $RENOVATE_RUN == "true"'
+
+stages: [lint, test, security, quality, build, scan, publish, maintenance]
 
 workflow:
   rules:
