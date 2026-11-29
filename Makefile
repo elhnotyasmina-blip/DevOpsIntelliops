@@ -49,7 +49,7 @@ backend-install: ## composer install (apres modification de composer.lock)
 
 # ------------------------------------------------------------------ agents
 agents-lock: ## Regenere requirements.lock / requirements-dev.lock (apres modif des .txt)
-	docker run --rm -v "$(CURDIR)/agents:/src" -w /src python:3.12.16-slim-bookworm sh -c '\
+	docker run --rm -v "$(CURDIR)/agents:/src" -w /src python:3.12.16-slim-trixie sh -c '\
 	  pip install -q uv==0.13.7 && \
 	  uv pip compile requirements.txt --universal --python-version 3.12 --generate-hashes -o requirements.lock && \
 	  uv pip compile requirements-dev.txt --universal --python-version 3.12 --generate-hashes -c requirements.lock -o requirements-dev.lock'
