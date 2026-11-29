@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use InvalidArgumentException;
 
 /**
  * Incident : evenements lies regroupes par l'agent 2. Les evenements sont relies
@@ -42,6 +43,18 @@ class Incident extends Model
     protected static function newFactory(): IncidentFactory
     {
         return IncidentFactory::new();
+    }
+
+    /**
+     * Garde-fou du contrat : un incident n'est jamais INFO (voir Severity::forIncident()).
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (self $incident): void {
+            if (! in_array($incident->severity, Severity::forIncident(), true)) {
+                throw new InvalidArgumentException('Un incident ne peut pas avoir la criticite INFO.');
+            }
+        });
     }
 
     /**
