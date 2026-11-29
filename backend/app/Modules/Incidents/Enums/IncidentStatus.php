@@ -4,8 +4,8 @@ namespace App\Modules\Incidents\Enums;
 
 enum IncidentStatus: string
 {
-    case Open = 'open';
-    case Acknowledged = 'acknowledged';
-    case Resolved = 'resolved';
-    case Closed = 'closed';
+    case Open = 'OPEN';
+    case Acknowledged = 'ACKNOWLEDGED';
+    case Resolved = 'RESOLVED';
+    case Closed = 'CLOSED';
 }

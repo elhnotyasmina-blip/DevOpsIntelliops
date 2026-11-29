@@ -7,9 +7,9 @@ namespace App\Modules\Notifications\Enums;
  */
 enum Channel: string
 {
-    case Dashboard = 'dashboard';
-    case Email = 'email';
-    case Teams = 'teams';
-    case Slack = 'slack';
-    case Sms = 'sms';
+    case Dashboard = 'DASHBOARD';
+    case Email = 'EMAIL';
+    case Teams = 'TEAMS';
+    case Slack = 'SLACK';
+    case Sms = 'SMS';
 }

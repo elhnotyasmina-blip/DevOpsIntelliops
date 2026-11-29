@@ -10,12 +10,12 @@ use App\Modules\Users\Enums\Role;
  */
 enum IncidentType: string
 {
-    case Backend = 'backend';
-    case Frontend = 'frontend';
-    case Pipeline = 'pipeline';
-    case Vulnerability = 'vulnerability';
-    case Infrastructure = 'infrastructure';
-    case Ai = 'ai';
+    case Backend = 'BACKEND';
+    case Frontend = 'FRONTEND';
+    case Pipeline = 'PIPELINE';
+    case Vulnerability = 'VULNERABILITY';
+    case Infrastructure = 'INFRASTRUCTURE';
+    case Ai = 'AI';
 
     /**
      * Role dont les membres recoivent l'incident et approuvent ses actions sensibles.
