@@ -2,7 +2,12 @@
 
 namespace App\Providers;
 
+use App\Shared\Security\AgentAuthenticator;
+use App\Shared\Security\DenyAllAgentAuthenticator;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -12,7 +17,14 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // Qui est reconnu sur les routes internes : personne tant que Keycloak (API-3) n'est pas en place
+        $this->app->bind(AgentAuthenticator::class, DenyAllAgentAuthenticator::class);
+
+        // Conteneur backend-internal : aucun navigateur ne peut le joindre,
+        // la route de Sanctum (/sanctum/csrf-cookie, connexion des utilisateurs) n'y sert a rien
+        if (config('app.internal_api')) {
+            config(['sanctum.routes' => false]);
+        }
     }
 
     /**
@@ -24,5 +36,8 @@ class AppServiceProvider extends ServiceProvider
         // requetes N+1 (relation chargee dans une boucle) et champs ignores (hors Fillable)
         Model::preventLazyLoading(! $this->app->isProduction());
         Model::preventSilentlyDiscardingAttributes(! $this->app->isProduction());
+
+        // Routes internes des agents : protege contre une rafale d'evenements
+        RateLimiter::for('agents', fn (Request $request) => Limit::perMinute(600)->by($request->ip()));
     }
 }
