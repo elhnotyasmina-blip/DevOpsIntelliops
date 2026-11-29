@@ -9,7 +9,6 @@ renovate:
     RENOVATE_ENDPOINT: $CI_API_V4_URL
     RENOVATE_ONBOARDING: "false"
     LOG_LEVEL: info
-    RENOVATE_DRY_RUN: "full"
     RENOVATE_ALLOW_SCRIPTS: "false"
     RENOVATE_ALLOWED_COMMANDS: >-
       ["^uv pip compile agents/requirements\\.txt --universal --python-version 3\\.12 --generate-hashes -o agents/requirements\\.lock$","^uv pip compile agents/requirements-dev\\.txt --universal --python-version 3\\.12 --generate-hashes -c agents/requirements\\.lock -o agents/requirements-dev\\.lock$"]
