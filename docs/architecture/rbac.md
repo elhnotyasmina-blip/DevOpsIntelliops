@@ -7,13 +7,13 @@
 
 | Rôle | Espace | Type d'incident dont il est responsable |
 |---|---|---|
-| `admin` | **Espace administrateur** : voit tout, administre la plateforme (utilisateurs, sources, règles, audit) | Aucun : il n'approuve jamais une action sensible |
-| `backend` | Espace du groupe IT | `backend` |
-| `frontend` | Espace du groupe IT | `frontend` |
-| `devops` | Espace du groupe IT | `pipeline` |
-| `security` | Espace du groupe IT | `vulnerability` |
-| `sysadmin` | Espace du groupe IT | `infrastructure` |
-| `ai` | Espace du groupe IT | `ai` |
+| `ADMIN` | **Espace administrateur** : voit tout, administre la plateforme (utilisateurs, sources, règles, audit) | Aucun : il n'approuve jamais une action sensible |
+| `BACKEND` | Espace du groupe IT | `BACKEND` |
+| `FRONTEND` | Espace du groupe IT | `FRONTEND` |
+| `DEVOPS` | Espace du groupe IT | `PIPELINE` |
+| `SECURITY` | Espace du groupe IT | `VULNERABILITY` |
+| `SYSADMIN` | Espace du groupe IT | `INFRASTRUCTURE` |
+| `AI` | Espace du groupe IT | `AI` |
 
 Chaque membre du groupe IT ne voit **que les incidents de son espace** : ceux du type dont son rôle est responsable.
 Un nouvel utilisateur n'a **aucun rôle**, donc aucun droit, tant qu'un administrateur ne lui en attribue pas un (moindre privilège).
