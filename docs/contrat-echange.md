@@ -6,7 +6,7 @@ Toute évolution du contrat passe par une Merge Request relue par l'équipe back
 
 ## 1. Source de vérité
 
-- Ce document est la référence tant que les schémas JSON n'existent pas.
+- Ce document **décrit** les échanges entre les agents et le backend. Ce n'est pas lui qui décide des champs : l'équipe IA les ajoute dans son contrat (`agents/app/contracts/`), puis ce document est mis à jour pour les décrire.
 - **Étape suivante** : chaque structure aura un schéma JSON et des exemples dans un dossier `contracts/` à la racine du dépôt. Les tests des agents (pytest) et du backend (PHPUnit) les vérifieront dans la CI : une incompatibilité entre les deux côtés fera échouer le pipeline.
 
 ## 2. Champs présents dans chaque message
@@ -112,7 +112,9 @@ Un agent n'envoie donc jamais un statut de traitement. S'il en envoie un, la val
 
 ## 9. Agent 2 (proposition du backend, à compléter par l'équipe IA)
 
-> ⚠️ **Pour les membres responsables des agents.** Cette section est une **base de départ** proposée par l'équipe backend, à partir du dossier d'architecture. Les champs de l'analyse, de la demande d'approbation et du résultat d'une action relèvent de **votre décision** : c'est vous qui savez ce que l'agent 2 produit et ce dont il a besoin. **Enrichissez-les** (champs à ajouter, à préciser, valeurs d'énumérations, longueurs maximales…) par une Merge Request sur ce document. Seule contrainte : respecter les règles communes (sections 1 à 7).
+> ⚠️ **Pour les membres responsables des agents.** Cette section est une **base de départ** proposée par l'équipe backend, à partir du dossier d'architecture. Les champs de l'analyse, de la demande d'approbation et du résultat d'une action relèvent de **votre décision** : c'est vous qui savez ce que l'agent 2 produit et ce dont il a besoin. **Enrichissez-les** (champs à ajouter, à préciser, valeurs d'énumérations, longueurs maximales…) dans votre contrat (`agents/app/contracts/`) ; cette section sera ensuite mise à jour pour les décrire. Seule contrainte : respecter les règles communes (sections 1 à 7).
+>
+> **Côté backend** : à ce jour, tous les champs nécessaires ne sont pas encore décidés. Le backend les ajoutera donc plus tard (colonnes, statuts, validation), **après votre décision**, une fois que vous les aurez ajoutés dans votre contrat (`agents/app/contracts/`), **en parallèle** avec le développement des API nécessaires.
 
 ### Message A : incident et analyse (agent 2 → backend)
 
@@ -337,9 +339,9 @@ Réponse du backend :
 | Agent 1 : `component = UNKNOWN` et `payload.component_raw` quand le nom n'est pas dans le catalogue | Maintenant |
 | Agent 2 : règles de la section « Ce que fait l'agent 2 avec un composant `UNKNOWN` » | Maintenant |
 | Ajouter `BACKEND_API_URL` et le jeton de service dans `app/config.py`, puis le client HTTP qui envoie les événements | Maintenant |
-| **Compléter et valider la section 9 (agent 2)** : les champs sont une proposition du backend, leur contenu est votre décision | Prochaine étape du contrat |
+| **Décider les champs de l'agent 2** et les ajouter dans votre contrat (`agents/app/contracts/`). La section 9 est une proposition du backend : leur contenu est votre décision | Prochaine étape du contrat |
 | Indiquer l'adresse de l'agent 2 qui reçoit la décision humaine (message C) | Avec la section 9 |
-| **Compléter et valider la section 10 (agent 3)** : le partage des rôles et les champs sont une proposition du backend | Après la section 9 |
+| **Décider les champs de l'agent 3** et les ajouter dans votre contrat (`agents/app/contracts/`). La section 10 (partage des rôles et champs) est une proposition du backend | Après l'agent 2 |
 
 ### Toute l'équipe
 
