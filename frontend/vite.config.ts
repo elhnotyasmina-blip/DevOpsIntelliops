@@ -1,7 +1,8 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
-// En dev, /api est relayé vers le backend Laravel (même origine qu'en prod avec Nginx) :
+// En dev, /api et /sanctum sont relayés vers le backend Laravel
+// (même origine qu'en prod avec Nginx) :
 // - dans Docker : API_PROXY_TARGET=http://backend:8080 (défini par Compose)
 // - hors Docker (npm run dev) : http://localhost:8080
 const apiTarget = process.env.API_PROXY_TARGET ?? 'http://localhost:8080';
@@ -16,6 +17,7 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': { target: apiTarget, changeOrigin: true },
+      '/sanctum': { target: apiTarget, changeOrigin: true },
     },
     watch: usePolling ? { usePolling: true, interval: 300 } : undefined,
   },

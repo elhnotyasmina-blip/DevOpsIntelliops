@@ -1,1 +1,322 @@
-/* style de page login. */
+/* ---------- Shared authentication layout ---------- */
+
+.auth-layout {
+  min-height: 100vh;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 50% 50%;
+  background-color: #07070c;
+}
+
+/* ---------- Left branding ---------- */
+
+.auth-branding {
+  position: relative;
+  min-width: 0;
+}
+
+.auth-layout--login .auth-branding {
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.auth-layout--login .auth-branding::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+
+  background-image: url('../images/login-chameleon.png');
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+
+  transform: translateX(6%) scaleX(-1) scale(1.09);
+  z-index: -2;
+}
+
+.auth-layout--login .auth-branding::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+
+  background:
+    linear-gradient(
+      0deg,
+      #07070c 0%,
+      rgba(7, 7, 12, 0.95) 32%,
+      rgba(7, 7, 12, 0.75) 45%,
+      transparent 70%
+    ),
+    linear-gradient(90deg, transparent 88%, #07070c 100%);
+  pointer-events: none;
+  z-index: -1;
+}
+/* ---------- Branding content ---------- */
+
+.auth-branding-content {
+  position: absolute;
+  bottom: 8%;
+  left: 6%;
+  width: 88%;
+}
+
+.auth-branding-content .brand-lockup {
+  margin-bottom: 1.25rem;
+}
+
+.auth-branding-logo {
+  display: block;
+  width: 2.25rem;
+  height: auto;
+  flex-shrink: 0;
+  margin-bottom: 0;
+}
+
+.auth-branding-content h1 {
+  color: #f5f2fa;
+  font-family: var(--font-primary);
+  font-size: clamp(2rem, 3vw, 3rem);
+  font-weight: 400;
+  line-height: 1.12;
+  letter-spacing: -0.06em;
+  margin: 31px 0 10px;
+}
+
+.auth-branding-content h1 span {
+  color: #a638f4;
+  font-weight: 600;
+}
+
+.auth-branding-content p {
+  margin-top: 1rem;
+  color: #b7a4cb;
+  font-size: 0.85rem;
+  font-weight: 300;
+  line-height: 1.5;
+}
+
+/* ---------- Right authentication panel ---------- */
+
+.auth-content {
+  min-width: 0;
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: var(--spacing-xl);
+  background: transparent;
+}
+
+.auth-form-container {
+  width: 100%;
+  max-width: 28rem;
+}
+
+.auth-layout--login .auth-form-container {
+  padding: var(--spacing-xl);
+
+  background: rgba(15, 12, 22, 0.85);
+  border: 1px solid rgba(168, 85, 247, 0.25);
+  border-radius: var(--radius-lg);
+
+  box-shadow: 0 0 40px rgba(109, 40, 217, 0.15);
+}
+
+/* ---------- Brand lockup ---------- */
+
+.brand-lockup {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.75rem;
+  width: fit-content;
+  margin: 0;
+  text-align: left;
+}
+
+.brand-name {
+  color: #ffffff;
+  font-size: 1.065rem;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  white-space: nowrap;
+}
+
+.brand-ops {
+  color: #a638f4;
+}
+
+.auth-form-logo {
+  display: block;
+  width: 2.5rem;
+  height: auto;
+  flex-shrink: 0;
+  margin: 0;
+}
+
+.auth-form-container .brand-lockup {
+  margin: 0 auto 2rem;
+  padding-left: 0;
+}
+
+.auth-form-container .brand-name {
+  font-size: 1.15rem;
+}
+
+/* ---------- Login form ---------- */
+
+.login-form {
+  width: 100%;
+  padding: 0;
+}
+
+.login-form-heading {
+  margin-bottom: var(--spacing-xl);
+  text-align: center;
+}
+
+.login-eyebrow {
+  display: block;
+  margin-bottom: 0.5rem;
+  color: var(--color-primary-light);
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.15em;
+}
+
+.login-form-heading h2 {
+  color: var(--color-text);
+  font-size: var(--font-size-2xl);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.login-form-heading p {
+  margin-top: var(--spacing-sm);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+
+.login-form-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-lg);
+}
+
+/* ---------- Forgot password ---------- */
+
+.password-field {
+  position: relative;
+}
+
+.forgot-password {
+  border: none;
+  background: transparent;
+  color: #c794f5;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.forgot-password:hover {
+  color: #d9b4ff;
+}
+
+.forgot-password--inline {
+  position: absolute;
+  top: 0;
+  right: 0;
+  cursor: pointer;
+}
+
+/* ---------- Inputs ---------- */
+
+.login-form .ui-input {
+  min-height: 46px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(168, 85, 247, 0.22);
+}
+
+.login-form .ui-input:focus {
+  border-color: var(--color-primary-light);
+}
+
+/* ---------- Submit button ---------- */
+
+.login-form .ui-button--primary {
+  min-height: 46px;
+  margin-top: var(--spacing-lg);
+  background: linear-gradient(90deg, var(--color-primary), var(--color-primary-light));
+  font-size: var(--font-size-sm);
+}
+
+.login-form .ui-button--primary:hover:not(:disabled) {
+  background: linear-gradient(90deg, #7c3aed 0%, #c084fc 100%);
+}
+
+/* ---------- Login help ---------- */
+
+.login-help {
+  margin-top: var(--spacing-lg);
+  text-align: center;
+  color: var(--color-text-muted);
+  font-size: 0.6875rem;
+}
+
+.login-help strong {
+  color: #c794f5;
+  font-weight: 600;
+}
+
+/* ---------- Error feedback ---------- */
+
+.login-form-error {
+  padding: var(--spacing-sm) var(--spacing-md);
+  border: 1px solid rgba(239, 68, 68, 0.25);
+  border-radius: var(--radius-sm);
+  background: rgba(239, 68, 68, 0.08);
+  color: #fca5a5;
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+
+/* ---------- Responsive ---------- */
+
+@media (max-width: 53.125rem) {
+  .auth-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .auth-layout--login .auth-branding {
+    min-height: 24rem;
+  }
+
+  .auth-branding-content {
+    bottom: 6%;
+  }
+
+  .auth-branding-content h1 {
+    font-size: 2rem;
+  }
+
+  .auth-content {
+    min-height: auto;
+    padding: var(--spacing-lg);
+  }
+}
+
+@media (max-width: 30rem) {
+  .auth-layout--login .auth-branding {
+    min-height: 20rem;
+  }
+
+  .auth-branding-content h1 {
+    font-size: 1.75rem;
+  }
+
+  .auth-layout--login .auth-form-container {
+    padding: var(--spacing-lg);
+  }
+}
