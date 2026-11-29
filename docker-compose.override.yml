@@ -37,6 +37,14 @@ services:
     ports: ["127.0.0.1:${BACKEND_PORT:-8080}:8080"]
     volumes: *backend-dev-volumes
 
+  # Pas de port publie : joignable seulement par les agents, sur backend-net
+  # (INTERNAL_API vient de docker-compose.yml : les variables sont fusionnees)
+  backend-internal:
+    build:
+      target: development
+    environment: *backend-dev-env
+    volumes: *backend-dev-volumes
+
   backend-worker:
     build:
       target: development

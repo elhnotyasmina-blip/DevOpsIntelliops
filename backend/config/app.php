@@ -43,6 +43,21 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Internal API (conteneur backend-internal)
+    |--------------------------------------------------------------------------
+    |
+    | false (conteneur "backend", public) : routes du tableau de bord seulement
+    |   (Routes/api.php de chaque module).
+    | true (conteneur "backend-internal", reseau backend-net seulement) : routes
+    |   des agents seulement (Routes/internal.php), jamais joignables par le
+    |   frontend ni depuis Internet.
+    |
+    */
+
+    'internal_api' => (bool) env('INTERNAL_API', false),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application URL
     |--------------------------------------------------------------------------
     |

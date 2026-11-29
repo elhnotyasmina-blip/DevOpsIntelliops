@@ -43,7 +43,7 @@ Chaque service ne voit que ceux dont il a besoin : un conteneur compromis n'atte
 | Reseau | Services | Pourquoi |
 |---|---|---|
 | `frontend-net` | frontend, backend | Relais `/api` : le frontend ne joint **que** le backend |
-| `backend-net` | backend, backend-migrate, backend-worker, agents-api, agents-worker, postgres, qdrant, ollama, mailpit, prometheus | Donnees, RAG, LLM, emails, collecte des metriques |
+| `backend-net` | backend, backend-internal, backend-migrate, backend-worker, agents-api, agents-worker, postgres, qdrant, ollama, mailpit, prometheus | Donnees, RAG, LLM, emails, collecte des metriques. `backend-internal` (routes internes des agents) n'est **que** sur ce reseau : ni le frontend ni Internet ne le joignent |
 | `monitoring-net` | prometheus, grafana | Grafana (expose en prod) ne joint que Prometheus |
 
 `backend` et `prometheus` sont les seuls services sur deux reseaux (ce sont les ponts). Un nouveau service doit etre rattache au(x) reseau(x) des services qu'il appelle.

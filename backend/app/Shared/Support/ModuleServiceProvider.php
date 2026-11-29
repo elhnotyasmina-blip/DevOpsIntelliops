@@ -12,7 +12,9 @@ use ReflectionClass;
  *
  * Charge automatiquement, s'ils existent, depuis le dossier du module :
  *  - Database/Migrations/
- *  - Routes/api.php  (servi sous /api/v1, middleware "api")
+ *  - Routes/api.php       (servi sous /api/v1, middleware "api") : conteneur "backend"
+ *  - Routes/internal.php  (servi sous /api/v1/internal, agents authentifies) : conteneur
+ *    "backend-internal" (config app.internal_api)
  * et enregistre les autorisations (RBAC) declarees par le module :
  *  - policies() : regles d'acces par modele
  *  - gates()    : regles d'acces generales, nommees
@@ -30,10 +32,8 @@ abstract class ModuleServiceProvider extends ServiceProvider
             $this->loadMigrationsFrom($path.'/Database/Migrations');
         }
 
-        if (is_file($path.'/Routes/api.php') && ! $this->app->routesAreCached()) {
-            Route::middleware('api')
-                ->prefix('api/v1')
-                ->group($path.'/Routes/api.php');
+        if (! $this->app->routesAreCached()) {
+            $this->loadModuleRoutes($path);
         }
 
         foreach ($this->policies() as $model => $policy) {
@@ -42,6 +42,30 @@ abstract class ModuleServiceProvider extends ServiceProvider
 
         foreach ($this->gates() as $ability => $callback) {
             Gate::define($ability, $callback);
+        }
+    }
+
+    /**
+     * Un conteneur sert SOIT les routes publiques, SOIT les routes internes, jamais les deux
+     * (config app.internal_api). Les routes internes recoivent toutes, ici et une seule fois,
+     * l'authentification des agents : une route interne ne peut pas etre oubliee sans protection.
+     */
+    private function loadModuleRoutes(string $path): void
+    {
+        if (config('app.internal_api')) {
+            if (is_file($path.'/Routes/internal.php')) {
+                Route::middleware(['api', 'agent.jwt', 'throttle:agents'])
+                    ->prefix('api/v1/internal')
+                    ->group($path.'/Routes/internal.php');
+            }
+
+            return;
+        }
+
+        if (is_file($path.'/Routes/api.php')) {
+            Route::middleware('api')
+                ->prefix('api/v1')
+                ->group($path.'/Routes/api.php');
         }
     }
 

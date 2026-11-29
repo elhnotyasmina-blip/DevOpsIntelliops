@@ -25,6 +25,14 @@ services:
       resources:
         limits: { cpus: "1.0", memory: 512m }
 
+  backend-internal:
+    <<: *hardening
+    environment:
+      LARAVEL_CACHE: "true"
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 512m }
+
   backend-worker:
     <<: *hardening
     environment:
