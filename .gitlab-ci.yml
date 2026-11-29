@@ -14,35 +14,42 @@
 # Un composant ne passe dans le pipeline que si son dossier a change.
 # Pipeline programme (CI/CD > Schedules, hebdomadaire) : audits + Trivy seulement.
 # =============================================================================
+spec:
+  inputs:
+    renovate_run:
+      type: boolean
+      default: false
+      description: "Run Renovate dependency updates"
 
+---
 include:
   - local: ci/templates.yml
     rules:
-      - if: '$CI_PIPELINE_SOURCE != "schedule" || $RENOVATE_RUN != "true"'
+      - if: '$CI_PIPELINE_SOURCE != "schedule" || "$[[ inputs.renovate_run ]]" != "true"'
 
   - local: ci/backend.yml
     rules:
-      - if: '$CI_PIPELINE_SOURCE != "schedule" || $RENOVATE_RUN != "true"'
+      - if: '$CI_PIPELINE_SOURCE != "schedule" || "$[[ inputs.renovate_run ]]" != "true"'
 
   - local: ci/frontend.yml
     rules:
-      - if: '$CI_PIPELINE_SOURCE != "schedule" || $RENOVATE_RUN != "true"'
+      - if: '$CI_PIPELINE_SOURCE != "schedule" || "$[[ inputs.renovate_run ]]" != "true"'
 
   - local: ci/agents.yml
     rules:
-      - if: '$CI_PIPELINE_SOURCE != "schedule" || $RENOVATE_RUN != "true"'
+      - if: '$CI_PIPELINE_SOURCE != "schedule" || "$[[ inputs.renovate_run ]]" != "true"'
 
   - local: ci/global.yml
     rules:
-      - if: '$CI_PIPELINE_SOURCE != "schedule" || $RENOVATE_RUN != "true"'
+      - if: '$CI_PIPELINE_SOURCE != "schedule" || "$[[ inputs.renovate_run ]]" != "true"'
 
   - local: ci/infra.yml
     rules:
-      - if: '$CI_PIPELINE_SOURCE != "schedule" || $RENOVATE_RUN != "true"'
+      - if: '$CI_PIPELINE_SOURCE != "schedule" || "$[[ inputs.renovate_run ]]" != "true"'
 
   - local: ci/renovate.yml
     rules:
-      - if: '$CI_PIPELINE_SOURCE == "schedule" && $RENOVATE_RUN == "true"'
+      - if: '$CI_PIPELINE_SOURCE == "schedule" && "$[[ inputs.renovate_run ]]" == "true"'
 
 stages: [lint, test, security, quality, build, scan, publish, maintenance]
 
