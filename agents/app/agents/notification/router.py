@@ -1,0 +1,1 @@
+# sévérité → canaux + destinataires
