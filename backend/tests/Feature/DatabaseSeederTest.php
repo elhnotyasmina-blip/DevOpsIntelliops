@@ -26,17 +26,23 @@ class DatabaseSeederTest extends TestCase
         $this->assertSame(count(Role::cases()), User::count());
         $this->assertSame(count(SourceType::cases()), Source::count());
         $this->assertSame(3, NotificationRule::count());
-        $this->assertSame(1, Event::count());
-        $this->assertSame(1, Incident::count());
-        $this->assertSame(1, Approval::count());
+    }
+
+    public function test_seeding_creates_no_demo_data(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $this->assertSame(0, Event::count());
+        $this->assertSame(0, Incident::count());
+        $this->assertSame(0, Approval::count());
     }
 
     public function test_one_account_per_role(): void
     {
         $this->seed(DatabaseSeeder::class);
 
-        $this->assertDatabaseHas('users', ['email' => 'admin@intelliops.local', 'role' => 'admin']);
-        $this->assertDatabaseHas('users', ['email' => 'security@intelliops.local', 'role' => 'security']);
+        $this->assertDatabaseHas('users', ['email' => 'admin@intelliops.local', 'role' => 'ADMIN']);
+        $this->assertDatabaseHas('users', ['email' => 'security@intelliops.local', 'role' => 'SECURITY']);
     }
 
     public function test_seeding_is_refused_in_production(): void
