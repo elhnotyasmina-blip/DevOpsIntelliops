@@ -199,13 +199,14 @@
       "type": "object"
     },
     "Severity": {
-      "description": "Gravité d'origine normalisée, de la plus faible à la plus forte.",
+      "description": "Gravité d'origine normalisée, de la plus faible à la plus forte.\n\nUNKNOWN : la source ne donne aucune gravité.",
       "enum": [
         "INFO",
         "LOW",
         "MEDIUM",
         "HIGH",
-        "CRITICAL"
+        "CRITICAL",
+        "UNKNOWN"
       ],
       "title": "Severity",
       "type": "string"
