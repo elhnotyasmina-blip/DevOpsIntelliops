@@ -181,6 +181,11 @@ class Analyse(_Strict):
         action = self.recommended_action
         if self.analysis_status is AnalysisStatus.INCOMPLETE and action is not None:
             raise ValueError("une analyse incomplete ne propose aucune action")
+        if (
+            self.analysis_status in (AnalysisStatus.DEGRADED, AnalysisStatus.INCOMPLETE)
+            and not self.human_review_required
+        ):
+            raise ValueError("une analyse degraded ou incomplete exige une revue humaine")
         if self.analysis_status is AnalysisStatus.PRELIMINARY:
             if self.method is not Method.RULE:
                 raise ValueError("une analyse preliminary est faite par règles")

@@ -25,7 +25,7 @@
   "summary": "Le job unit-tests du pipeline backend a échoué (exit code 1). Analyse LLM indisponible.",
   "probable_cause": "Un test unitaire échoue.",
   "evidence": ["exit code 1 dans le job unit-tests"],
-  "human_review_required": false,
+  "human_review_required": true,
   "recommended_action": {
     "action_id": "get_job_logs",
     "target": "backend",

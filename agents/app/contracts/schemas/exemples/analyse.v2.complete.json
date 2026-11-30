@@ -28,7 +28,7 @@
     "TimeoutError: connexion à redis:6379 dans test_cache_expiration",
     "le même test a réussi sur les 5 pipelines précédents de la branche main"
   ],
-  "human_review_required": true,
+  "human_review_required": false,
   "recommended_action": {
     "action_id": "retrigger_pipeline",
     "target": "backend",
