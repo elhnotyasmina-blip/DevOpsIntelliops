@@ -36,6 +36,7 @@ use Illuminate\Support\Collection;
  * @property SourceStatus $source_status
  * @property Collection<int, EventFlag> $flags
  * @property string|null $fingerprint
+ * @property string|null $content_hash
  * @property array<string, mixed>|null $payload
  * @property string|null $raw_ref
  * @property string|null $trace_id
@@ -43,7 +44,7 @@ use Illuminate\Support\Collection;
 #[Fillable([
     'external_id', 'origin_id', 'source_id', 'occurred_at', 'collected_at', 'component',
     'environment', 'event_type', 'log_level', 'severity', 'message', 'status',
-    'source_status', 'flags', 'fingerprint', 'payload', 'raw_ref', 'trace_id',
+    'source_status', 'flags', 'fingerprint', 'content_hash', 'payload', 'raw_ref', 'trace_id',
 ])]
 class Event extends Model
 {
