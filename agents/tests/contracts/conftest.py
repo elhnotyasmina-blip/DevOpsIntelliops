@@ -1,8 +1,11 @@
 """Fixtures partagées par les tests des contrats Event et Analyse."""
 
+import json
 from typing import Any
 
 import pytest
+
+from app.contracts.schemas import DOSSIER_EXEMPLES
 
 
 @pytest.fixture
@@ -31,40 +34,7 @@ def donnees_valides() -> dict[str, Any]:
 
 @pytest.fixture
 def analyse_valide() -> dict[str, Any]:
-    """Version 1 préliminaire (par règles) du scénario A. Un dictionnaire neuf à chaque test."""
-    return {
-        "schema_version": "1.0",
-        "incident_id": "6a1f0c2e-5b7d-4e8a-9c3f-1d2e3f4a5b6c",
-        "version": 1,
-        "created_at": "2026-11-20T10:15:05Z",
-        "trace_id": "trace-48213",
-        "config_version": 1,
-        "title": "Échec des tests unitaires du backend",
-        "type": "pipeline",
-        "environment": "PRODUCTION",
-        "components": ["backend"],
-        "event_ids": ["3f6c2b1e-8d4a-4c3b-9f1e-2a7d5c9b0e14"],
-        "stats": {
-            "events_count": 1,
-            "first_seen": "2026-11-20T10:15:00Z",
-            "last_seen": "2026-11-20T10:15:00Z",
-        },
-        "criticality": "HIGH",
-        "source_severity": "MEDIUM",
-        "criticality_reasons": [{"factor": "critical_component", "effect": 1}],
-        "analysis_status": "preliminary",
-        "method": "rule",
-        "confidence": None,
-        "changes_from_previous": None,
-        "summary": "Le job unit-tests du pipeline backend a échoué (exit code 1).",
-        "probable_cause": "Un test unitaire échoue.",
-        "evidence": ["exit code 1 dans le job unit-tests"],
-        "human_review_required": False,
-        "recommended_action": {
-            "action_id": "get_job_logs",
-            "target": "backend",
-            "justification": "Lire les logs du job pour trouver le test en échec.",
-            "risk": "LOW",
-            "requires_approval": False,
-        },
-    }
+    """V1 préliminaire du scénario A (exemple publié). Un dictionnaire neuf à chaque test."""
+    chemin = DOSSIER_EXEMPLES / "analyse.v1.preliminary.json"
+    donnees: dict[str, Any] = json.loads(chemin.read_text(encoding="utf-8"))
+    return donnees

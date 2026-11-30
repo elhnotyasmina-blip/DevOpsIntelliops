@@ -1,0 +1,41 @@
+{
+  "schema_version": "1.0",
+  "incident_id": "6a1f0c2e-5b7d-4e8a-9c3f-1d2e3f4a5b6c",
+  "version": 2,
+  "created_at": "2026-11-20T10:15:41Z",
+  "trace_id": "trace-48213",
+  "config_version": 1,
+  "title": "Échec des tests unitaires du backend",
+  "type": "pipeline",
+  "environment": "PRODUCTION",
+  "components": ["backend"],
+  "event_ids": ["3f6c2b1e-8d4a-4c3b-9f1e-2a7d5c9b0e14"],
+  "stats": {
+    "events_count": 1,
+    "first_seen": "2026-11-20T10:15:00Z",
+    "last_seen": "2026-11-20T10:15:00Z"
+  },
+  "criticality": "HIGH",
+  "source_severity": "MEDIUM",
+  "criticality_reasons": [{"factor": "critical_component", "effect": 1}],
+  "analysis_status": "complete",
+  "method": "llm",
+  "confidence": 0.82,
+  "changes_from_previous": ["action", "approval"],
+  "summary": "Le test test_cache_expiration échoue par timeout de connexion à Redis ; le code n'est pas en cause.",
+  "probable_cause": "Test instable : Redis du runner CI indisponible pendant quelques secondes.",
+  "evidence": [
+    "TimeoutError: connexion à redis:6379 dans test_cache_expiration",
+    "le même test a réussi sur les 5 pipelines précédents de la branche main"
+  ],
+  "human_review_required": true,
+  "recommended_action": {
+    "action_id": "retrigger_pipeline",
+    "target": "backend",
+    "justification": "Échec lié à l'environnement CI et non au code : relancer le pipeline.",
+    "risk": "HIGH",
+    "requires_approval": true
+  },
+  "rag_sources": [{"document": "runbooks/pipeline-tests-instables.md", "score": 0.78}],
+  "llm_meta": {"provider": "ollama", "model": "qwen3:4b", "attempts": 1, "failure_cause": null}
+}
