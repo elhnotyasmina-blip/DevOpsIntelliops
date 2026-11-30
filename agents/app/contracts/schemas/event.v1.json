@@ -33,7 +33,9 @@
       "description": "Marqueurs posés par l'Agent 1 lors de la normalisation.",
       "enum": [
         "SUSPECTED_INJECTION",
-        "TRUNCATED"
+        "TRUNCATED",
+        "SECRET_REDACTED",
+        "TIMESTAMP_ESTIMATED"
       ],
       "title": "Flag",
       "type": "string"

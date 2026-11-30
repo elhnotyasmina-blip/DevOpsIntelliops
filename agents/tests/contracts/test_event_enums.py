@@ -1,4 +1,4 @@
-"""Contrat Event : listes fermées de valeurs """
+"""Contrat Event : listes fermées de valeurs"""
 
 import pytest
 
@@ -39,7 +39,7 @@ def test_gravites_autorisees() -> None:
 
 
 def test_environnements_autorises() -> None:
-        assert {e.value for e in Environment} == {
+    assert {e.value for e in Environment} == {
         "DEVELOPMENT",
         "TEST",
         "STAGING",
@@ -53,7 +53,12 @@ def test_statuts_source_autorises() -> None:
 
 
 def test_flags_autorises() -> None:
-    assert {f.value for f in Flag} == {"SUSPECTED_INJECTION", "TRUNCATED"}
+    assert {f.value for f in Flag} == {
+        "SUSPECTED_INJECTION",
+        "TRUNCATED",
+        "SECRET_REDACTED",
+        "TIMESTAMP_ESTIMATED",
+    }
 
 
 def test_un_membre_est_aussi_une_chaine() -> None:
