@@ -23,6 +23,7 @@ class EvenementInvalide(ValueError):
         champs = ", ".join(erreur["champ"] for erreur in erreurs)
         super().__init__(f"Événement invalide ({len(erreurs)} erreur(s)) : {champs}")
 
+
 class AnalyseInvalide(ValueError):
     """Analyse refusée par le contrat. Ne contient jamais la valeur reçue."""
 

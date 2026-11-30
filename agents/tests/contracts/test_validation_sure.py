@@ -48,7 +48,7 @@ def test_erreur_indique_le_champ_fautif(donnees_valides: dict[str, Any]) -> None
     with pytest.raises(EvenementInvalide) as erreur:
         valider_evenement(donnees_valides)
 
-    assert erreur.value.erreurs[0]["champ"] == "message"   # .message
+    assert erreur.value.erreurs[0]["champ"] == "message"  # .message
 
 
 def test_analyse_valide_retourne_une_analyse(analyse_valide: dict[str, Any]) -> None:
