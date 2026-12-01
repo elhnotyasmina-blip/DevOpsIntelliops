@@ -38,13 +38,17 @@ class EventType(StrEnum):
 
 
 class Severity(StrEnum):
-    """Gravité d'origine normalisée, de la plus faible à la plus forte."""
+    """Gravité d'origine normalisée, de la plus faible à la plus forte.
+
+    UNKNOWN : la source ne donne aucune gravité.
+    """
 
     INFO = "INFO"
     LOW = "LOW"
     MEDIUM = "MEDIUM"
     HIGH = "HIGH"
     CRITICAL = "CRITICAL"
+    UNKNOWN = "UNKNOWN"
 
 
 class Environment(StrEnum):
@@ -70,6 +74,8 @@ class Flag(StrEnum):
 
     SUSPECTED_INJECTION = "SUSPECTED_INJECTION"
     TRUNCATED = "TRUNCATED"
+    SECRET_REDACTED = "SECRET_REDACTED" # noqa: S105
+    TIMESTAMP_ESTIMATED = "TIMESTAMP_ESTIMATED"
 
 
 class Event(BaseModel):

@@ -35,7 +35,14 @@ def test_types_evenement_autorises() -> None:
 
 
 def test_gravites_autorisees() -> None:
-    assert {g.value for g in Severity} == {"INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"}
+    assert {g.value for g in Severity} == {
+        "INFO",
+        "LOW",
+        "MEDIUM",
+        "HIGH",
+        "CRITICAL",
+        "UNKNOWN",
+}
 
 
 def test_environnements_autorises() -> None:
@@ -53,7 +60,12 @@ def test_statuts_source_autorises() -> None:
 
 
 def test_flags_autorises() -> None:
-    assert {f.value for f in Flag} == {"SUSPECTED_INJECTION", "TRUNCATED"}
+    assert {f.value for f in Flag} == {
+        "SUSPECTED_INJECTION",
+        "TRUNCATED",
+        "SECRET_REDACTED",
+        "TIMESTAMP_ESTIMATED",
+    }
 
 
 def test_un_membre_est_aussi_une_chaine() -> None:
