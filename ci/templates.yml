@@ -49,6 +49,7 @@ default:
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev"'
     - if: *feature-push
       changes:
         paths: *component-changes
@@ -56,6 +57,7 @@ default:
     - if: *feature-push
       when: never
     - changes: *component-changes
+
 
 # ----------------------------------------------------------------- Docker
 # Construction d'images dans le job (Docker-in-Docker) + cache des couches
@@ -170,6 +172,7 @@ default:
     - if: $CI_PIPELINE_SOURCE == "schedule"
       variables:
         SCAN_TAG: dev
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev"'
     - if: *feature-push
       changes:
         paths: *component-changes
@@ -191,6 +194,9 @@ default:
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev"'
+      variables:
+        PUBLISH_TAG: dev
     - if: $CI_COMMIT_TAG
       variables:
         PUBLISH_TAG: $CI_COMMIT_TAG
