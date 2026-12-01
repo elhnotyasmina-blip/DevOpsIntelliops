@@ -6,6 +6,7 @@
     "license": "proprietary",
     "require": {
         "php": "^8.4",
+        "firebase/php-jwt": "^7.2",
         "laravel/framework": "^13.42",
         "laravel/sanctum": "^4.4",
         "laravel/tinker": "^3.0"

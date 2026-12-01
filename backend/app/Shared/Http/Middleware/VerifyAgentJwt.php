@@ -14,8 +14,8 @@ use Symfony\Component\HttpFoundation\Response;
  * - "agent.jwt"              : l'agent doit etre reconnu, sinon 401 ;
  * - "agent.jwt:events:write" : il doit en plus avoir ce droit, sinon 403.
  *
- * Qui est reconnu depend de AgentAuthenticator (voir AppServiceProvider). Tant que la
- * verification Keycloak (API-3) n'existe pas, personne ne l'est : ferme par defaut.
+ * Qui est reconnu depend de AgentAuthenticator (voir AppServiceProvider) : les agents
+ * munis d'un JWT Keycloak valide, ou personne si Keycloak n'est pas configure.
  * L'identite reconnue est placee dans la requete : AgentIdentity::fromRequest($request).
  */
 class VerifyAgentJwt

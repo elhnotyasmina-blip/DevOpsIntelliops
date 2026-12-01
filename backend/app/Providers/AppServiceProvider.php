@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Shared\Security\AgentAuthenticator;
 use App\Shared\Security\DenyAllAgentAuthenticator;
+use App\Shared\Security\KeycloakAgentAuthenticator;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -17,8 +18,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        // Qui est reconnu sur les routes internes : personne tant que Keycloak (API-3) n'est pas en place
-        $this->app->bind(AgentAuthenticator::class, DenyAllAgentAuthenticator::class);
+        // Qui est reconnu sur les routes internes : les agents munis d'un JWT Keycloak valide.
+        // Sans emetteur Keycloak configure (conteneur public, oubli), personne : ferme par defaut.
+        $this->app->bind(AgentAuthenticator::class, fn ($app) => filled(config('services.keycloak.issuer'))
+            ? $app->make(KeycloakAgentAuthenticator::class)
+            : new DenyAllAgentAuthenticator);
 
         // Conteneur backend-internal : aucun navigateur ne peut le joindre,
         // la route de Sanctum (/sanctum/csrf-cookie, connexion des utilisateurs) n'y sert a rien
