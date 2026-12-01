@@ -81,8 +81,9 @@ Contrat d'echange entre agents et backend : [docs/contrat-echange.md](docs/contr
 
 ## Qualite et CI
 ```bash
-make test            # les 3 composants via leur cible Docker "test"
+make test            # les 3 composants via leur cible Docker "test", + la base
 make test-backend    # ou un seul
+make test-db         # base PostgreSQL (journal d'audit) sur un PostgreSQL jetable
 ```
 La CI GitLab suit la meme chaine pour chaque composant, independante des autres :
 
