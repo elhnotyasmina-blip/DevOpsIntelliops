@@ -58,6 +58,24 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Proxys de confiance (vraie IP de l'utilisateur)
+    |--------------------------------------------------------------------------
+    |
+    | Le navigateur n'appelle jamais le backend directement : il passe par le
+    | frontend (nginx), qui indique la vraie IP dans l'en-tete X-Forwarded-For.
+    | Le backend ne croit cet en-tete que s'il vient d'une de ces adresses :
+    | les reseaux prives de Docker (le backend public n'est joignable que par
+    | le frontend). Sans cela, toutes les requetes ont l'IP du frontend : journal
+    | d'audit inutile, et limite de connexions partagee par tous les utilisateurs.
+    | Jamais applique au conteneur backend-internal (agents : pas de proxy).
+    |
+    */
+
+    'trusted_proxies' => array_values(array_filter(array_map('trim', explode(',',
+        (string) env('TRUSTED_PROXIES', '10.0.0.0/8,172.16.0.0/12,192.168.0.0/16'))))),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application URL
     |--------------------------------------------------------------------------
     |

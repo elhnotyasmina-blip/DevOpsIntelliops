@@ -1,5 +1,6 @@
 <?php
 
+use App\Shared\Http\Middleware\RecordUnauditedRequests;
 use App\Shared\Http\Middleware\VerifyAgentJwt;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -17,6 +18,11 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // Authentification des agents sur les routes internes (Routes/internal.php)
         $middleware->alias(['agent.jwt' => VerifyAgentJwt::class]);
+
+        // Journal d'audit : toute modification sans ligne d'audit propre est tracee (HTTP_REQUEST)
+        $middleware->appendToGroup('api', RecordUnauditedRequests::class);
+
+        // Vraie IP de l'utilisateur : proxys de confiance fixes dans AppServiceProvider (config app.trusted_proxies)
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
