@@ -11,12 +11,12 @@ MOTIF_ID = r"^[a-z0-9][a-z0-9-]*$"
 class IncidentType(StrEnum):
     """Types d'incident du contrat d'échange (docs/contrat-echange.md)."""
 
-    BACKEND = "backend"
-    FRONTEND = "frontend"
-    PIPELINE = "pipeline"
-    VULNERABILITY = "vulnerability"
-    INFRASTRUCTURE = "infrastructure"
-    AI = "ai"
+    BACKEND = "BACKEND"
+    FRONTEND = "FRONTEND"
+    PIPELINE = "PIPELINE"
+    VULNERABILITY = "VULNERABILITY"
+    INFRASTRUCTURE = "INFRASTRUCTURE"
+    AI = "AI"
 
 
 class Component(BaseModel):

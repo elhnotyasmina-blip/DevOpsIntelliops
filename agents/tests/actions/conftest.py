@@ -11,9 +11,9 @@ def action_valide() -> dict[str, Any]:
     return {
         "id": "get_job_logs",
         "description": "Lire les logs d'un job de pipeline.",
-        "effect": "read",
+        "effect": "READ",
         "risk": "LOW",
-        "incident_types": ["pipeline"],
+        "incident_types": ["PIPELINE"],
     }
 
 
@@ -23,8 +23,8 @@ def catalogue_actions_valide(action_valide: dict[str, Any]) -> dict[str, Any]:
     relance = {
         "id": "retrigger_pipeline",
         "description": "Relancer un pipeline.",
-        "effect": "write",
+        "effect": "WRITE",
         "risk": "HIGH",
-        "incident_types": ["pipeline"],
+        "incident_types": ["PIPELINE"],
     }
     return {"version": 1, "actions": [action_valide, relance]}

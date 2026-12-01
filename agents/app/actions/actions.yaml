@@ -16,38 +16,38 @@ actions:
   # Scénario A : échec de pipeline
   - id: get_job_logs
     description: Lire les logs d'un job de pipeline.
-    effect: read
+    effect: READ
     risk: LOW
-    incident_types: [pipeline]
+    incident_types: [PIPELINE]
 
   - id: retrigger_pipeline
     description: Relancer le pipeline (échec lié à l'environnement CI, pas au code).
-    effect: write
+    effect: WRITE
     risk: HIGH
-    incident_types: [pipeline]
+    incident_types: [PIPELINE]
 
   # Scénario B : vulnérabilité d'image
   - id: get_image_info
     description: Lire la version, les couches et les CVE connues d'une image.
-    effect: read
+    effect: READ
     risk: LOW
-    incident_types: [vulnerability]
+    incident_types: [VULNERABILITY]
 
   - id: redeploy_image
     description: Redéployer le service avec une image corrigée.
-    effect: write
+    effect: WRITE
     risk: HIGH
-    incident_types: [vulnerability]
+    incident_types: [VULNERABILITY]
 
   # Scénario C : conteneur ou service en panne
   - id: get_container_logs
     description: Lire les derniers logs d'un conteneur.
-    effect: read
+    effect: READ
     risk: LOW
-    incident_types: [backend, frontend, infrastructure, ai]
+    incident_types: [BACKEND, FRONTEND, INFRASTRUCTURE, AI]
 
   - id: restart_service
     description: Redémarrer un service (coupure courte).
-    effect: write
+    effect: WRITE
     risk: HIGH
-    incident_types: [backend, frontend, infrastructure, ai]
+    incident_types: [BACKEND, FRONTEND, INFRASTRUCTURE, AI]

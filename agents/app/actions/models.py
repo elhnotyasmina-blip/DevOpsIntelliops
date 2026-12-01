@@ -12,8 +12,8 @@ from ..contracts.analyse import MOTIF_CODE, Criticality
 class Effect(StrEnum):
     """Ce que fait l'action sur le système."""
 
-    READ = "read"
-    WRITE = "write"
+    READ = "READ"
+    WRITE = "WRITE"
 
 
 class ActionCatalogue(BaseModel):

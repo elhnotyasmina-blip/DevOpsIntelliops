@@ -35,8 +35,8 @@ def test_trouver_une_action(catalogue_actions_valide: dict[str, Any]) -> None:
 @pytest.mark.parametrize(
     ("changements", "message"),
     [
-        ({"effect": "read", "risk": "HIGH"}, "lecture seule est de risque LOW"),
-        ({"effect": "write", "risk": "LOW"}, "modification est au moins de risque MEDIUM"),
+        ({"effect": "READ", "risk": "HIGH"}, "lecture seule est de risque LOW"),
+        ({"effect": "WRITE", "risk": "LOW"}, "modification est au moins de risque MEDIUM"),
         ({"command": "kubectl rollout restart"}, "Extra inputs are not permitted"),
         ({"incident_types": []}, "at least 1 item"),
         ({"id": "Get-Job-Logs"}, "String should match pattern"),

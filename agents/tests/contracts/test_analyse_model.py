@@ -34,13 +34,13 @@ def test_analyse_finale_llm_valide(analyse_valide: dict[str, Any]) -> None:
     analyse_valide.update(
         {
             "version": 2,
-            "analysis_status": "complete",
-            "method": "llm",
+            "analysis_status": "COMPLETE",
+            "method": "LLM",
             "confidence": 0.82,
             "llm_meta": LLM_META,
             "recommended_action": ACTION_SENSIBLE,
             "human_review_required": False,
-            "changes_from_previous": ["action", "approval"],
+            "changes_from_previous": ["ACTION", "APPROVAL"],
         }
     )
 
@@ -53,7 +53,7 @@ def test_analyse_degradee_garde_la_trace_du_llm(analyse_valide: dict[str, Any]) 
     analyse_valide.update(
         {
             "version": 2,
-            "analysis_status": "degraded",
+            "analysis_status": "DEGRADED",
             "human_review_required": True,
             "llm_meta": LLM_META | {"attempts": 2, "failure_cause": "timeout"},
             "changes_from_previous": [],
@@ -94,7 +94,7 @@ def test_champ_obligatoire_manquant_refuse(analyse_valide: dict[str, Any], champ
     [
         ("version", 0),
         ("criticality", "INFO"),
-        ("analysis_status", "PRELIMINARY"),
+        ("analysis_status", "preliminary"),
         ("type", "database"),
         ("event_ids", []),
         ("components", []),
@@ -119,32 +119,32 @@ def test_champ_inconnu_refuse(analyse_valide: dict[str, Any]) -> None:
     ("changements", "message"),
     [
         # Méthode et trace du LLM
-        ({"method": "llm", "analysis_status": "complete"}, "exige confidence et llm_meta"),
+        ({"method": "LLM", "analysis_status": "COMPLETE"}, "exige confidence et llm_meta"),
         (
-            {"version": 2, "analysis_status": "complete", "llm_meta": LLM_META},
+            {"version": 2, "analysis_status": "COMPLETE", "llm_meta": LLM_META},
             "llm_meta seulement si",
         ),
         (
-            {"version": 2, "analysis_status": "degraded", "changes_from_previous": []},
+            {"version": 2, "analysis_status": "DEGRADED", "changes_from_previous": []},
             "degraded exige llm_meta avec failure_cause",
         ),
         # Statut
-        ({"analysis_status": "incomplete"}, "ne propose aucune action"),
+        ({"analysis_status": "INCOMPLETE"}, "ne propose aucune action"),
         (
             {
                 "version": 2,
-                "analysis_status": "degraded",
+                "analysis_status": "DEGRADED",
                 "llm_meta": LLM_META | {"failure_cause": "timeout"},
                 "changes_from_previous": [],
             },
             "exige une revue humaine",
         ),
-        ({"method": "llm", "confidence": 0.8, "llm_meta": LLM_META}, "faite par règles"),
+        ({"method": "LLM", "confidence": 0.8, "llm_meta": LLM_META}, "faite par règles"),
         ({"recommended_action": ACTION_SENSIBLE}, "aucune action soumise à approbation"),
         ({"version": 2, "changes_from_previous": []}, "preliminary est toujours la v1"),
         # Versions
-        ({"changes_from_previous": ["action"]}, "v1 n'a pas de changes_from_previous"),
-        ({"version": 2, "analysis_status": "complete"}, "changes_from_previous est obligatoire"),
+        ({"changes_from_previous": ["ACTION"]}, "v1 n'a pas de changes_from_previous"),
+        ({"version": 2, "analysis_status": "COMPLETE"}, "changes_from_previous est obligatoire"),
         # Événements
         ({"event_ids": DEUX_EVENEMENTS}, "plus d'event_ids que d'événements"),
     ],

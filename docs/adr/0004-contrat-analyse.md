@@ -30,19 +30,19 @@ nouvelle version la suit. Le destinataire garde la version la plus grande.
 | Enveloppe | `schema_version` ; `incident_id` (UUID créé par l'Agent 2) ; `version` (≥ 1) ; `created_at` ; `trace_id` ; `config_version` |
 | Incident | `title` ; `type` (6 types) ; `environment` ; `components` (1 à 10) ; `event_ids` (10 derniers au plus) ; `stats` (`events_count`, `first_seen`, `last_seen`) |
 | Criticité | `criticality` (LOW à CRITICAL) ; `source_severity` ; `criticality_reasons` (`factor`, `effect` de -3 à 3) |
-| Analyse | `analysis_status` (`preliminary`, `complete`, `degraded`, `incomplete`) ; `method` (`rule`, `llm`) ; `summary` ; `probable_cause` ; `evidence` ; `confidence` (0 à 1) ; `human_review_required` |
+| Analyse | `analysis_status` (`PRELIMINARY`, `COMPLETE`, `DEGRADED`, `INCOMPLETE`) ; `method` (`RULE`, `LLM`) ; `summary` ; `probable_cause` ; `evidence` ; `confidence` (0 à 1) ; `human_review_required` |
 | Action | `recommended_action` (facultative) : `action_id`, `target`, `justification`, `risk`, `requires_approval` |
 | IA | `rag_sources` (`document`, `score`) ; `llm_meta` (`provider`, `model`, `attempts`, `failure_cause`) |
-| Mise à jour | `changes_from_previous` (`criticality`, `action`, `approval`) |
+| Mise à jour | `changes_from_previous` (`CRITICALITY`, `ACTION`, `APPROVAL`) |
 
 ### Versions
 
 1. `incident_id` est créé par l'Agent 2, car c'est lui qui corrèle les événements
    et décide qu'un incident existe.
-2. La version 1 est **soit `preliminary`** (par règles, seulement si la criticité
+2. La version 1 est **soit `PRELIMINARY`** (par règles, seulement si la criticité
    est HIGH ou CRITICAL et que le LLM est prévu), **soit déjà finale** (LOW ou
    MEDIUM, ou analyse par règles seules). Une version 2 n'existe que derrière une
-   version `preliminary`. Aucun incident ne reste `preliminary`.
+   version `PRELIMINARY`. Aucun incident ne reste `PRELIMINARY`.
 3. `changes_from_previous` est absent en version 1, obligatoire ensuite (liste
    vide si rien n'a changé).
 4. La criticité d'une version n'est jamais inférieure à celle de la précédente ;
@@ -54,7 +54,7 @@ nouvelle version la suit. Le destinataire garde la version la plus grande.
 - `requires_approval` porte sur **l'action** : il vient du catalogue d'actions
   (une action qui modifie un système exige une approbation humaine).
 - `human_review_required` porte sur **la fiabilité de l'analyse** : obligatoire
-  si l'analyse est `degraded` ou `incomplete`.
+  si l'analyse est `DEGRADED` ou `INCOMPLETE`.
 
 Les deux sont indépendants : une analyse fiable peut proposer une action soumise
 à approbation, et une analyse douteuse peut ne proposer qu'une lecture de logs.
@@ -66,13 +66,13 @@ Les deux sont indépendants : une analyse fiable peut proposer une action soumis
 | Action de risque HIGH ou CRITICAL ⇒ `requires_approval` | minimum non négociable, quel que soit le catalogue |
 | `last_seen` ≥ `first_seen` | statistiques cohérentes |
 | Composant = id du catalogue ou `UNKNOWN` | pas de nom inventé |
-| `method = llm` ⇒ `confidence` et `llm_meta` | garde-fou « seuil de confiance » |
-| `method = rule` avec `llm_meta` ⇒ `degraded` ou `incomplete` | trace d'un LLM qui a échoué |
-| `degraded` ⇒ `llm_meta.failure_cause` | on sait pourquoi le LLM a échoué |
-| `incomplete` ⇒ aucune action | rien d'exploitable à proposer |
-| `degraded` ou `incomplete` ⇒ `human_review_required` | analyse non fiable |
-| `preliminary` ⇒ `method = rule` et `version = 1` | définition de la préliminaire |
-| `preliminary` ⇒ aucune action soumise à approbation | la demande d'approbation part avec une version finale |
+| `method = LLM` ⇒ `confidence` et `llm_meta` | garde-fou « seuil de confiance » |
+| `method = RULE` avec `llm_meta` ⇒ `DEGRADED` ou `INCOMPLETE` | trace d'un LLM qui a échoué |
+| `DEGRADED` ⇒ `llm_meta.failure_cause` | on sait pourquoi le LLM a échoué |
+| `INCOMPLETE` ⇒ aucune action | rien d'exploitable à proposer |
+| `DEGRADED` ou `INCOMPLETE` ⇒ `human_review_required` | analyse non fiable |
+| `PRELIMINARY` ⇒ `method = RULE` et `version = 1` | définition de la préliminaire |
+| `PRELIMINARY` ⇒ aucune action soumise à approbation | la demande d'approbation part avec une version finale |
 | Version 1 ⇒ pas de `changes_from_previous` ; version > 1 ⇒ obligatoire | l'Agent 3 sait s'il doit notifier |
 | Nombre d'`event_ids` ≤ `stats.events_count` | statistiques cohérentes |
 
@@ -81,8 +81,10 @@ leurs valeurs). Le backend doit les connaître : elles sont dans « À transmett
 
 ### Casse et codes
 
-- La valeur d'une énumération est la valeur stockée par la colonne du backend :
-  `HIGH`, mais `rule`, `preliminary`, `pipeline`.
+- Toutes les valeurs d'énumération sont en MAJUSCULES, comme le contrat Event
+  et comme le backend depuis son commit `522cec5` (29 novembre) : `HIGH`,
+  `RULE`, `PRELIMINARY`, `PIPELINE`. Le nom des membres suit chaque langage
+  (PHP `Rule`, Python `RULE`).
 - Les codes produits par l'Agent 2 (`factor`, `action_id`, `provider`,
   `failure_cause`) sont en snake_case (`^[a-z][a-z0-9_]*$`).
 - `Criticality` a un rang de 1 (LOW) à 4 (CRITICAL), comme `Severity::rank()` du
@@ -114,16 +116,16 @@ fermée (`agents/app/actions/actions.yaml`), modifiée seulement par Merge Reque
 
 | Action | Effet | Risque | Types d'incident |
 |---|---|---|---|
-| `get_job_logs` | lecture | LOW | pipeline |
-| `retrigger_pipeline` | modification | HIGH | pipeline |
-| `get_image_info` | lecture | LOW | vulnerability |
-| `redeploy_image` | modification | HIGH | vulnerability |
-| `get_container_logs` | lecture | LOW | backend, frontend, infrastructure, ai |
-| `restart_service` | modification | HIGH | backend, frontend, infrastructure, ai |
+| `get_job_logs` | lecture | LOW | PIPELINE |
+| `retrigger_pipeline` | modification | HIGH | PIPELINE |
+| `get_image_info` | lecture | LOW | VULNERABILITY |
+| `redeploy_image` | modification | HIGH | VULNERABILITY |
+| `get_container_logs` | lecture | LOW | BACKEND, FRONTEND, INFRASTRUCTURE, AI |
+| `restart_service` | modification | HIGH | BACKEND, FRONTEND, INFRASTRUCTURE, AI |
 
 Règles :
 
-1. `requires_approval` est **déduit** de l'effet (`write` ⇒ approbation), jamais
+1. `requires_approval` est **déduit** de l'effet (`WRITE` ⇒ approbation), jamais
    écrit à la main. Une lecture est de risque LOW ; une modification est au
    moins MEDIUM.
 2. La proposition (règles ou LLM) ne donne que `action_id`, `target` et
@@ -143,15 +145,15 @@ d'approbation (bloc 05).
 
 | Rapport | Choix | Raison |
 |---|---|---|
-| `analysis_status` (3 valeurs) | gardé, + `preliminary` | règle des deux versions |
-| `analyzed_by` (RULES, RULES_LLM) | remplacé par `method` | valeurs déjà codées par le backend (`rule`, `llm`) |
+| `analysis_status` (3 valeurs) | gardé, + `PRELIMINARY` | règle des deux versions |
+| `analyzed_by` (RULES, RULES_LLM) | remplacé par `method` | valeurs codées par le backend (`RULE`, `LLM`) |
 | `recommended_actions` (liste) | remplacé par `recommended_action` | une seule demande d'approbation par incident |
 | `update_reason` | remplacé par `changes_from_previous` | l'Agent 3 sait directement s'il doit notifier |
 | `status` (OPEN, ACTION_EXECUTED…) | retiré | cycle de vie de l'incident, géré par le backend et le graphe d'approbation |
 | `previous_criticality` | retiré | se déduit de la version précédente |
 | `category` | retiré | doublon de `type` |
 | Catalogue avec commandes paramétrées (R6, p.50-51) | sans commande ni `parameters` | l'Agent 2 n'exécute rien ; reporté au bloc 05 |
-| « Analyse complète = règles + LLM valides » | une analyse par règles seules peut être `complete` | un incident LOW ou MEDIUM n'a pas toujours besoin du LLM |
+| « Analyse complète = règles + LLM valides » | une analyse par règles seules peut être `COMPLETE` | un incident LOW ou MEDIUM n'a pas toujours besoin du LLM |
 
 ## À transmettre au backend et à l'Agent 3
 
@@ -163,12 +165,9 @@ code reste à leur charge.
     attribué par Laravel) ; `version` (garder la plus grande, conserver
     l'historique) ; `analysis_status` ; afficher « analyse préliminaire » ;
   - les règles de cohérence ci-dessus (absentes du JSON Schema) ;
-  - `Environment` : le backend a `dev`, `test`, `production` ; les contrats
-    utilisent `DEVELOPMENT`, `TEST`, `STAGING`, `PRODUCTION`, `UNKNOWN`.
-    Recommandation : adopter ces 5 valeurs (colonne `string(20)`, aucune
-    migration nécessaire). À valider par le responsable du backend ;
-  - `source_severity` peut valoir `INFO` ou `UNKNOWN`, absents de leur
-    `Severity`, à prévoir s'ils stockent ce champ.
+  - `source_severity` peut valoir `UNKNOWN`, absent de leur `Severity`, à
+    prévoir s'ils stockent ce champ. (`Environment` : les 5 valeurs des
+    contrats sont déjà adoptées par le backend, commit `522cec5`.)
 - **Agent 3** : importe directement le modèle `Analyse`. La version 1 est
   toujours notifiée ; une version suivante seulement si `changes_from_previous`
   n'est pas vide. Question ouverte : la demande d'approbation est-elle un

@@ -68,7 +68,7 @@ def test_erreur_analyse_ne_contient_pas_le_texte_recu(analyse_valide: dict[str, 
 
 
 def test_erreur_de_coherence_nomme_la_regle(analyse_valide: dict[str, Any]) -> None:
-    analyse_valide["analysis_status"] = "incomplete"  # incomplete + action
+    analyse_valide["analysis_status"] = "INCOMPLETE"  # incomplete + action
 
     with pytest.raises(AnalyseInvalide) as erreur:
         valider_analyse(analyse_valide)

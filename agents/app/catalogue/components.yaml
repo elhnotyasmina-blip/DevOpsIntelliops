@@ -14,41 +14,41 @@ components:
   - id: frontend
     name: Interface web
     critical: true
-    incident_type: frontend
+    incident_type: FRONTEND
     depends_on: [backend]
     aliases: [web, ui, nginx]
 
   - id: backend
     name: API de l'application
     critical: true
-    incident_type: backend
+    incident_type: BACKEND
     depends_on: [postgres, redis]
     aliases: [api, backend-api]
 
   - id: worker
     name: Tâches de fond
     critical: false
-    incident_type: backend
+    incident_type: BACKEND
     depends_on: [postgres, redis]
     aliases: [jobs, queue-worker]
 
   - id: postgres
     name: Base de données PostgreSQL
     critical: true
-    incident_type: infrastructure
+    incident_type: INFRASTRUCTURE
     depends_on: [host]
     aliases: [postgresql, db, database]
 
   - id: redis
     name: Cache et file de messages
     critical: false
-    incident_type: infrastructure
+    incident_type: INFRASTRUCTURE
     depends_on: [host]
     aliases: [cache]
 
   - id: host
     name: Serveur hôte (disque, CPU, mémoire)
     critical: true
-    incident_type: infrastructure
+    incident_type: INFRASTRUCTURE
     depends_on: []
     aliases: [node, vm, server]

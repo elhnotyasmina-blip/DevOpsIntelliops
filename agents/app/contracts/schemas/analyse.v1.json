@@ -3,10 +3,10 @@
     "AnalysisStatus": {
       "description": "État de l'analyse.",
       "enum": [
-        "preliminary",
-        "complete",
-        "degraded",
-        "incomplete"
+        "PRELIMINARY",
+        "COMPLETE",
+        "DEGRADED",
+        "INCOMPLETE"
       ],
       "title": "AnalysisStatus",
       "type": "string"
@@ -14,9 +14,9 @@
     "Change": {
       "description": "Ce qui a changé par rapport à la version précédente.",
       "enum": [
-        "criticality",
-        "action",
-        "approval"
+        "CRITICALITY",
+        "ACTION",
+        "APPROVAL"
       ],
       "title": "Change",
       "type": "string"
@@ -71,12 +71,12 @@
     "IncidentType": {
       "description": "Types d'incident du contrat d'échange (docs/contrat-echange.md).",
       "enum": [
-        "backend",
-        "frontend",
-        "pipeline",
-        "vulnerability",
-        "infrastructure",
-        "ai"
+        "BACKEND",
+        "FRONTEND",
+        "PIPELINE",
+        "VULNERABILITY",
+        "INFRASTRUCTURE",
+        "AI"
       ],
       "title": "IncidentType",
       "type": "string"
@@ -128,8 +128,8 @@
     "Method": {
       "description": "Qui a produit l'analyse (mêmes valeurs que l'enum AnalysisMethod du backend).",
       "enum": [
-        "rule",
-        "llm"
+        "RULE",
+        "LLM"
       ],
       "title": "Method",
       "type": "string"

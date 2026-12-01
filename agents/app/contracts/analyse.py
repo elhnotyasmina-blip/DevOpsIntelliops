@@ -35,25 +35,25 @@ class Criticality(StrEnum):
 class AnalysisStatus(StrEnum):
     """État de l'analyse."""
 
-    PRELIMINARY = "preliminary"
-    COMPLETE = "complete"
-    DEGRADED = "degraded"
-    INCOMPLETE = "incomplete"
+    PRELIMINARY = "PRELIMINARY"
+    COMPLETE = "COMPLETE"
+    DEGRADED = "DEGRADED"
+    INCOMPLETE = "INCOMPLETE"
 
 
 class Method(StrEnum):
     """Qui a produit l'analyse (mêmes valeurs que l'enum AnalysisMethod du backend)."""
 
-    RULE = "rule"
-    LLM = "llm"
+    RULE = "RULE"
+    LLM = "LLM"
 
 
 class Change(StrEnum):
     """Ce qui a changé par rapport à la version précédente."""
 
-    CRITICALITY = "criticality"
-    ACTION = "action"
-    APPROVAL = "approval"
+    CRITICALITY = "CRITICALITY"
+    ACTION = "ACTION"
+    APPROVAL = "APPROVAL"
 
 
 class _Strict(BaseModel):

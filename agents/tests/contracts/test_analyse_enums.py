@@ -19,19 +19,19 @@ def test_criticite_comparee_par_rang_et_non_par_texte() -> None:
 
 def test_statuts_analyse_autorises() -> None:
     assert {s.value for s in AnalysisStatus} == {
-        "preliminary",
-        "complete",
-        "degraded",
-        "incomplete",
+        "PRELIMINARY",
+        "COMPLETE",
+        "DEGRADED",
+        "INCOMPLETE",
     }
 
 
 def test_methodes_identiques_au_backend() -> None:
-    assert {m.value for m in Method} == {"rule", "llm"}
+    assert {m.value for m in Method} == {"RULE", "LLM"}
 
 
 def test_changements_autorises() -> None:
-    assert {c.value for c in Change} == {"criticality", "action", "approval"}
+    assert {c.value for c in Change} == {"CRITICALITY", "ACTION", "APPROVAL"}
 
 
 def test_info_n_est_pas_une_criticite() -> None:
