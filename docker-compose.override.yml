@@ -53,6 +53,12 @@ services:
     environment: *backend-dev-env
     volumes: *backend-dev-volumes
 
+  backend-scheduler:
+    build:
+      target: development
+    environment: *backend-dev-env
+    volumes: *backend-dev-volumes
+
   agents-api:
     build:
       target: development

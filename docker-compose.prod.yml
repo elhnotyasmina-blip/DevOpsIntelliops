@@ -41,6 +41,14 @@ services:
       resources:
         limits: { cpus: "0.5", memory: 512m }
 
+  backend-scheduler:
+    <<: *hardening
+    environment:
+      LARAVEL_CACHE: "true"
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 256m }
+
   agents-api:
     <<: *hardening
     read_only: true

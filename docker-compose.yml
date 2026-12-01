@@ -152,6 +152,15 @@ services:
     healthcheck:
       disable: true   # le healthcheck de l'image vise Apache, pas le worker
 
+  # Taches planifiees de Laravel (routes/console.php), dont la verification nocturne
+  # du journal d'audit (audit:verify). Un seul conteneur : chaque tache tourne une fois.
+  backend-scheduler:
+    <<: *backend
+    command: ["php", "artisan", "schedule:work"]
+    depends_on: *after-migrate
+    healthcheck:
+      disable: true   # le healthcheck de l'image vise Apache, pas le planificateur
+
   agents-api:
     <<: *agents
 
