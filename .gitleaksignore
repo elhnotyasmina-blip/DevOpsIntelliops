@@ -1,3 +1,5 @@
 # Faux positifs Gitleaks deja verifies (format : commit:fichier:regle:ligne)
 # QDRANT_API_KEY vide dans .env.example (aucun secret)
 ab32b3834563eba234959a46cf404795a811d90b:.env.example:generic-api-key:25
+# URL JDBC interne de Keycloak (aucun secret)
+d95b4a18d77da07eefaf07da8d82cf3e0af6bcf5:docker-compose.prod.yml:generic-api-key:99

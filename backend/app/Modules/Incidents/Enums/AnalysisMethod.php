@@ -7,6 +7,6 @@ namespace App\Modules\Incidents\Enums;
  */
 enum AnalysisMethod: string
 {
-    case Rule = 'rule';
-    case Llm = 'llm';
+    case Rule = 'RULE';
+    case Llm = 'LLM';
 }

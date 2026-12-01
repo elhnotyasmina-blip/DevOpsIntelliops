@@ -4,6 +4,7 @@ namespace App\Modules\Sources\Database\Factories;
 
 use App\Modules\Sources\Enums\EventStatus;
 use App\Modules\Sources\Enums\EventType;
+use App\Modules\Sources\Enums\SourceStatus;
 use App\Modules\Sources\Models\Event;
 use App\Modules\Sources\Models\Source;
 use App\Shared\Enums\Environment;
@@ -23,9 +24,12 @@ class EventFactory extends Factory
     public function definition(): array
     {
         return [
-            'external_id' => 'EVT-'.fake()->unique()->numerify('#####'),
+            // Identifiant attribue par l'agent 1 (UUID)
+            'external_id' => fake()->unique()->uuid(),
+            'origin_id' => 'origin-'.fake()->unique()->numerify('######'),
             'source_id' => Source::factory(),
-            'occurred_at' => now(),
+            'occurred_at' => now()->subSeconds(5),
+            'collected_at' => now(),
             'component' => fake()->randomElement(['backend', 'frontend', 'agents', 'postgres']),
             'environment' => Environment::Production,
             'event_type' => EventType::Log,
@@ -33,8 +37,12 @@ class EventFactory extends Factory
             'severity' => Severity::Medium,
             'message' => fake()->sentence(),
             'status' => EventStatus::New,
+            'source_status' => SourceStatus::New,
+            'flags' => [],
             'fingerprint' => null,
             'payload' => null,
+            'raw_ref' => 'raw/'.fake()->uuid().'.json',
+            'trace_id' => fake()->uuid(),
         ];
     }
 

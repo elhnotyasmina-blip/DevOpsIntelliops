@@ -7,7 +7,9 @@ use App\Modules\Incidents\Models\Analysis;
 use App\Modules\Incidents\Models\Approval;
 use App\Modules\Incidents\Models\Incident;
 use App\Modules\Users\Enums\Role;
+use App\Shared\Enums\Severity;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use InvalidArgumentException;
 use Tests\TestCase;
 
 class IncidentModelsTest extends TestCase
@@ -37,6 +39,19 @@ class IncidentModelsTest extends TestCase
         $this->assertCount(1, $incident->analyses);
         $this->assertCount(1, $incident->approvals);
         $this->assertTrue($incident->approvals->firstOrFail()->isPending());
+    }
+
+    public function test_incident_severity_starts_at_low(): void
+    {
+        $this->assertNotContains(Severity::Info, Severity::forIncident());
+        $this->assertSame(Severity::Low, Severity::forIncident()[0]);
+    }
+
+    public function test_incident_cannot_be_saved_with_info_severity(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        Incident::factory()->create(['severity' => Severity::Info]);
     }
 
     public function test_analysis_keeps_rag_sources_and_confidence(): void

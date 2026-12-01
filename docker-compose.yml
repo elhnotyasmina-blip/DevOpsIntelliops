@@ -6,7 +6,8 @@
 # Conventions : tous les services applicatifs ecoutent sur 8080 dans leur conteneur.
 # Reseaux segmentes (moindre privilege) : chaque service ne voit que ceux dont il a besoin
 #   frontend-net   : frontend <-> backend (relais /api)
-#   backend-net    : backend, workers, agents <-> postgres, qdrant, ollama, mailpit
+#   backend-net    : backend, backend-internal, workers, agents <-> postgres, qdrant, ollama, mailpit
+#                    (backend-internal : routes internes des agents, absent de frontend-net)
 #   monitoring-net : prometheus <-> grafana
 # =============================================================================
 name: intelliops
@@ -63,7 +64,8 @@ x-agents: &agents
     APP_ENV: ${APP_ENV:-dev}
     LOG_LEVEL: ${LOG_LEVEL:-INFO}
     DATABASE_URL: postgresql://agents:${AGENTS_DB_PASSWORD:?AGENTS_DB_PASSWORD manquant dans .env}@postgres:5432/${POSTGRES_DB}
-    BACKEND_API_URL: http://backend:8080
+    # Routes internes des agents : conteneur dedie, jamais le backend public
+    BACKEND_API_URL: http://backend-internal:8080
     LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
     LLM_MODEL: ${LLM_MODEL:-llama3.1:8b}
     LLM_BASE_URL: ${LLM_BASE_URL:-http://ollama:11434}
@@ -117,6 +119,17 @@ services:
         condition: service_completed_successfully
     # Seul pont entre le frontend et le reste de la plateforme
     networks: [frontend-net, backend-net]
+
+  # Meme image, routes internes des agents SEULEMENT (Routes/internal.php de chaque module).
+  # Uniquement sur backend-net : ni le frontend ni Internet ne peuvent le joindre.
+  # Le backend public, lui, n'enregistre pas ces routes (INTERNAL_API absent = false).
+  backend-internal:
+    <<: *backend
+    environment:
+      <<: *backend-env
+      INTERNAL_API: "true"
+    depends_on: *after-migrate
+    networks: [backend-net]
 
   backend-worker:
     <<: *backend

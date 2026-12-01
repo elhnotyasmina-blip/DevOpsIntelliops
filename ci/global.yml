@@ -42,4 +42,6 @@ sonarqube:
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
+    - if: $SONAR_TOKEN && $SONAR_HOST_URL && $CI_COMMIT_BRANCH == "main"
     - if: $SONAR_TOKEN && $SONAR_HOST_URL
+      when: manual
