@@ -1,0 +1,163 @@
+{
+  "realm": "intelliops",
+  "displayName": "IntelliOps",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "accessTokenLifespan": 300,
+  "defaultSignatureAlgorithm": "RS256",
+  "clientScopes": [
+    {
+      "name": "events:write",
+      "description": "Agent 1 : envoyer un evenement normalise (POST /api/v1/internal/events)",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+    },
+    {
+      "name": "events:ignore",
+      "description": "Agent 2 : signaler un evenement ecarte par le filtrage, avec sa raison",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+    },
+    {
+      "name": "incidents:write",
+      "description": "Agent 2 : creer ou completer un incident et son analyse",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+    },
+    {
+      "name": "recipients:read",
+      "description": "Agent 3 : lire les destinataires et canaux d'un incident",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+    },
+    {
+      "name": "notifications:write",
+      "description": "Agent 3 : enregistrer le resultat d'un envoi de notification",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+    },
+    {
+      "name": "approvals:write",
+      "description": "Orchestrateur : demander une validation humaine pour une action sensible",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+    },
+    {
+      "name": "actions:report",
+      "description": "Orchestrateur : resultat d'une action, automatique ou approuvee",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+    }
+  ],
+  "defaultDefaultClientScopes": [],
+  "defaultOptionalClientScopes": [],
+  "clients": [
+    {
+      "clientId": "intelliops-agent-extraction",
+      "name": "Agent 1 - Extraction",
+      "description": "Collecte et normalise les evenements des sources",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${AGENT_EXTRACTION_SECRET}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": ["events:write"],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "audience-intelliops-backend",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.custom.audience": "intelliops-backend", "access.token.claim": "true", "id.token.claim": "false", "introspection.token.claim": "true" }
+        }
+      ]
+    },
+    {
+      "clientId": "intelliops-agent-analysis",
+      "name": "Agent 2 - Filtrage et analyse",
+      "description": "Filtre, classe, correle et analyse les evenements (regles, RAG, LLM)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${AGENT_ANALYSIS_SECRET}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": ["events:ignore", "incidents:write"],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "audience-intelliops-backend",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.custom.audience": "intelliops-backend", "access.token.claim": "true", "id.token.claim": "false", "introspection.token.claim": "true" }
+        }
+      ]
+    },
+    {
+      "clientId": "intelliops-agent-notification",
+      "name": "Agent 3 - Notification",
+      "description": "Redige et envoie les notifications, puis les historise",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${AGENT_NOTIFICATION_SECRET}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": ["recipients:read", "notifications:write"],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "audience-intelliops-backend",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.custom.audience": "intelliops-backend", "access.token.claim": "true", "id.token.claim": "false", "introspection.token.claim": "true" }
+        }
+      ]
+    },
+    {
+      "clientId": "intelliops-orchestrator",
+      "name": "Orchestrateur LangGraph",
+      "description": "Gere la decision sur les actions : demande d'approbation, resultat des actions",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${ORCHESTRATOR_SECRET}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": ["approvals:write", "actions:report"],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "audience-intelliops-backend",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.custom.audience": "intelliops-backend", "access.token.claim": "true", "id.token.claim": "false", "introspection.token.claim": "true" }
+        }
+      ]
+    }
+  ]
+}

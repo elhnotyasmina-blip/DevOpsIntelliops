@@ -66,6 +66,18 @@ x-agents: &agents
     DATABASE_URL: postgresql://agents:${AGENTS_DB_PASSWORD:?AGENTS_DB_PASSWORD manquant dans .env}@postgres:5432/${POSTGRES_DB}
     # Routes internes des agents : conteneur dedie, jamais le backend public
     BACKEND_API_URL: http://backend-internal:8080
+    # Jeton d'acces (JWT) demande a Keycloak avant chaque appel au backend (client credentials).
+    # Une identite par agent, chacune avec ses seuls droits (contrat d'echange, section 4).
+    KEYCLOAK_TOKEN_URL: http://keycloak:8080/realms/intelliops/protocol/openid-connect/token
+    AGENT_EXTRACTION_CLIENT_ID: intelliops-agent-extraction
+    AGENT_ANALYSIS_CLIENT_ID: intelliops-agent-analysis
+    AGENT_NOTIFICATION_CLIENT_ID: intelliops-agent-notification
+    ORCHESTRATOR_CLIENT_ID: intelliops-orchestrator
+    # Valeurs de dev par defaut ; obligatoires et fortes en production (docker-compose.prod.yml)
+    AGENT_EXTRACTION_SECRET: &agent-extraction-secret ${AGENT_EXTRACTION_SECRET:-dev-only-extraction-secret}
+    AGENT_ANALYSIS_SECRET: &agent-analysis-secret ${AGENT_ANALYSIS_SECRET:-dev-only-analysis-secret}
+    AGENT_NOTIFICATION_SECRET: &agent-notification-secret ${AGENT_NOTIFICATION_SECRET:-dev-only-notification-secret}
+    ORCHESTRATOR_SECRET: &orchestrator-secret ${ORCHESTRATOR_SECRET:-dev-only-orchestrator-secret}
     LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
     LLM_MODEL: ${LLM_MODEL:-llama3.1:8b}
     LLM_BASE_URL: ${LLM_BASE_URL:-http://ollama:11434}
@@ -128,6 +140,8 @@ services:
     environment:
       <<: *backend-env
       INTERNAL_API: "true"
+      # Emetteur des JWT des agents : le backend verifie leurs jetons avec les cles publiques de Keycloak
+      KEYCLOAK_ISSUER: http://keycloak:8080/realms/intelliops
     depends_on: *after-migrate
     networks: [backend-net]
 
@@ -173,6 +187,38 @@ services:
     image: qdrant/qdrant:v1.20.2
     volumes:
       - qdrant_data:/qdrant/storage
+    networks: [backend-net]
+
+  # ======================================================== authentification
+  # Jetons (JWT) des agents pour les routes internes du backend (ADR 0004).
+  # Configuration du royaume "intelliops" ecrite dans infra/keycloak/, importee au demarrage.
+  # Uniquement sur backend-net : jamais joignable depuis le frontend ni Internet.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
+    command: ["start", "--import-realm"]
+    environment:
+      KC_HTTP_ENABLED: "true"       # trafic interne a backend-net seulement
+      KC_HEALTH_ENABLED: "true"     # /health/ready sur le port de gestion 9000
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      # Valeurs de dev par defaut ; obligatoires et fortes en production (docker-compose.prod.yml)
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      # Secrets des clients du royaume (memes valeurs que celles donnees aux agents)
+      AGENT_EXTRACTION_SECRET: *agent-extraction-secret
+      AGENT_ANALYSIS_SECRET: *agent-analysis-secret
+      AGENT_NOTIFICATION_SECRET: *agent-notification-secret
+      ORCHESTRATOR_SECRET: *orchestrator-secret
+    volumes:
+      - ./infra/keycloak:/opt/keycloak/data/import:ro
+    healthcheck:
+      # Pas de curl dans l'image : requete HTTP a la main sur le port de gestion.
+      # On teste le code HTTP (200 = pret, 503 = pas pret) et non le texte : la reponse
+      # "pas pret" contient aussi "UP" pour des sous-verifications.
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      # 1er demarrage en production (creation de la base, import du royaume) : environ 3 minutes
+      start_period: 300s
     networks: [backend-net]
 
   # LLM local : docker compose --profile llm up -d
