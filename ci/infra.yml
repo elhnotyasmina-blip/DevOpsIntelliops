@@ -25,6 +25,13 @@ lint-compose:
     AGENTS_DB_PASSWORD: ci-placeholder
     POSTGRES_PASSWORD: ci-placeholder
     GRAFANA_ADMIN_PASSWORD: ci-placeholder
+    # Obligatoires en production (Keycloak, ADR 0004), vides dans .env.example
+    AGENT_EXTRACTION_SECRET: ci-placeholder
+    AGENT_ANALYSIS_SECRET: ci-placeholder
+    AGENT_NOTIFICATION_SECRET: ci-placeholder
+    ORCHESTRATOR_SECRET: ci-placeholder
+    KEYCLOAK_ADMIN_PASSWORD: ci-placeholder
+    KEYCLOAK_DB_PASSWORD: ci-placeholder
   script:
     - docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.override.yml config --quiet
     - docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.prod.yml config --quiet
