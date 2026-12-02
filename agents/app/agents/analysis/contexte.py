@@ -1,0 +1,16 @@
+"""Contexte d'exécution du sous-graphe : les outils des nœuds (jamais dans l'état)."""
+
+from dataclasses import dataclass
+from datetime import date
+
+from .filtrage.models import FichierRegles
+from .idempotence import DepotIdempotence
+
+
+@dataclass(frozen=True)
+class ContexteAgent2:
+    """Ce dont les nœuds ont besoin pour travailler. Fourni à chaque invoke."""
+
+    regles: FichierRegles
+    deja_vus: DepotIdempotence
+    aujourd_hui: date
