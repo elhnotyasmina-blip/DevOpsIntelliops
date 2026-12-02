@@ -27,9 +27,7 @@ def verifier_composants(regles: FichierRegles, catalogue: Catalogue) -> None:
         raise ValueError(f"composant absent du catalogue : {', '.join(inconnus)}")
 
 
-def charger_regles(
-    chemin: Path | None = None, catalogue: Catalogue | None = None
-) -> FichierRegles:
+def charger_regles(chemin: Path | None = None, catalogue: Catalogue | None = None) -> FichierRegles:
     """Lit le fichier des règles (celui du projet par défaut), le valide et le compare
     au catalogue (celui du projet par défaut)."""
     fichier: Path | Traversable = chemin if chemin is not None else FICHIER_PAR_DEFAUT
