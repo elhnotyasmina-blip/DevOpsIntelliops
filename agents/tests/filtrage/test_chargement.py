@@ -81,7 +81,7 @@ def petit_catalogue() -> Catalogue:
                     "id": "backend",
                     "name": "API de l'application",
                     "critical": True,
-                    "incident_type": "backend",
+                    "incident_type": "BACKEND",
                 }
             ],
         }
