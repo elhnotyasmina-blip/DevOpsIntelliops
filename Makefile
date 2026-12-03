@@ -43,6 +43,9 @@ db-init: ## (Re)joue l'initialisation PostgreSQL (roles, schemas, audit) sur un 
 migrate: ## Migrations Laravel (dev)
 	$(COMPOSE) exec backend php artisan migrate
 
+audit-verify: ## Verifie que personne n'a modifie ni supprime de ligne du journal d'audit
+	$(COMPOSE) exec backend php artisan audit:verify
+
 # ------------------------------------------------------------------ backend
 backend-shell: ## Shell dans le conteneur backend
 	$(COMPOSE) exec backend bash
@@ -58,7 +61,10 @@ agents-lock: ## Regenere requirements.lock / requirements-dev.lock (apres modif 
 	  uv pip compile requirements-dev.txt --universal --python-version 3.12 --generate-hashes -c requirements.lock -o requirements-dev.lock'
 
 # ------------------------------------------------------------------ qualite
-test: $(addprefix test-,$(COMPONENTS)) ## Chaine qualite des 3 composants (cible Docker "test")
+test: $(addprefix test-,$(COMPONENTS)) test-db ## Chaine qualite des 3 composants (cible Docker "test") + base
+
+test-db: ## Tests de la base (journal d'audit) sur un PostgreSQL jetable
+	sh scripts/test-db.sh
 
 test-backend: ## Pint + PHPStan + Deptrac + PHPUnit
 	docker build --target test -t intelliops/backend:test backend
@@ -88,5 +94,5 @@ prod-down: ## Arrete la production
 clean: ## Supprime conteneurs ET volumes (donnees perdues)
 	$(COMPOSE) down -v
 
-.PHONY: help init key build up up-llm down ps logs db-init migrate backend-shell backend-install agents-lock \
-	test test-backend test-frontend test-agents scan prod prod-migrate prod-down clean
+.PHONY: help init key build up up-llm down ps logs db-init migrate audit-verify backend-shell backend-install \
+	agents-lock test test-backend test-frontend test-agents test-db scan prod prod-migrate prod-down clean

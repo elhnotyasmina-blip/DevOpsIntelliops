@@ -71,6 +71,34 @@ lint-shell:
       when: never
     - changes: *shell-changes
 
+# Base PostgreSQL : le journal d'audit (ajout seul, chainage, droits, detection de fraude,
+# ecritures simultanees) teste sur un VRAI PostgreSQL jetable, initialise par
+# infra/postgres/init comme en production. Les tests PHP (SQLite) ne le peuvent pas.
+test-db:
+  stage: test
+  needs: []
+  image: $DOCKER_CLI_IMAGE
+  services:
+    - $DOCKER_DIND_IMAGE      # joignable sous le nom "docker"
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  script:
+    - sh scripts/test-db.sh
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: *feature-push
+      changes:
+        paths: &db-changes
+          - infra/postgres/**/*
+          - scripts/test-db.sh
+          - docker-compose.yml
+          - ci/infra.yml
+        compare_to: refs/heads/dev
+    - if: *feature-push
+      when: never
+    - changes: *db-changes
+
 # Contrat d'API OpenAPI : un contrat invalide casserait le travail du frontend
 # et la documentation Swagger. exists : le job attend que le contrat existe.
 lint-api:

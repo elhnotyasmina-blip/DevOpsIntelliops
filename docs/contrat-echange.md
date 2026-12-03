@@ -90,7 +90,15 @@ Un jeton d'utilisateur du tableau de bord (session Sanctum) ne donne jamais acc�
 
 ### Traçabilité
 
-Chaque message reçu est enregistré dans le journal d'audit avec l'acteur `agent` et l'identité authentifiée (`intelliops-agent-extraction`, `intelliops-orchestrator`…). Les agents n'écrivent jamais dans le journal eux-mêmes : c'est le backend qui audite chaque message reçu, et chaque décision humaine au moment où elle est prise.
+Chaque message reçu est enregistré dans le journal d'audit avec l'acteur `agent` et l'identité authentifiée (`intelliops-agent-extraction`, `intelliops-orchestrator`…), jamais une valeur envoyée par l'agent, ainsi que le `trace_id` du message. Les agents n'écrivent jamais dans le journal eux-mêmes : c'est le backend qui audite chaque message reçu, et chaque décision humaine au moment où elle est prise. Le rôle PostgreSQL `agents` n'a d'ailleurs **aucun droit** sur le schéma `audit`.
+
+- Un agent reconnu qui appelle une route sans en avoir le droit (`403`) est tracé (`AGENT_SCOPE_DENIED`) : c'est le signe d'un bug ou d'un agent piégé.
+- Un appel sans jeton valide (`401`) n'est pas tracé dans le journal (seulement dans les logs) : n'importe qui peut en provoquer des milliers.
+- Pas de message accepté sans trace : si l'écriture dans le journal échoue, le backend répond `500` et l'agent réessaie (boîte d'envoi, section 5).
+
+- Les étapes **internes** des agents et de l'orchestrateur (nœuds LangGraph, appels au LLM, nouvelles tentatives) ne vont pas dans ce journal : l'équipe IA les garde dans ses propres traces, **avec le `trace_id` du message**. C'est ce `trace_id`, présent dans chaque ligne d'audit d'un agent, qui relie une action visible par l'administrateur à tout le raisonnement qui l'a produite.
+
+Noms des actions et règles : [`docs/architecture/audit.md`](architecture/audit.md).
 
 ## 5. Réponses du backend
 
@@ -408,6 +416,7 @@ Réponse du backend :
 | Lire dans `app/config.py` les variables fournies par Compose (`BACKEND_API_URL`, `KEYCLOAK_TOKEN_URL`, et pour chaque agent et l'orchestrateur son `*_CLIENT_ID` et son `*_SECRET`), obtenir et renouveler le jeton **de l'identité qui appelle** (section 4), puis le client HTTP qui envoie les événements | Maintenant |
 | **Décider les champs de l'agent 2** et les ajouter dans votre contrat (`agents/app/contracts/`). La section 9 est une proposition du backend : leur contenu est votre décision | Prochaine étape du contrat |
 | Indiquer l'adresse de l'orchestrateur qui reçoit la décision humaine (message C), et y vérifier le jeton du client `intelliops-backend` (droit `decisions:write`) | Avec la section 9 |
+| Garder les étapes internes de LangGraph (nœuds, appels au LLM, tentatives) dans vos logs ou traces **avec le `trace_id`** de chaque message, pour pouvoir les relier au journal d'audit (section 4, Traçabilité) | Avec les agents |
 | **Décider les champs de l'agent 3** et les ajouter dans votre contrat (`agents/app/contracts/`). La section 10 (partage des rôles et champs) est une proposition du backend | Après l'agent 2 |
 
 ### Toute l'équipe
@@ -415,5 +424,6 @@ Réponse du backend :
 | Tâche | Quand |
 |---|---|
 | Le catalogue des composants décrit l'application **surveillée** : décider laquelle, et en faire une configuration fournie par chaque déploiement (le fichier actuel devient un exemple) | Avec l'équipe IA |
+| **Journal d'audit** : écrire avec `AuditTrail` / `AuditRecord` (l'ancien `AuditLogger` n'existe plus), noms d'actions en MAJUSCULES déclarés dans `AuditAction`. Mettre à jour la base de développement avec `make db-init` (les agents perdent leurs droits sur le journal, nouvelles règles). Guide : `docs/architecture/audit.md` | Après la fusion |
 | **Installer la nouvelle dépendance du backend** (`firebase/php-jwt`, vérification des JWT) dans le volume Docker : `docker compose exec backend composer install`. Le volume `vendor` ne se met pas à jour tout seul : sans cette commande, `backend-internal` échoue au premier appel d'un agent. Erreur de certificat (Avast…) : voir `docs/architecture/keycloak.md` | Une fois, après la fusion de Keycloak |
 | **Supprimer les anciennes données de démo.** Le seeder de démo (`DemoScenarioSeeder`, ajouté le 25 novembre) est retiré : le seeding ne crée plus que les comptes, les sources et les règles de notification. **Pourquoi** : des données de démo servent de modèle (l'équipe frontend construit ses écrans dessus). Elles doivent donc respecter **tous** les champs du contrat. Celles-ci ne le font plus : identifiant `EVT-00125` au lieu d'un UUID, pas de `trace_id`, action d'approbation en texte libre au lieu d'un `action_type`, pas de `needs_review` ni d'`expires_at`… Et on ne peut pas encore les corriger, puisque les champs de l'incident, de l'analyse, de l'approbation et de la notification attendent la décision de l'équipe IA (sections 9 et 10). Mais l'événement `EVT-00125`, son incident, son analyse et son approbation **restent dans la base de chacun**. Pour les supprimer : `docker compose up -d postgres`, puis `cd backend` et `php artisan migrate:fresh --seed`. ⚠️ Cette commande efface toutes les données de développement : les comptes et la configuration sont recréés, le reste est perdu | Une fois, après la fusion |

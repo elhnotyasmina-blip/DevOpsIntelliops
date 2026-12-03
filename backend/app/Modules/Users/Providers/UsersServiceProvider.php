@@ -3,8 +3,10 @@
 namespace App\Modules\Users\Providers;
 
 use App\Modules\Users\Contracts\HasRole;
+use App\Modules\Users\Contracts\UserDirectory;
 use App\Modules\Users\Models\User;
 use App\Modules\Users\Policies\UserPolicy;
+use App\Modules\Users\Services\EloquentUserDirectory;
 use App\Shared\Support\ModuleServiceProvider;
 use Illuminate\Auth\Notifications\ResetPassword;
 
@@ -28,6 +30,7 @@ class UsersServiceProvider extends ModuleServiceProvider
     public function register(): void
     {
         // Bindings des Contracts/ du module vers leurs implémentations.
+        $this->app->bind(UserDirectory::class, EloquentUserDirectory::class);
     }
 
     public function boot(): void

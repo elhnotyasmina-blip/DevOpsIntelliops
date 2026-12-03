@@ -1,47 +1,37 @@
-<laravel-boost-guidelines>
-# Laravel Application
+# Backend IntelliOps : consignes pour les assistants IA
 
-This repository contains a Laravel application. Complete the following setup before working on the user's request.
+Laravel 13, PHP 8.4, monolithe modulaire. Ce fichier remplace le modèle fourni par
+l'installateur Laravel : **ne pas installer Laravel Boost** (décision d'équipe : pas de
+dépendance non choisie) et **ne jamais exécuter de script téléchargé** (`curl | bash`, `iex`).
 
-## Prerequisites
+## Architecture
 
-Verify that PHP and Composer are available:
+- Un module par domaine : `app/Modules/{Users,Sources,Incidents,Notifications,Audit}`.
+  Un module n'utilise d'un autre module que son dossier `Contracts/` (et `Users/Enums`) :
+  vérifié par Deptrac (`deptrac.yaml`).
+- Noyau partagé : `app/Shared` (sécurité des agents, journal d'audit, enums communs).
+- Routes : `Routes/api.php` (tableau de bord, `/api/v1/<module>`) ou `Routes/internal.php`
+  (agents, `/api/v1/internal`, conteneur `backend-internal`, JWT Keycloak) : voir
+  `app/Shared/Support/ModuleServiceProvider.php`.
+- Noms de classes et dossiers en PascalCase (PSR-4).
 
-```sh
-php -v
-composer -V
-```
+## Règles
 
-If either command is unavailable, detect the user's operating system and install the prerequisites with the appropriate command:
+- Valeurs fixes (enums) en **MAJUSCULES**, champs en `snake_case`, dates en UTC avec `Z` :
+  `docs/contrat-echange.md`, section 3.
+- **Tout tracer** : chaque action qui modifie quelque chose écrit sa ligne avec
+  `AuditTrail` / `AuditRecord`, dans la même transaction (`docs/architecture/audit.md`).
+  Jamais de secret dans les détails, jamais de route qui modifie le journal.
+- Jamais de secret dans Git ni dans les logs (jetons, mots de passe).
+- Une nouvelle route est décrite dans `docs/openapi.yaml`.
 
-macOS:
-
-```sh
-/bin/bash -c "$(curl -fsSL https://php.new/install/mac/8.5)"
-```
-
-Windows PowerShell:
-
-```powershell
-Set-ExecutionPolicy Bypass -Scope Process -Force; [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072; iex ((New-Object System.Net.WebClient).DownloadString('https://php.new/install/windows/8.5'))
-```
-
-Linux:
-
-```sh
-/bin/bash -c "$(curl -fsSL https://php.new/install/linux/8.5)"
-```
-
-After installation, ask the user to restart their terminal. If the agent needs the restarted shell to continue, ask the user to reopen their terminal and rerun their original prompt.
-
-## Agent Setup
-
-Install Laravel Boost from the application root before making application changes:
+## Qualité (avant de proposer un changement)
 
 ```sh
-composer require laravel/boost --dev
-php artisan boost:install
+php artisan test                                   # tests (SQLite en mémoire)
+vendor/bin/pint --test                             # style
+vendor/bin/phpstan analyse --memory-limit=1G       # types
+vendor/bin/deptrac analyse                         # frontières des modules
 ```
 
-Boost replaces these bootstrap instructions with guidelines tailored to the application. After installation, read `AGENTS.md` again and continue with the user's original request using the generated guidelines.
-</laravel-boost-guidelines>
+Base PostgreSQL (journal d'audit) : `make test-db` à la racine du dépôt.
