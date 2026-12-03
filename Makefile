@@ -13,6 +13,9 @@ init: ## Cree .env depuis .env.example
 key: ## Genere une APP_KEY Laravel (a coller dans BACKEND_APP_KEY du .env)
 	@docker run --rm alpine:3.22 sh -c 'echo "base64:$$(head -c 32 /dev/urandom | base64)"'
 
+agent-secret: ## Genere un secret fort (AGENT_*_SECRET, ORCHESTRATOR_SECRET, KEYCLOAK_*_PASSWORD du .env de prod)
+	@docker run --rm alpine:3.22 sh -c 'head -c 32 /dev/urandom | od -An -tx1 | tr -d " \n"; echo'
+
 # ------------------------------------------------------------------ developpement
 build: ## Construit les images (dev)
 	$(COMPOSE) build

@@ -11,10 +11,21 @@ info:
 servers:
   - url: /
     description: Same-origin API through the frontend reverse proxy
+  - url: http://backend-internal:8080
+    description: >
+      Internal API for the Python agents only (/api/v1/internal/...).
+      Reachable exclusively on the Docker network backend-net:
+      never through the frontend proxy, never from the Internet.
 
 tags:
   - name: Authentication
     description: User authentication and password management
+  - name: Internal (agents)
+    description: >
+      Routes called by the Python agents (exchange contract, docs/contrat-echange.md).
+      Served by the backend-internal container only. Every route requires a Keycloak
+      access token (agentToken) carrying the route's scope: 401 if the token is missing
+      or invalid, 403 if the scope is missing. See ADR 0004.
 
 paths:
   /sanctum/csrf-cookie:
@@ -429,3 +440,28 @@ components:
         Obtain the XSRF-TOKEN cookie by calling
         GET /sanctum/csrf-cookie, then URL-decode its value
         and send it in this header.
+
+    agentToken:
+      type: oauth2
+      description: >
+        Keycloak access token (JWT, RS256, 5 minutes), sent as
+        "Authorization: Bearer <token>". Obtained with the OAuth2 client
+        credentials flow. One client per agent, each with its own scopes only:
+        intelliops-agent-extraction (events:write),
+        intelliops-agent-analysis (events:ignore, incidents:write),
+        intelliops-agent-notification (recipients:read, notifications:write),
+        intelliops-orchestrator (approvals:write, actions:report).
+        The backend checks signature, expiry, issuer, audience intelliops-backend,
+        allowed client and the scope required by the route (403 if missing).
+        Internal routes only (ADR 0004, exchange contract section 4).
+      flows:
+        clientCredentials:
+          tokenUrl: http://keycloak:8080/realms/intelliops/protocol/openid-connect/token
+          scopes:
+            events:write: "Agent 1: send a normalized event (POST /api/v1/internal/events)"
+            events:ignore: "Agent 2: report an event discarded by filtering"
+            incidents:write: "Agent 2: create or complete an incident and its analysis"
+            recipients:read: "Agent 3: read the recipients and channels of an incident"
+            notifications:write: "Agent 3: record the result of a notification"
+            approvals:write: "Orchestrator: request a human approval for a sensitive action"
+            actions:report: "Orchestrator: report the result of an automatic or approved action"

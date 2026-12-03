@@ -41,11 +41,11 @@ class InternalApiRoutesTest extends TestCase
         $this->actingAsAgent()->postJson('/api/v1/internal/fixture-internal')->assertNoContent();
     }
 
-    public function test_internal_routes_are_closed_until_keycloak_is_in_place(): void
+    public function test_internal_routes_are_closed_without_keycloak_configuration(): void
     {
         $this->bootContainer(internal: true);
 
-        // Sans actingAsAgent : l'authentification provisoire ne reconnait personne
+        // Ni actingAsAgent ni emetteur Keycloak configure : personne n'est reconnu
         $this->postJson('/api/v1/internal/fixture-internal')->assertUnauthorized();
     }
 
@@ -56,7 +56,7 @@ class InternalApiRoutesTest extends TestCase
         $this->actingAsAgent(['other:write'])->postJson('/api/v1/internal/fixture-scoped')->assertForbidden();
         $this->actingAsAgent(['fixture:write'])->postJson('/api/v1/internal/fixture-scoped')
             ->assertOk()
-            ->assertJson(['client_id' => 'intelliops-agents']);
+            ->assertJson(['client_id' => 'intelliops-agent-extraction']);
     }
 
     public function test_real_public_routes_are_absent_from_internal_container(): void
