@@ -1,4 +1,3 @@
-# Notification (sortie)
 """Contrat NOTIFICATION (Agent 3 -> backend et historique).
 
 À placer dans : app/contracts/notification.py
@@ -9,12 +8,12 @@ attempts et trace_id sont des ajouts proposés (idempotence, suivi des
 3 tentatives, suivi de bout en bout) : à valider avec l'équipe.
 """
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
 
-class DeliveryStatus(str, Enum):
+class DeliveryStatus(StrEnum):
     PENDING = "PENDING"
     SENT = "SENT"
     FAILED = "FAILED"
