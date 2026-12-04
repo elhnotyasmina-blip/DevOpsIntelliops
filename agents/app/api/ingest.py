@@ -11,10 +11,12 @@ from app.agents.extraction.adapters.gitlab import GitLabAdapter
 from app.config import settings
 from app.contracts.event import Event
 from app.security.authentication import verify_shared_token
+from app.security.gitlab_sanitizer import sanitize_gitlab
 from app.security.json_validation import (
     InvalidJsonPayload,
     parse_json_object,
 )
+from app.security.redaction import redact_with_metadata
 from app.security.request_limits import read_bounded_body
 
 router = APIRouter(prefix="/ingest", tags=["Ingestion"])
@@ -35,7 +37,7 @@ class IngestionResponse(BaseModel):
 async def receive_gitlab_event(
     request: Request,
 ) -> IngestionResponse:
-    """Authentifie et normalise un événement GitLab reçu par HTTP."""
+    """Authentifie, assainit et normalise un événement GitLab."""
 
     # 1. Vérification de la configuration serveur
     expected_token = settings.gitlab_webhook_token
@@ -86,16 +88,29 @@ async def receive_gitlab_event(
             detail="Invalid JSON payload",
         ) from None
 
-    # 6. Construction du contexte de collecte
+    # 6. Masquage des secrets
+    cleaned_payload, was_redacted = redact_with_metadata(payload)
+
+    # 7. Sélection des champs GitLab autorisés
+    try:
+        payload = sanitize_gitlab(cleaned_payload)
+    except ValueError:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid GitLab event",
+        ) from None
+
+    # 8. Construction du contexte de collecte
     reception_id = uuid4()
 
     context = CollectionContext(
         collected_at=datetime.now(UTC),
         raw_ref=f"transient:{reception_id}",
         trace_id=str(reception_id),
+        secret_redacted=was_redacted,
     )
 
-    # 7. Normalisation de l'événement
+    # 9. Normalisation de l'événement
     try:
         events = gitlab_adapter.normalize(payload, context)
     except ValueError:
