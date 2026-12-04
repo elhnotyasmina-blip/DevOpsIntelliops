@@ -1,4 +1,6 @@
 """Configuration centralisee (variables d'environnement)."""
+
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -7,6 +9,9 @@ class Settings(BaseSettings):
 
     app_env: str = "dev"
     log_level: str = "INFO"
+    # Authentification des webhooks GitLab
+    gitlab_webhook_token: SecretStr | None = None
+
     database_url: str = "postgresql://intelliops:change_me@postgres:5432/intelliops"
     llm_provider: str = "ollama"
     llm_model: str = "llama3.1:8b"

@@ -3,15 +3,38 @@
 import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
+import pytest
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
+from starlette.requests import Request
 
+from app.api.ingest import gitlab_adapter
+from app.config import settings
 from app.contracts.event import Event
 from app.main import app
 
-client = TestClient(app)
-
 FIXTURES_DIR = Path(__file__).parent / "fixtures" / "gitlab"
+
+# Secret fictif réservé aux tests.
+TEST_TOKEN = "test-token"  # noqa: S105
+
+
+@pytest.fixture
+def client(monkeypatch: pytest.MonkeyPatch):
+    """Client HTTP authentifié pour les tests de collecte."""
+    monkeypatch.setattr(
+        settings,
+        "gitlab_webhook_token",
+        SecretStr(TEST_TOKEN),
+    )
+
+    with TestClient(
+        app,
+        headers={"X-Gitlab-Token": TEST_TOKEN},
+    ) as test_client:
+        yield test_client
 
 
 def load_payload(filename: str) -> dict[str, Any]:
@@ -22,7 +45,12 @@ def load_payload(filename: str) -> dict[str, Any]:
     return dict(capture["payload"])
 
 
-def test_gitlab_pipeline_normalized():
+# ============================================================
+# Tests de normalisation existants
+# ============================================================
+
+
+def test_gitlab_pipeline_normalized(client: TestClient):
     payload = load_payload("pipeline_failed.json")
 
     response = client.post("/ingest/gitlab", json=payload)
@@ -48,7 +76,7 @@ def test_gitlab_pipeline_normalized():
     assert event.raw_ref.startswith("transient:")
 
 
-def test_gitlab_job_normalized():
+def test_gitlab_job_normalized(client: TestClient):
     payload = load_payload("job_failed.json")
 
     response = client.post("/ingest/gitlab", json=payload)
@@ -73,7 +101,7 @@ def test_gitlab_job_normalized():
     assert str(event.id) == "5b596f38-5d81-568b-914c-8174ab0d7054"
 
 
-def test_gitlab_successful_pipeline_ignored():
+def test_gitlab_successful_pipeline_ignored(client: TestClient):
     payload = load_payload("pipeline_failed.json")
     payload["object_attributes"]["status"] = "success"
 
@@ -88,7 +116,7 @@ def test_gitlab_successful_pipeline_ignored():
     }
 
 
-def test_gitlab_invalid_event_rejected():
+def test_gitlab_invalid_event_rejected(client: TestClient):
     response = client.post(
         "/ingest/gitlab",
         json={"object_kind": "pipeline"},
@@ -100,7 +128,7 @@ def test_gitlab_invalid_event_rejected():
     }
 
 
-def test_gitlab_repeated_event_stable_identity():
+def test_gitlab_repeated_event_stable_identity(client: TestClient):
     payload = load_payload("pipeline_failed.json")
 
     first_response = client.post("/ingest/gitlab", json=payload)
@@ -120,19 +148,19 @@ def test_gitlab_repeated_event_stable_identity():
     assert first_event["raw_ref"] != second_event["raw_ref"]
 
 
-def test_gitlab_missing_body():
+def test_gitlab_missing_body(client: TestClient):
     response = client.post("/ingest/gitlab")
 
     assert response.status_code == 422
 
 
-def test_gitlab_invalid_body_type():
+def test_gitlab_invalid_body_type(client: TestClient):
     response = client.post("/ingest/gitlab", json=["pipeline"])
 
     assert response.status_code == 422
 
 
-def test_gitlab_malformed_json():
+def test_gitlab_malformed_json(client: TestClient):
     response = client.post(
         "/ingest/gitlab",
         content='{"object_kind":',
@@ -140,3 +168,136 @@ def test_gitlab_malformed_json():
     )
 
     assert response.status_code == 422
+    assert response.json() == {
+        "detail": "Invalid JSON payload",
+    }
+
+
+# ============================================================
+# Tests de sécurité : authentification GitLab
+# ============================================================
+
+
+@pytest.mark.parametrize("configured_token", [None, ""])
+def test_gitlab_server_token_unavailable(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    configured_token: str | None,
+):
+    """Refuse les requêtes si le secret serveur est absent ou vide."""
+    secret = (
+        SecretStr(configured_token)
+        if configured_token is not None
+        else None
+    )
+
+    monkeypatch.setattr(settings, "gitlab_webhook_token", secret)
+
+    response = client.post(
+        "/ingest/gitlab",
+        json=load_payload("pipeline_failed.json"),
+    )
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "GitLab ingestion unavailable",
+    }
+
+
+def test_gitlab_missing_token(client: TestClient):
+    """Refuse une requête sans en-tête d'authentification."""
+    client.headers.pop("X-Gitlab-Token", None)
+
+    response = client.post(
+        "/ingest/gitlab",
+        json=load_payload("pipeline_failed.json"),
+    )
+
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Unauthorized"}
+
+
+@pytest.mark.parametrize("received_token", ["wrong-token", ""])
+def test_gitlab_invalid_token(
+    client: TestClient,
+    received_token: str,
+):
+    """Refuse un token incorrect ou vide."""
+    response = client.post(
+        "/ingest/gitlab",
+        json=load_payload("pipeline_failed.json"),
+        headers={"X-Gitlab-Token": received_token},
+    )
+
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Unauthorized"}
+
+
+def test_gitlab_duplicate_token_headers(client: TestClient):
+    """Refuse plusieurs en-têtes, même si les tokens sont valides."""
+    client.headers.pop("X-Gitlab-Token", None)
+
+    response = client.post(
+        "/ingest/gitlab",
+        json=load_payload("pipeline_failed.json"),
+        headers=[
+            ("X-Gitlab-Token", TEST_TOKEN),
+            ("X-Gitlab-Token", TEST_TOKEN),
+        ],
+    )
+
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Unauthorized"}
+
+
+def test_gitlab_authentication_before_json_decoding(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Vérifie que le JSON n'est pas décodé avant authentification."""
+    json_mock = Mock(
+        side_effect=AssertionError("Unexpected JSON decoding"),
+    )
+
+    monkeypatch.setattr(Request, "json", json_mock)
+
+    response = client.post(
+        "/ingest/gitlab",
+        content='{"object_kind":',
+        headers={
+            "Content-Type": "application/json",
+            "X-Gitlab-Token": "wrong-token",
+        },
+    )
+
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Unauthorized"}
+
+    json_mock.assert_not_called()
+
+
+def test_gitlab_unauthorized_request_never_normalized(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Vérifie qu'une requête refusée n'atteint pas l'adaptateur."""
+    normalize_mock = Mock(
+        side_effect=AssertionError("Unexpected normalization"),
+    )
+
+    monkeypatch.setattr(
+        gitlab_adapter,
+        "normalize",
+        normalize_mock,
+    )
+
+    response = client.post(
+        "/ingest/gitlab",
+        json=load_payload("pipeline_failed.json"),
+        headers={"X-Gitlab-Token": "wrong-token"},
+    )
+
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Unauthorized"}
+
+    normalize_mock.assert_not_called()
