@@ -114,6 +114,7 @@
     "log_level": {
       "anyOf": [
         {
+          "maxLength": 20,
           "type": "string"
         },
         {
@@ -141,6 +142,7 @@
       "type": "object"
     },
     "raw_ref": {
+      "maxLength": 255,
       "title": "Raw Ref",
       "type": "string"
     },
@@ -164,6 +166,7 @@
       "type": "string"
     },
     "trace_id": {
+      "maxLength": 100,
       "title": "Trace Id",
       "type": "string"
     }
