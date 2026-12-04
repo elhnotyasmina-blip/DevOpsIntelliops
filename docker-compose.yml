@@ -60,7 +60,7 @@ x-agents: &agents
       RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}
   # Variables explicites : chaque service ne recoit que ce dont il a besoin
   # (pas de env_file : le .env contient aussi le mot de passe admin PostgreSQL)
-  environment:
+  environment: &agents-env
     APP_ENV: ${APP_ENV:-dev}
     LOG_LEVEL: ${LOG_LEVEL:-INFO}
     DATABASE_URL: postgresql://agents:${AGENTS_DB_PASSWORD:?AGENTS_DB_PASSWORD manquant dans .env}@postgres:5432/${POSTGRES_DB}
@@ -163,6 +163,10 @@ services:
 
   agents-api:
     <<: *agents
+    environment:
+      <<: *agents-env
+      GITLAB_WEBHOOK_TOKEN: ${GITLAB_WEBHOOK_TOKEN:-}
+      INGESTION_MAX_BODY_BYTES: ${INGESTION_MAX_BODY_BYTES:-2097152}
 
   agents-worker:
     <<: *agents
