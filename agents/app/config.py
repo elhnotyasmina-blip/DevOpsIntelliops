@@ -1,6 +1,6 @@
 """Configuration centralisee (variables d'environnement)."""
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,6 +11,12 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     # Authentification des webhooks GitLab
     gitlab_webhook_token: SecretStr | None = None
+
+    # Limitation de taille des requêtes d'ingestion
+    ingestion_max_body_bytes: int = Field(
+        default=2 * 1024 * 1024,
+        gt=0,
+    )
 
     database_url: str = "postgresql://intelliops:change_me@postgres:5432/intelliops"
     llm_provider: str = "ollama"

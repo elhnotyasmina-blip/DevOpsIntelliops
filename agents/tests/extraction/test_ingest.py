@@ -8,7 +8,6 @@ from unittest.mock import Mock
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
-from starlette.requests import Request
 
 from app.api.ingest import gitlab_adapter
 from app.config import settings
@@ -250,16 +249,19 @@ def test_gitlab_duplicate_token_headers(client: TestClient):
     assert response.json() == {"detail": "Unauthorized"}
 
 
-def test_gitlab_authentication_before_json_decoding(
+def test_gitlab_authentication_before_body_reading(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Vérifie que le JSON n'est pas décodé avant authentification."""
-    json_mock = Mock(
-        side_effect=AssertionError("Unexpected JSON decoding"),
+    """Vérifie que le corps n'est pas lu avant authentification."""
+    body_mock = Mock(
+        side_effect=AssertionError("Unexpected body reading"),
     )
 
-    monkeypatch.setattr(Request, "json", json_mock)
+    monkeypatch.setattr(
+        "app.api.ingest.read_bounded_body",
+        body_mock,
+    )
 
     response = client.post(
         "/ingest/gitlab",
@@ -273,8 +275,7 @@ def test_gitlab_authentication_before_json_decoding(
     assert response.status_code == 401
     assert response.json() == {"detail": "Unauthorized"}
 
-    json_mock.assert_not_called()
-
+    body_mock.assert_not_called()
 
 def test_gitlab_unauthorized_request_never_normalized(
     client: TestClient,
@@ -301,3 +302,171 @@ def test_gitlab_unauthorized_request_never_normalized(
     assert response.json() == {"detail": "Unauthorized"}
 
     normalize_mock.assert_not_called()
+
+# ============================================================
+# Tests de sécurité : limitation de taille HTTP
+# ============================================================
+
+
+def test_gitlab_oversized_body_rejected(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(
+        settings,
+        "ingestion_max_body_bytes",
+        16,
+    )
+
+    response = client.post(
+        "/ingest/gitlab",
+        content=b"a" * 17,
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert response.status_code == 413
+    assert response.json() == {
+        "detail": "Request body too large",
+    }
+
+
+def test_gitlab_body_at_exact_limit(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    payload = load_payload("pipeline_failed.json")
+    body = json.dumps(payload).encode("utf-8")
+
+    monkeypatch.setattr(
+        settings,
+        "ingestion_max_body_bytes",
+        len(body),
+    )
+
+    response = client.post(
+        "/ingest/gitlab",
+        content=body,
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["count"] == 1
+
+
+def test_gitlab_declared_length_too_large(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(
+        settings,
+        "ingestion_max_body_bytes",
+        16,
+    )
+
+    response = client.post(
+        "/ingest/gitlab",
+        content=b"{}",
+        headers={
+            "Content-Type": "application/json",
+            "Content-Length": "1000",
+        },
+    )
+
+    assert response.status_code == 413
+    assert response.json() == {
+        "detail": "Request body too large",
+    }
+
+
+def test_gitlab_invalid_content_length(client: TestClient):
+    response = client.post(
+        "/ingest/gitlab",
+        content=b"{}",
+        headers={
+            "Content-Type": "application/json",
+            "Content-Length": "invalid",
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {
+        "detail": "Invalid Content-Length",
+    }
+
+
+def test_gitlab_oversized_body_without_content_length(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(
+        settings,
+        "ingestion_max_body_bytes",
+        16,
+    )
+
+    def chunks():
+        yield b"a" * 8
+        yield b"b" * 9
+
+    response = client.post(
+        "/ingest/gitlab",
+        content=chunks(),
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert response.status_code == 413
+    assert response.json() == {
+        "detail": "Request body too large",
+    }
+
+
+def test_gitlab_oversized_body_never_normalized(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(
+        settings,
+        "ingestion_max_body_bytes",
+        16,
+    )
+
+    normalize_mock = Mock(
+        side_effect=AssertionError("Unexpected normalization"),
+    )
+
+    monkeypatch.setattr(
+        gitlab_adapter,
+        "normalize",
+        normalize_mock,
+    )
+
+    response = client.post(
+        "/ingest/gitlab",
+        json=load_payload("pipeline_failed.json"),
+    )
+
+    assert response.status_code == 413
+    normalize_mock.assert_not_called()
+
+
+def test_gitlab_authentication_before_size_validation(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(
+        settings,
+        "ingestion_max_body_bytes",
+        16,
+    )
+
+    response = client.post(
+        "/ingest/gitlab",
+        content=b"a" * 17,
+        headers={
+            "Content-Type": "application/json",
+            "X-Gitlab-Token": "wrong-token",
+        },
+    )
+
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Unauthorized"}

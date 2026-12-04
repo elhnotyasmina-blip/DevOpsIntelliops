@@ -1,7 +1,7 @@
 """Endpoints de collecte des événements DevSecOps."""
 
+import json
 from datetime import UTC, datetime
-from json import JSONDecodeError
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request
@@ -12,6 +12,7 @@ from app.agents.extraction.adapters.gitlab import GitLabAdapter
 from app.config import settings
 from app.contracts.event import Event
 from app.security.authentication import verify_shared_token
+from app.security.request_limits import read_bounded_body
 
 router = APIRouter(prefix="/ingest", tags=["Ingestion"])
 
@@ -54,10 +55,16 @@ async def receive_gitlab_event(
             detail="Unauthorized",
         )
 
-    # 3. Décodage provisoire du payload JSON
+    # 3. Lecture bornée du corps HTTP
+    body = await read_bounded_body(
+        request,
+        settings.ingestion_max_body_bytes,
+    )
+
+    # 4. Décodage provisoire du payload JSON
     try:
-        payload = await request.json()
-    except (JSONDecodeError, UnicodeDecodeError, RecursionError):
+        payload = json.loads(body)
+    except (ValueError, RecursionError):
         raise HTTPException(
             status_code=422,
             detail="Invalid JSON payload",
@@ -69,7 +76,7 @@ async def receive_gitlab_event(
             detail="Invalid GitLab payload",
         )
 
-    # 4. Construction du contexte de collecte
+    # 5. Construction du contexte de collecte
     reception_id = uuid4()
 
     context = CollectionContext(
@@ -78,7 +85,7 @@ async def receive_gitlab_event(
         trace_id=str(reception_id),
     )
 
-    # 5. Normalisation de l'événement
+    # 6. Normalisation de l'événement
     try:
         events = gitlab_adapter.normalize(payload, context)
     except ValueError:
