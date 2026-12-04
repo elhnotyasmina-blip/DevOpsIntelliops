@@ -148,15 +148,20 @@ def test_gitlab_repeated_event_stable_identity(client: TestClient):
 
 
 def test_gitlab_missing_body(client: TestClient):
-    response = client.post("/ingest/gitlab")
+    response = client.post(
+        "/ingest/gitlab",
+        headers={"Content-Type": "application/json"},
+    )
 
     assert response.status_code == 422
+    assert response.json() == {"detail": "Invalid JSON payload"}
 
 
 def test_gitlab_invalid_body_type(client: TestClient):
     response = client.post("/ingest/gitlab", json=["pipeline"])
 
     assert response.status_code == 422
+    assert response.json() == {"detail": "Invalid JSON payload"}
 
 
 def test_gitlab_malformed_json(client: TestClient):
@@ -470,3 +475,119 @@ def test_gitlab_authentication_before_size_validation(
 
     assert response.status_code == 401
     assert response.json() == {"detail": "Unauthorized"}
+
+
+# ============================================================
+# Tests de sécurité : validation JSON et type de contenu
+# ============================================================
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b'{"status":"failed","status":"success"}',
+        b'{"value":NaN}',
+        b'{"value":Infinity}',
+        b'{"value":1e999}',
+        b'{"message":"\xff"}',
+        b'{"message":"\\ud800"}',
+        b'{"child":' * 32 + b"{}" + b"}" * 32,
+        '{"value":1}'.encode("utf-16"),
+    ],
+)
+def test_gitlab_insecure_json_rejected(
+    client: TestClient,
+    body: bytes,
+):
+    response = client.post(
+        "/ingest/gitlab",
+        content=body,
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Invalid JSON payload"}
+
+
+@pytest.mark.parametrize(
+    "content_type",
+    [
+        "text/plain",
+        "application/xml",
+        "application/x-www-form-urlencoded",
+        "",
+    ],
+)
+def test_gitlab_unsupported_media_type(
+    client: TestClient,
+    content_type: str,
+):
+    response = client.post(
+        "/ingest/gitlab",
+        content=b"{}",
+        headers={"Content-Type": content_type},
+    )
+
+    assert response.status_code == 415
+    assert response.json() == {"detail": "Unsupported media type"}
+
+
+def test_gitlab_missing_content_type(client: TestClient):
+    response = client.post(
+        "/ingest/gitlab",
+        content=b"{}",
+    )
+
+    assert response.status_code == 415
+    assert response.json() == {"detail": "Unsupported media type"}
+
+
+def test_gitlab_json_with_charset(client: TestClient):
+    response = client.post(
+        "/ingest/gitlab",
+        content=json.dumps(
+            load_payload("pipeline_failed.json"),
+        ).encode("utf-8"),
+        headers={"Content-Type": "application/json; charset=utf-8"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["count"] == 1
+
+
+def test_gitlab_duplicate_content_type(client: TestClient):
+    response = client.post(
+        "/ingest/gitlab",
+        content=b"{}",
+        headers=[
+            ("Content-Type", "application/json"),
+            ("Content-Type", "text/plain"),
+        ],
+    )
+
+    assert response.status_code == 415
+    assert response.json() == {"detail": "Unsupported media type"}
+
+
+def test_gitlab_invalid_json_never_normalized(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    normalize_mock = Mock(
+        side_effect=AssertionError("Unexpected normalization"),
+    )
+
+    monkeypatch.setattr(
+        gitlab_adapter,
+        "normalize",
+        normalize_mock,
+    )
+
+    response = client.post(
+        "/ingest/gitlab",
+        content=b'{"value":NaN}',
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert response.status_code == 422
+    normalize_mock.assert_not_called()

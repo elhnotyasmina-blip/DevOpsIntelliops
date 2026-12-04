@@ -1,6 +1,5 @@
 """Endpoints de collecte des événements DevSecOps."""
 
-import json
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -12,6 +11,10 @@ from app.agents.extraction.adapters.gitlab import GitLabAdapter
 from app.config import settings
 from app.contracts.event import Event
 from app.security.authentication import verify_shared_token
+from app.security.json_validation import (
+    InvalidJsonPayload,
+    parse_json_object,
+)
 from app.security.request_limits import read_bounded_body
 
 router = APIRouter(prefix="/ingest", tags=["Ingestion"])
@@ -55,28 +58,35 @@ async def receive_gitlab_event(
             detail="Unauthorized",
         )
 
-    # 3. Lecture bornée du corps HTTP
+    # 3. Vérification du type de contenu
+    content_types = request.headers.getlist("Content-Type")
+
+    if (
+        len(content_types) != 1
+        or content_types[0].split(";", 1)[0].strip().lower()
+        != "application/json"
+    ):
+        raise HTTPException(
+            status_code=415,
+            detail="Unsupported media type",
+        )
+
+    # 4. Lecture bornée du corps HTTP
     body = await read_bounded_body(
         request,
         settings.ingestion_max_body_bytes,
     )
 
-    # 4. Décodage provisoire du payload JSON
+    # 5. Validation sécurisée du payload JSON
     try:
-        payload = json.loads(body)
-    except (ValueError, RecursionError):
+        payload = parse_json_object(body)
+    except InvalidJsonPayload:
         raise HTTPException(
             status_code=422,
             detail="Invalid JSON payload",
         ) from None
 
-    if not isinstance(payload, dict):
-        raise HTTPException(
-            status_code=422,
-            detail="Invalid GitLab payload",
-        )
-
-    # 5. Construction du contexte de collecte
+    # 6. Construction du contexte de collecte
     reception_id = uuid4()
 
     context = CollectionContext(
@@ -85,7 +95,7 @@ async def receive_gitlab_event(
         trace_id=str(reception_id),
     )
 
-    # 6. Normalisation de l'événement
+    # 7. Normalisation de l'événement
     try:
         events = gitlab_adapter.normalize(payload, context)
     except ValueError:
