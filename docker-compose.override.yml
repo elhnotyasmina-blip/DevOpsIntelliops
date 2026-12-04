@@ -53,6 +53,12 @@ services:
     environment: *backend-dev-env
     volumes: *backend-dev-volumes
 
+  backend-scheduler:
+    build:
+      target: development
+    environment: *backend-dev-env
+    volumes: *backend-dev-volumes
+
   agents-api:
     build:
       target: development
@@ -71,6 +77,14 @@ services:
 
   postgres:
     ports: ["127.0.0.1:${POSTGRES_PORT:-5432}:5432"]
+
+  # Dev : base integree (rien a creer), royaume reimporte depuis infra/keycloak/ a la creation
+  # du conteneur. Console d'administration : http://localhost:8180 (admin / admin).
+  # Les jetons pris depuis ta machine ont un autre emetteur (localhost:8180) que ceux des
+  # agents (keycloak:8080) : le backend ne les accepte pas, c'est voulu.
+  keycloak:
+    command: ["start-dev", "--import-realm"]
+    ports: ["127.0.0.1:${KEYCLOAK_PORT:-8180}:8080"]
 
   qdrant:
     ports: ["127.0.0.1:${QDRANT_PORT:-6333}:6333"]   # dashboard : http://localhost:6333/dashboard

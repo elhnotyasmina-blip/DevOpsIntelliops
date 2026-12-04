@@ -9,9 +9,8 @@ use Illuminate\Http\Request;
 /**
  * Simule un agent authentifie sur les routes internes.
  *
- * Remplace seulement la reconnaissance de l'agent (AgentAuthenticator) : le controle des
- * droits du middleware "agent.jwt" reste le vrai. Un test ecrit ainsi reste valable
- * quand la verification Keycloak remplacera la version provisoire.
+ * Remplace seulement la reconnaissance de l'agent (AgentAuthenticator, en vrai le JWT
+ * Keycloak) : le controle des droits du middleware "agent.jwt" reste le vrai.
  *
  *     $this->actingAsAgent(['events:write'])->postJson('/api/v1/internal/events', $evenement);
  */
@@ -20,7 +19,7 @@ trait InteractsWithAgents
     /**
      * @param  list<string>  $scopes  droits de l'agent simule
      */
-    protected function actingAsAgent(array $scopes = [], string $clientId = 'intelliops-agents'): static
+    protected function actingAsAgent(array $scopes = [], string $clientId = 'intelliops-agent-extraction'): static
     {
         $identity = new AgentIdentity($clientId, $scopes);
 

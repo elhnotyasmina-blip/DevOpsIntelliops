@@ -29,9 +29,76 @@ Toute évolution du contrat passe par une Merge Request relue par l'équipe back
 
 ## 4. Authentification
 
-- Les agents appellent uniquement l'API du backend, sous `/api/v1/internal/...`. Ils n'écrivent jamais dans sa base.
-- Chaque appel porte un **jeton de service**, distinct des jetons des utilisateurs. Sans jeton valide, le backend répond `401`. Un jeton d'utilisateur ne donne jamais accès à ces routes.
-- Chaque message reçu est enregistré dans le journal d'audit avec l'acteur `agent`.
+Décision et alternatives écartées : ADR 0004 (`docs/adr/0004-authentification-agents-keycloak.md`). Fonctionnement détaillé et procédures : `docs/architecture/keycloak.md`.
+
+### Où appeler
+
+- Les agents appellent uniquement l'API du backend, jamais sa base de données.
+- Adresse : **`http://backend-internal:8080/api/v1/internal/...`** (variable `BACKEND_API_URL`, fournie par Docker Compose). Ce conteneur n'existe que sur le réseau interne `backend-net` : le frontend et Internet ne peuvent pas le joindre, et le backend public ne connaît pas ces routes (`404`).
+
+### Avec quel jeton
+
+Chaque appel porte un **jeton d'accès (JWT) délivré par Keycloak**, dans l'en-tête `Authorization: Bearer <jeton>`.
+
+| Étape | Détail |
+|---|---|
+| Obtenir un jeton | `POST` vers `KEYCLOAK_TOKEN_URL` (fournie par Compose), corps `application/x-www-form-urlencoded` : `grant_type=client_credentials`, puis l'identifiant et le secret **de l'agent qui appelle** (tableau « Identités et droits » ci-dessous) |
+| Durée de vie | 5 minutes. Garder le jeton et le **réutiliser**, puis en redemander un environ 30 secondes avant son expiration (champ `expires_in` de la réponse) |
+| Si le backend répond `401` | Redemander un jeton **une seule fois** et réessayer ; si le `401` persiste, c'est un problème de configuration : ne pas insister |
+
+Le jeton n'est jamais écrit dans les logs, ni par les agents ni par le backend.
+
+### Ce que le backend vérifie
+
+Algorithme `RS256` uniquement, signature (clés publiques de Keycloak), expiration, émetteur (`iss`), destinataire `intelliops-backend` (`aud`), client autorisé (`azp`, une des identités ci-dessous), jeton d'accès (`typ` = `Bearer`), puis le **droit exigé par la route** (claim `scope`).
+
+### Identités et droits
+
+**Une identité Keycloak par agent**, chacune avec ses seuls droits (moindre privilège). Le journal d'audit sait ainsi exactement **quel agent** a envoyé chaque message, et un agent ne peut jamais faire le travail d'un autre (`403`). Droits déduits du diagramme de séquence général (numéros des étapes entre parenthèses).
+
+| Identité (`client_id`) | Variables Compose | Droits | Pour quoi |
+|---|---|---|---|
+| `intelliops-agent-extraction` (agent 1) | `AGENT_EXTRACTION_CLIENT_ID`, `AGENT_EXTRACTION_SECRET` | `events:write` | Envoyer un événement normalisé (4) |
+| `intelliops-agent-analysis` (agent 2) | `AGENT_ANALYSIS_CLIENT_ID`, `AGENT_ANALYSIS_SECRET` | `events:ignore`, `incidents:write` | Signaler un événement écarté (7, 8) ; envoyer l'incident et son analyse, y compris l'escalade vers un humain (18, 19) |
+| `intelliops-agent-notification` (agent 3) | `AGENT_NOTIFICATION_CLIENT_ID`, `AGENT_NOTIFICATION_SECRET` | `recipients:read`, `notifications:write` | Savoir qui prévenir (21) ; historiser chaque notification (24, 36-37, 41-42) |
+| `intelliops-orchestrator` (orchestrateur LangGraph) | `ORCHESTRATOR_CLIENT_ID`, `ORCHESTRATOR_SECRET` | `approvals:write`, `actions:report` | Demander une validation humaine (30) ; résultat d'une action automatique ou approuvée (28, 35) |
+
+| Droit | Route | État |
+|---|---|---|
+| `events:write` | `POST /api/v1/internal/events` | En cours de développement |
+| `events:ignore` | `POST /api/v1/internal/events/{id}/ignored` | À venir |
+| `incidents:write` | `POST /api/v1/internal/incidents` (message A) | À venir |
+| `recipients:read` | `GET /api/v1/internal/incidents/{id}/recipients` (message E) | À venir |
+| `notifications:write` | `POST /api/v1/internal/notifications` (message F) | À venir |
+| `approvals:write` | `POST /api/v1/internal/approvals` (message B) | À venir |
+| `actions:report` | `POST /api/v1/internal/actions` (message D, élargi aux actions automatiques) | À venir |
+
+**Aucun agent** ne peut décider d'une approbation (réservé à un humain du rôle responsable), changer un statut, ni gérer les utilisateurs, les sources ou les règles : ces routes ne sont pas sur `backend-internal`.
+
+**Pas de droit vers le backend, mais à prévoir :**
+- **Message C** (décision humaine, étapes 31 et 39) : c'est le **backend** qui appelle l'orchestrateur. L'API des agents devra vérifier un jeton du client `intelliops-backend` avec le droit `decisions:write`. À ajouter avec le message C.
+- **Sources → agent 1** (étape 1) : les outils (GitLab, Jenkins, Alertmanager…) ne savent pas demander un jeton Keycloak. La porte de l'agent 1 se protège par un secret de webhook ou une signature HMAC par source.
+
+**Limite connue (V1)** : les quatre identités tournent dans le même service Python, donc leurs secrets sont dans le même conteneur. La séparation protège contre les erreurs et les dérives d'un agent, et donne une traçabilité exacte ; la séparation complète viendra avec les services séparés de la V2.
+
+| Code | Signification |
+|---|---|
+| `401` | Jeton absent, invalide ou expiré |
+| `403` | Jeton valide, mais sans le droit exigé par la route |
+
+Un jeton d'utilisateur du tableau de bord (session Sanctum) ne donne jamais accès à ces routes.
+
+### Traçabilité
+
+Chaque message reçu est enregistré dans le journal d'audit avec l'acteur `agent` et l'identité authentifiée (`intelliops-agent-extraction`, `intelliops-orchestrator`…), jamais une valeur envoyée par l'agent, ainsi que le `trace_id` du message. Les agents n'écrivent jamais dans le journal eux-mêmes : c'est le backend qui audite chaque message reçu, et chaque décision humaine au moment où elle est prise. Le rôle PostgreSQL `agents` n'a d'ailleurs **aucun droit** sur le schéma `audit`.
+
+- Un agent reconnu qui appelle une route sans en avoir le droit (`403`) est tracé (`AGENT_SCOPE_DENIED`) : c'est le signe d'un bug ou d'un agent piégé.
+- Un appel sans jeton valide (`401`) n'est pas tracé dans le journal (seulement dans les logs) : n'importe qui peut en provoquer des milliers.
+- Pas de message accepté sans trace : si l'écriture dans le journal échoue, le backend répond `500` et l'agent réessaie (boîte d'envoi, section 5).
+
+- Les étapes **internes** des agents et de l'orchestrateur (nœuds LangGraph, appels au LLM, nouvelles tentatives) ne vont pas dans ce journal : l'équipe IA les garde dans ses propres traces, **avec le `trace_id` du message**. C'est ce `trace_id`, présent dans chaque ligne d'audit d'un agent, qui relie une action visible par l'administrateur à tout le raisonnement qui l'a produite.
+
+Noms des actions et règles : [`docs/architecture/audit.md`](architecture/audit.md).
 
 ## 5. Réponses du backend
 
@@ -158,7 +225,7 @@ Un agent n'envoie donc jamais un statut de traitement. S'il en envoie un, la val
 - `rag_sources` : uniquement des documents **réellement retrouvés** par le RAG.
 - Ce que fait le backend : il crée ou complète l'incident, enregistre l'analyse et fait passer les événements regroupés à `ANALYZED`.
 
-### Message B : demande d'approbation (agent 2 → backend)
+### Message B : demande d'approbation (orchestrateur → backend)
 
 `POST /api/v1/internal/approvals`
 
@@ -185,9 +252,9 @@ Quand l'analyse propose une **action sensible**, l'agent 2 demande une validatio
 - `expires_at` : sans décision avant cette date, la demande passe à `EXPIRED` et l'action n'est pas exécutée.
 - Seul un utilisateur du **rôle responsable** du type d'incident peut décider.
 
-### Message C : décision humaine (backend → agent 2)
+### Message C : décision humaine (backend → orchestrateur)
 
-Le backend appelle l'agent 2 pour **reprendre le traitement** mis en pause en attendant la décision.
+Le backend appelle l'orchestrateur pour **reprendre le traitement** mis en pause en attendant la décision. L'API des agents vérifie le jeton du client `intelliops-backend`, avec le droit `decisions:write` (section 4).
 
 ```json
 {
@@ -205,18 +272,25 @@ Le backend appelle l'agent 2 pour **reprendre le traitement** mis en pause en at
 - `status` : `APPROVED`, `REJECTED` ou `EXPIRED`.
 - Une décision ne sert **qu'une seule fois** : une décision déjà reçue ne relance jamais l'action une deuxième fois.
 - `REJECTED` ou `EXPIRED` : l'action n'est pas exécutée.
-- Adresse de l'agent 2 à définir avec l'équipe IA.
+- Adresse de l'orchestrateur à définir avec l'équipe IA.
 
-### Message D : résultat de l'action (agent 2 → backend)
+### Message D : résultat d'une action (orchestrateur → backend)
 
-Après une décision `APPROVED`, l'agent 2 exécute l'action puis envoie le résultat, que le backend enregistre dans le journal d'audit.
+`POST /api/v1/internal/actions` (droit `actions:report`)
+
+L'orchestrateur exécute une action puis envoie le résultat, que le backend enregistre dans le journal d'audit. Deux cas (diagramme de séquence) :
+- **action automatique** (lecture seule, étape 28) : pas de demande d'approbation, `approval_id` vaut `null` ;
+- **action approuvée** (étape 35) : `approval_id` est celui de la demande approuvée.
 
 ```json
 {
   "schema_version": "1.0",
   "id": "uuid du résultat",
   "trace_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
-  "approval_id": "uuid de la demande",
+  "incident_id": "uuid de l'incident",
+  "approval_id": "uuid de la demande, ou null pour une action automatique",
+  "action_type": "READ_LOGS",
+  "target": "backend",
   "status": "EXECUTED",
   "executed_at": "2026-10-05T10:15:30Z",
   "error": null
@@ -224,6 +298,7 @@ Après une décision `APPROVED`, l'agent 2 exécute l'action puis envoie le rés
 ```
 
 - `status` : `EXECUTED` ou `FAILED`. `error` est obligatoire si `FAILED`.
+- Une action automatique est forcément en **lecture seule** (`READ_STATUS`, `READ_LOGS`) ; toute autre action exige une approbation.
 - Une action qui a échoué n'est **jamais** relancée automatiquement.
 
 ## 10. Agent 3 (proposition du backend, à compléter par l'équipe IA)
@@ -322,7 +397,7 @@ Réponse du backend :
 
 | Tâche | Quand |
 |---|---|
-| Jeton de service (middleware) pour les routes `/api/v1/internal/...` | Maintenant |
+| ~~Jeton de service (middleware) pour les routes `/api/v1/internal/...`~~ ✅ Fait : conteneur `backend-internal` + JWT Keycloak (section 4) | — |
 | Route `POST /api/v1/internal/events` : validation, recherche de la source, doublons, réponses de la section 5 | Maintenant |
 | Validation de `component` : minuscules, chiffres et tirets, **ou** `UNKNOWN` | Avec la route |
 | Table des événements rejetés, avec la raison du refus | Plus tard |
@@ -338,9 +413,10 @@ Réponse du backend :
 | Écrire les types d'incident en MAJUSCULES (`BACKEND`, `INFRASTRUCTURE`…) dans `app/catalogue/models.py`, `components.yaml`, les tests du catalogue et l'ADR 0002 | Maintenant : sinon le backend refusera les incidents |
 | Agent 1 : `component = UNKNOWN` et `payload.component_raw` quand le nom n'est pas dans le catalogue | Maintenant |
 | Agent 2 : règles de la section « Ce que fait l'agent 2 avec un composant `UNKNOWN` » | Maintenant |
-| Ajouter `BACKEND_API_URL` et le jeton de service dans `app/config.py`, puis le client HTTP qui envoie les événements | Maintenant |
+| Lire dans `app/config.py` les variables fournies par Compose (`BACKEND_API_URL`, `KEYCLOAK_TOKEN_URL`, et pour chaque agent et l'orchestrateur son `*_CLIENT_ID` et son `*_SECRET`), obtenir et renouveler le jeton **de l'identité qui appelle** (section 4), puis le client HTTP qui envoie les événements | Maintenant |
 | **Décider les champs de l'agent 2** et les ajouter dans votre contrat (`agents/app/contracts/`). La section 9 est une proposition du backend : leur contenu est votre décision | Prochaine étape du contrat |
-| Indiquer l'adresse de l'agent 2 qui reçoit la décision humaine (message C) | Avec la section 9 |
+| Indiquer l'adresse de l'orchestrateur qui reçoit la décision humaine (message C), et y vérifier le jeton du client `intelliops-backend` (droit `decisions:write`) | Avec la section 9 |
+| Garder les étapes internes de LangGraph (nœuds, appels au LLM, tentatives) dans vos logs ou traces **avec le `trace_id`** de chaque message, pour pouvoir les relier au journal d'audit (section 4, Traçabilité) | Avec les agents |
 | **Décider les champs de l'agent 3** et les ajouter dans votre contrat (`agents/app/contracts/`). La section 10 (partage des rôles et champs) est une proposition du backend | Après l'agent 2 |
 
 ### Toute l'équipe
@@ -348,4 +424,6 @@ Réponse du backend :
 | Tâche | Quand |
 |---|---|
 | Le catalogue des composants décrit l'application **surveillée** : décider laquelle, et en faire une configuration fournie par chaque déploiement (le fichier actuel devient un exemple) | Avec l'équipe IA |
+| **Journal d'audit** : écrire avec `AuditTrail` / `AuditRecord` (l'ancien `AuditLogger` n'existe plus), noms d'actions en MAJUSCULES déclarés dans `AuditAction`. Mettre à jour la base de développement avec `make db-init` (les agents perdent leurs droits sur le journal, nouvelles règles). Guide : `docs/architecture/audit.md` | Après la fusion |
+| **Installer la nouvelle dépendance du backend** (`firebase/php-jwt`, vérification des JWT) dans le volume Docker : `docker compose exec backend composer install`. Le volume `vendor` ne se met pas à jour tout seul : sans cette commande, `backend-internal` échoue au premier appel d'un agent. Erreur de certificat (Avast…) : voir `docs/architecture/keycloak.md` | Une fois, après la fusion de Keycloak |
 | **Supprimer les anciennes données de démo.** Le seeder de démo (`DemoScenarioSeeder`, ajouté le 25 novembre) est retiré : le seeding ne crée plus que les comptes, les sources et les règles de notification. **Pourquoi** : des données de démo servent de modèle (l'équipe frontend construit ses écrans dessus). Elles doivent donc respecter **tous** les champs du contrat. Celles-ci ne le font plus : identifiant `EVT-00125` au lieu d'un UUID, pas de `trace_id`, action d'approbation en texte libre au lieu d'un `action_type`, pas de `needs_review` ni d'`expires_at`… Et on ne peut pas encore les corriger, puisque les champs de l'incident, de l'analyse, de l'approbation et de la notification attendent la décision de l'équipe IA (sections 9 et 10). Mais l'événement `EVT-00125`, son incident, son analyse et son approbation **restent dans la base de chacun**. Pour les supprimer : `docker compose up -d postgres`, puis `cd backend` et `php artisan migrate:fresh --seed`. ⚠️ Cette commande efface toutes les données de développement : les comptes et la configuration sont recréés, le reste est perdu | Une fois, après la fusion |

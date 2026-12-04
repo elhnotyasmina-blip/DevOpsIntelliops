@@ -41,10 +41,24 @@ services:
       resources:
         limits: { cpus: "0.5", memory: 512m }
 
+  backend-scheduler:
+    <<: *hardening
+    environment:
+      LARAVEL_CACHE: "true"
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 256m }
+
   agents-api:
     <<: *hardening
     read_only: true
     tmpfs: [/tmp]
+    # Un secret par identite Keycloak (agents 1, 2, 3 et orchestrateur), obligatoires
+    environment: &agents-prod-secrets
+      AGENT_EXTRACTION_SECRET: ${AGENT_EXTRACTION_SECRET:?AGENT_EXTRACTION_SECRET manquant dans .env (make agent-secret)}
+      AGENT_ANALYSIS_SECRET: ${AGENT_ANALYSIS_SECRET:?AGENT_ANALYSIS_SECRET manquant dans .env (make agent-secret)}
+      AGENT_NOTIFICATION_SECRET: ${AGENT_NOTIFICATION_SECRET:?AGENT_NOTIFICATION_SECRET manquant dans .env (make agent-secret)}
+      ORCHESTRATOR_SECRET: ${ORCHESTRATOR_SECRET:?ORCHESTRATOR_SECRET manquant dans .env (make agent-secret)}
     deploy:
       resources:
         limits: { cpus: "1.0", memory: 1g }
@@ -53,12 +67,56 @@ services:
     <<: *hardening
     read_only: true
     tmpfs: [/tmp]
+    environment: *agents-prod-secrets
     deploy:
       resources:
         limits: { cpus: "1.0", memory: 1g }
 
   postgres:
     restart: unless-stopped
+
+  # Base PostgreSQL dediee a Keycloak (ADR 0004) : separee de la base de l'application,
+  # sur un reseau a elle, joignable par Keycloak seulement.
+  # En dev, Keycloak utilise sa base integree : ce service n'existe qu'en production.
+  keycloak-db:
+    <<: *hardening
+    image: postgres:16.16-alpine
+    environment:
+      POSTGRES_USER: keycloak
+      POSTGRES_DB: keycloak
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?KEYCLOAK_DB_PASSWORD manquant dans .env (make agent-secret)}
+    volumes:
+      - keycloak_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 512m }
+    networks: [keycloak-db-net]
+
+  # Emetteur fixe des jetons, console d'administration jamais publiee
+  keycloak:
+    <<: *hardening
+    environment:
+      KC_HOSTNAME: http://keycloak:8080
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?KEYCLOAK_DB_PASSWORD manquant dans .env (make agent-secret)}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD manquant dans .env}
+      <<: *agents-prod-secrets
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1g }
+    # backend-net pour les agents et le backend, keycloak-db-net pour sa base
+    networks: [backend-net, keycloak-db-net]
 
   qdrant:
     restart: unless-stopped
@@ -72,3 +130,11 @@ services:
   grafana:
     restart: unless-stopped
     ports: ["${GRAFANA_PORT:-3000}:3000"]
+
+networks:
+  # Keycloak <-> sa base uniquement, sans sortie vers l'exterieur
+  keycloak-db-net:
+    internal: true
+
+volumes:
+  keycloak_pgdata:

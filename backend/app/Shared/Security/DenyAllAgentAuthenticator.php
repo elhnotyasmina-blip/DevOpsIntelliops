@@ -5,8 +5,9 @@ namespace App\Shared\Security;
 use Illuminate\Http\Request;
 
 /**
- * PROVISOIRE, ferme par defaut : aucun agent n'est reconnu tant que la verification
- * des JWT Keycloak (ticket API-3) n'est pas en place. Les routes internes repondent 401.
+ * Ferme par defaut : aucun agent n'est reconnu, les routes internes repondent 401.
+ * Utilise quand l'emetteur Keycloak n'est pas configure (voir AppServiceProvider) :
+ * un oubli de configuration ferme les routes internes au lieu de les ouvrir.
  */
 final class DenyAllAgentAuthenticator implements AgentAuthenticator
 {
