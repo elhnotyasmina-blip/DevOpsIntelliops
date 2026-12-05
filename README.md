@@ -59,7 +59,7 @@ Une seule instance PostgreSQL et une seule base (`POSTGRES_DB`), avec **un role 
 Chaque role ne voit que son schema : pas de collision de tables, pas d'acces croise. Les services echangent leurs donnees par API (`BACKEND_API_URL`, `AGENTS_API_URL`), jamais par la base.
 Roles et schemas sont crees par `infra/postgres/init/` a la premiere initialisation du volume ; sur un volume existant : `make db-init`.
 
-**Journal d'audit** (`audit.audit_logs`, cree par `infra/postgres/init/02-audit.sql`) : appartient a l'administrateur ; `backend` et `agents` peuvent seulement **ajouter et lire** (UPDATE, DELETE, TRUNCATE refuses). Chaque ligne est chainee a la precedente par une empreinte SHA-256 : `select * from audit.verify_chain();` liste les lignes falsifiees (aucune ligne = journal intact).
+**Journal d'audit** (`audit.audit_logs`, cree par `infra/postgres/init/02-audit.sql`) : appartient a l'administrateur ; `backend` peut seulement **ajouter et lire** ; `agents` n'a aucun acces au journal (UPDATE, DELETE, TRUNCATE refuses). Chaque ligne est chainee a la precedente par une empreinte SHA-256 : `select * from audit.verify_chain();` liste les lignes falsifiees (aucune ligne = journal intact).
 
 **Donnees de dev** : en dev, `docker compose up` lance les migrations **et** les seeders (idempotents, refuses en production). Comptes crees, mot de passe `password` :
 
@@ -85,6 +85,14 @@ make test            # les 3 composants via leur cible Docker "test", + la base
 make test-backend    # ou un seul
 make test-db         # base PostgreSQL (journal d'audit) sur un PostgreSQL jetable
 ```
+**Tests Backend** : `make test-backend` cree automatiquement un PostgreSQL
+jetable sur un reseau Docker isole, initialise avec les scripts
+`infra/postgres/init`, comme en production. La chaine qualite execute Pint,
+PHPStan, Deptrac et PHPUnit. Le rapport de couverture est disponible dans
+`reports/backend/coverage.xml`. Les conteneurs, volumes anonymes et reseau
+temporaires sont supprimes en fin d'execution, meme en cas d'echec.
+La base de developpement reste intacte et aucune configuration PostgreSQL
+manuelle n'est necessaire.
 La CI GitLab suit la meme chaine pour chaque composant, independante des autres :
 
 ```
@@ -102,7 +110,9 @@ lint ─► test ─► build ─► scan ─► publish      + audit des depend
 | `publish` | Tag `dev` / `latest` / version sur l'image deja testee (branches `dev`, `main`, tags git) |
 
 Fichiers : `.gitlab-ci.yml` (point d'entree) et `ci/` (`templates.yml`, un fichier par composant, `global.yml`).
-Un composant ne passe dans le pipeline que si son dossier a change. Un pipeline programme hebdomadaire (CI/CD > Schedules) relance audits et Trivy.
+Les jobs des composants se declenchent selon les fichiers modifies.
+Les tests Backend se declenchent aussi lors de modifications du script
+`scripts/test-backend.sh`, de `infra/postgres/init` ou de `docker-compose.yml`. Un pipeline programme hebdomadaire (CI/CD > Schedules) relance audits et Trivy.
 
 ## Documentation et contrat API
 

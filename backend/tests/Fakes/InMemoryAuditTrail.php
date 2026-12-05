@@ -10,7 +10,7 @@ use PHPUnit\Framework\Assert;
 use RuntimeException;
 
 /**
- * Journal d'audit en memoire pour les tests PHP (SQLite n'a pas le schema "audit").
+ * Journal d'audit en memoire pour isoler les tests metier.
  * Installe pour chaque test par Tests\TestCase : $this->audit.
  *
  *     $this->audit->assertRecorded(AuditAction::UserLogout, fn (AuditRecord $r) => $r->actorId === '1');

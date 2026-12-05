@@ -68,7 +68,7 @@ test-db: ## Tests de la base (journal d'audit) sur un PostgreSQL jetable
 
 test-backend: ## Pint + PHPStan + Deptrac + PHPUnit
 	docker build --target test -t intelliops/backend:test backend
-	docker run --rm intelliops/backend:test
+	sh scripts/test-backend.sh intelliops/backend:test
 
 test-frontend: ## ESLint + Prettier + tsc + Vitest
 	docker build --target test -t intelliops/frontend:test frontend
