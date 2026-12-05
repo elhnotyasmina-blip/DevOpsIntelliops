@@ -20,6 +20,8 @@ servers:
 tags:
   - name: Authentication
     description: User authentication and password management
+  - name: Users
+    description: User account management. ADMIN only.
   - name: Audit
     description: >
       Audit log consultation. ADMIN only (gate view-audit), READ ONLY: there is no
@@ -59,7 +61,76 @@ paths:
           description: CSRF cookies initialized successfully.
         '500':
           $ref: '#/components/responses/InternalServerError'
-
+  /api/v1/users:
+    get:
+      tags:
+        - Users
+      summary: List users
+      operationId: listUsers
+      description: >
+        Returns a paginated list of users. ADMIN only.
+        Supports case-insensitive search by name or email,
+        filtering by role and status, and sorting.
+        Global counts are independent of the applied filters.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: search
+          in: query
+          description: Case-insensitive search by name or email.
+          schema:
+            type: string
+            maxLength: 255
+        - name: role
+          in: query
+          description: Filter by role. NONE selects users without a role.
+          schema:
+            type: string
+            enum: [ADMIN, BACKEND, FRONTEND, DEVOPS, SECURITY, SYSADMIN, AI, NONE]
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/UserStatus'
+        - name: sort_by
+          in: query
+          description: Users who have never logged in appear last when sorting by last_login_at.
+          schema:
+            type: string
+            enum: [name, created_at, last_login_at]
+            default: created_at
+        - name: sort_direction
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - name: per_page
+          in: query
+          schema:
+            type: integer
+            enum: [10, 25, 50]
+            default: 10
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+      responses:
+        '200':
+          description: Users retrieved successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   /api/v1/users/login:
     post:
       tags:
@@ -566,7 +637,96 @@ components:
         updated_at:
           type: [string, "null"]
           format: date-time
+    UserRole:
+      type: string
+      enum: [ADMIN, BACKEND, FRONTEND, DEVOPS, SECURITY, SYSADMIN, AI]
 
+    UserStatus:
+      type: string
+      enum: [ACTIVE, PENDING, INACTIVE]
+
+    UserListItem:
+      type: object
+      required: [id, name, email, role, status, created_at, last_login_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 12
+        name:
+          type: string
+          maxLength: 255
+          example: Ahmed Amine
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          example: ahmed@example.com
+        role:
+          oneOf:
+            - $ref: '#/components/schemas/UserRole'
+            - type: "null"
+        status:
+          $ref: '#/components/schemas/UserStatus'
+        created_at:
+          type: [string, "null"]
+          format: date-time
+          description: Account creation date in UTC.
+        last_login_at:
+          type: [string, "null"]
+          format: date-time
+          description: Last successful login in UTC, when recorded.
+
+    UserListResponse:
+      type: object
+      required: [data, meta, counts]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserListItem'
+        meta:
+          type: object
+          required: [current_page, per_page, total, last_page]
+          properties:
+            current_page:
+              type: integer
+              minimum: 1
+              example: 1
+            per_page:
+              type: integer
+              enum: [10, 25, 50]
+              example: 10
+            total:
+              type: integer
+              minimum: 0
+              description: Total number of users matching the filters.
+              example: 15
+            last_page:
+              type: integer
+              minimum: 1
+              example: 2
+        counts:
+          type: object
+          description: Global user counts, independent of search and filters.
+          required: [total, active, pending, inactive]
+          properties:
+            total:
+              type: integer
+              minimum: 0
+              example: 20
+            active:
+              type: integer
+              minimum: 0
+              example: 15
+            pending:
+              type: integer
+              minimum: 0
+              example: 3
+            inactive:
+              type: integer
+              minimum: 0
+              example: 2
     LoginRequest:
       type: object
       required:
