@@ -33,10 +33,7 @@ async def test_envoi_reussi_des_premiere_tentative(notification):
     channel = AsyncMock(spec=NotificationChannel)
     channel.send.return_value = True
 
-    router = NotificationRouter(
-        channels={Channel.EMAIL: channel}
-    )
-
+    router = NotificationRouter(channels={Channel.EMAIL: channel})
     result = await router.send(notification)
 
     assert result.delivery_status == DeliveryStatus.SENT
@@ -54,7 +51,6 @@ async def test_trois_tentatives_apres_trois_echecs(notification):
         channels={Channel.EMAIL: channel},
         retry_delays=(0, 0),
     )
-
     result = await router.send(notification)
 
     assert result.delivery_status == DeliveryStatus.FAILED
@@ -71,7 +67,6 @@ async def test_reussite_a_la_deuxieme_tentative(notification):
         channels={Channel.EMAIL: channel},
         retry_delays=(0, 0),
     )
-
     result = await router.send(notification)
 
     assert result.delivery_status == DeliveryStatus.SENT
@@ -82,7 +77,6 @@ async def test_reussite_a_la_deuxieme_tentative(notification):
 @pytest.mark.asyncio
 async def test_canal_non_configure(notification):
     router = NotificationRouter(channels={})
-
     result = await router.send(notification)
 
     assert result.delivery_status == DeliveryStatus.FAILED
@@ -111,6 +105,7 @@ async def test_delais_croissants_entre_les_tentatives(notification):
     assert mock_sleep.await_args_list[0].args == (1.0,)
     assert mock_sleep.await_args_list[1].args == (2.0,)
 
+
 @pytest.mark.asyncio
 async def test_exception_pendant_envoi(notification):
     channel = AsyncMock(spec=NotificationChannel)
@@ -123,9 +118,64 @@ async def test_exception_pendant_envoi(notification):
         channels={Channel.EMAIL: channel},
         retry_delays=(0, 0),
     )
-
     result = await router.send(notification)
 
     assert result.delivery_status == DeliveryStatus.SENT
     assert result.attempts == 2
     assert channel.send.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_fallback_immediat_pour_incident_critique(notification):
+    primary = AsyncMock(spec=NotificationChannel)
+    primary.send.return_value = False
+
+    secondary = AsyncMock(spec=NotificationChannel)
+    secondary.send.return_value = True
+
+    router = NotificationRouter(
+        channels={
+            Channel.EMAIL: primary,
+            Channel.TEAMS: secondary,
+        },
+        fallback_channels={Channel.EMAIL: Channel.TEAMS},
+    )
+
+    result = await router.send(
+        notification,
+        criticality="CRITICAL",
+    )
+
+    assert primary.send.await_count == 1
+    assert secondary.send.await_count == 1
+    assert result.channel == Channel.TEAMS
+    assert result.attempts == 2
+    assert result.delivery_status == DeliveryStatus.FALLBACK_SENT
+    assert result.sent_at is not None
+
+
+@pytest.mark.asyncio
+async def test_fallback_echoue(notification):
+    primary = AsyncMock(spec=NotificationChannel)
+    primary.send.return_value = False
+
+    secondary = AsyncMock(spec=NotificationChannel)
+    secondary.send.return_value = False
+
+    router = NotificationRouter(
+        channels={
+            Channel.EMAIL: primary,
+            Channel.TEAMS: secondary,
+        },
+        fallback_channels={Channel.EMAIL: Channel.TEAMS},
+    )
+
+    result = await router.send(
+        notification,
+        criticality="CRITICAL",
+    )
+
+    assert primary.send.await_count == 1
+    assert secondary.send.await_count == 1
+    assert result.attempts == 2
+    assert result.delivery_status == DeliveryStatus.FAILED
