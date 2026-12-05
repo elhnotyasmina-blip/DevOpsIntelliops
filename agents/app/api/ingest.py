@@ -1,16 +1,18 @@
 """Endpoints de collecte des événements DevSecOps."""
 
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+from psycopg import InterfaceError, OperationalError
 from pydantic import BaseModel
 
-from app.agents.extraction.adapters.base import CollectionContext
-from app.agents.extraction.adapters.gitlab import GitLabAdapter
 from app.config import settings
-from app.contracts.event import Event
+from app.contracts.event import Source
+from app.inbox_outbox.inbox import enqueue
 from app.security.authentication import verify_shared_token
+from app.security.delivery_identity import gitlab_delivery_key
 from app.security.gitlab_sanitizer import sanitize_gitlab
 from app.security.json_validation import (
     InvalidJsonPayload,
@@ -21,23 +23,28 @@ from app.security.request_limits import read_bounded_body
 
 router = APIRouter(prefix="/ingest", tags=["Ingestion"])
 
-gitlab_adapter = GitLabAdapter()
-
 
 class IngestionResponse(BaseModel):
-    """Résultat provisoire de la normalisation synchrone."""
+    """Confirmation de la réception durable d'une livraison."""
 
     status: str
     source: str
-    count: int
-    events: list[Event]
+    inbox_id: UUID
+    trace_id: UUID
+    duplicate: bool
 
 
-@router.post("/gitlab", response_model=IngestionResponse)
+@router.post(
+    "/gitlab",
+    response_model=IngestionResponse,
+    status_code=202,
+)
 async def receive_gitlab_event(
     request: Request,
 ) -> IngestionResponse:
-    """Authentifie, assainit et normalise un événement GitLab."""
+    """Authentifie, assainit et persiste une livraison GitLab."""
+
+    received_at = datetime.now(UTC)
 
     # 1. Vérification de la configuration serveur
     expected_token = settings.gitlab_webhook_token
@@ -100,28 +107,36 @@ async def receive_gitlab_event(
             detail="Invalid GitLab event",
         ) from None
 
-    # 8. Construction du contexte de collecte
-    reception_id = uuid4()
-
-    context = CollectionContext(
-        collected_at=datetime.now(UTC),
-        raw_ref=f"transient:{reception_id}",
-        trace_id=str(reception_id),
-        secret_redacted=was_redacted,
-    )
-
-    # 9. Normalisation de l'événement
+    # 8. Identification de la livraison
     try:
-        events = gitlab_adapter.normalize(payload, context)
+        dedup_key = gitlab_delivery_key(request.headers)
     except ValueError:
         raise HTTPException(
             status_code=422,
-            detail="Invalid GitLab event",
+            detail="Invalid delivery identifier",
         ) from None
 
+    # 9. Persistance durable dans l'Inbox
+    try:
+        result = await run_in_threadpool(
+            enqueue,
+            source=Source.GITLAB,
+            dedup_key=dedup_key,
+            payload=payload,
+            secret_redacted=was_redacted,
+            received_at=received_at,
+        )
+    except (OperationalError, InterfaceError):
+        raise HTTPException(
+            status_code=503,
+            detail="Inbox temporarily unavailable",
+        ) from None
+
+    # 10. Confirmation de réception
     return IngestionResponse(
-        status="normalized" if events else "ignored",
+        status="accepted",
         source="gitlab",
-        count=len(events),
-        events=events,
+        inbox_id=result.id,
+        trace_id=result.trace_id,
+        duplicate=not result.created,
     )

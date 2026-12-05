@@ -1,7 +1,7 @@
 """Sélection et validation des champs GitLab autorisés."""
 
 import re
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 ALLOWED_STATUSES = frozenset({
@@ -67,7 +67,7 @@ def safe_date(value: Any) -> str | None:
     if value is None or value == "":
         return None
 
-    if not isinstance(value, str):
+    if not isinstance(value, str) or "\x00" in value:
         raise ValueError("Invalid GitLab timestamp")
 
     try:
@@ -81,6 +81,8 @@ def safe_date(value: Any) -> str | None:
 
             if timestamp.utcoffset() is None:
                 raise ValueError("Missing timezone")
+
+            timestamp.astimezone(UTC)
 
     except (ValueError, OverflowError):
         raise ValueError(

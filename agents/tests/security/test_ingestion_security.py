@@ -2,12 +2,15 @@
 
 from copy import deepcopy
 from typing import Any
+from unittest.mock import Mock
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from app.config import settings
+from app.inbox_outbox.models import EnqueueResult
 from app.main import app
 from app.security.gitlab_sanitizer import sanitize_gitlab
 from app.security.redaction import (
@@ -53,6 +56,23 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         headers={"X-Gitlab-Token": TEST_TOKEN},
     )
 
+@pytest.fixture
+def enqueue_mock(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    """Simule la persistance des livraisons dans l'Inbox."""
+    repository = Mock(
+        return_value=EnqueueResult(
+            id=uuid4(),
+            trace_id=uuid4(),
+            created=True,
+        ),
+    )
+
+    monkeypatch.setattr(
+        "app.api.ingest.enqueue",
+        repository,
+    )
+
+    return repository
 
 # ============================================================
 # 1. Masquage des secrets
@@ -277,7 +297,15 @@ def test_invalid_duration(
 
 @pytest.mark.parametrize(
     "value",
-    ["invalid", "2026-02-30T10:00:00Z", "2026-12-01T10:00:00", 123],
+    [
+        "invalid",
+        "2026-02-30T10:00:00Z",
+        "2026-12-01T10:00:00",
+        123,
+        "2026-12-01\x0010:00:00Z",
+        "0001-01-01T00:00:00+01:00",
+        "9999-12-31T23:59:59-01:00",
+    ],
 )
 def test_invalid_date_rejected(
     pipeline: dict[str, Any],
@@ -328,6 +356,7 @@ def test_invalid_status(
         sanitize_gitlab(pipeline)
 
 
+
 # ============================================================
 # 3. Intégration HTTP
 # ============================================================
@@ -336,6 +365,7 @@ def test_invalid_status(
 def test_http_secret_redacted(
     client: TestClient,
     pipeline: dict[str, Any],
+    enqueue_mock: Mock,
 ) -> None:
     pipeline["object_attributes"]["ref"] = (
         f"token={FAKE_VALUE}"
@@ -346,18 +376,24 @@ def test_http_secret_redacted(
         json=pipeline,
     )
 
-    assert response.status_code == 200
+    assert response.status_code == 202
 
-    event = response.json()["events"][0]
+    enqueue_mock.assert_called_once()
+    arguments = enqueue_mock.call_args.kwargs
+    stored_payload = arguments["payload"]
 
-    assert event["payload"]["branch"] == f"token={SECRET_MASK}"
-    assert "SECRET_REDACTED" in event["flags"]
+    assert stored_payload["object_attributes"]["ref"] == (
+        f"token={SECRET_MASK}"
+    )
+    assert arguments["secret_redacted"] is True
+    assert FAKE_VALUE not in str(stored_payload)
     assert FAKE_VALUE not in response.text
 
 
 def test_http_removed_secret_flag_preserved(
     client: TestClient,
     pipeline: dict[str, Any],
+    enqueue_mock: Mock,
 ) -> None:
     pipeline["token"] = FAKE_VALUE
 
@@ -366,18 +402,22 @@ def test_http_removed_secret_flag_preserved(
         json=pipeline,
     )
 
-    assert response.status_code == 200
+    assert response.status_code == 202
 
-    event = response.json()["events"][0]
+    enqueue_mock.assert_called_once()
+    arguments = enqueue_mock.call_args.kwargs
+    stored_payload = arguments["payload"]
 
-    assert "SECRET_REDACTED" in event["flags"]
-    assert "token" not in event["payload"]
+    assert arguments["secret_redacted"] is True
+    assert "token" not in stored_payload
+    assert FAKE_VALUE not in str(stored_payload)
     assert FAKE_VALUE not in response.text
 
 
 def test_http_unknown_field_removed(
     client: TestClient,
     pipeline: dict[str, Any],
+    enqueue_mock: Mock,
 ) -> None:
     pipeline["object_attributes"]["unexpected"] = FAKE_VALUE
 
@@ -386,14 +426,22 @@ def test_http_unknown_field_removed(
         json=pipeline,
     )
 
-    assert response.status_code == 200
+    assert response.status_code == 202
+
+    enqueue_mock.assert_called_once()
+    arguments = enqueue_mock.call_args.kwargs
+    stored_payload = arguments["payload"]
+
+    assert "unexpected" not in stored_payload["object_attributes"]
+    assert arguments["secret_redacted"] is False
+    assert FAKE_VALUE not in str(stored_payload)
     assert FAKE_VALUE not in response.text
-    assert response.json()["events"][0]["flags"] == []
 
 
 def test_http_invalid_date_rejected(
     client: TestClient,
     pipeline: dict[str, Any],
+    enqueue_mock: Mock,
 ) -> None:
     pipeline["object_attributes"]["finished_at"] = "invalid"
 
@@ -405,10 +453,13 @@ def test_http_invalid_date_rejected(
     assert response.status_code == 422
     assert response.json()["detail"] == "Invalid GitLab event"
 
+    enqueue_mock.assert_not_called()
 
-def test_http_combined_flags(
+
+def test_http_missing_date_and_secret_redaction(
     client: TestClient,
     pipeline: dict[str, Any],
+    enqueue_mock: Mock,
 ) -> None:
     del pipeline["object_attributes"]["finished_at"]
     pipeline["token"] = FAKE_VALUE
@@ -418,19 +469,23 @@ def test_http_combined_flags(
         json=pipeline,
     )
 
-    assert response.status_code == 200
+    assert response.status_code == 202
 
-    flags = response.json()["events"][0]["flags"]
+    enqueue_mock.assert_called_once()
+    arguments = enqueue_mock.call_args.kwargs
+    stored_payload = arguments["payload"]
 
-    assert set(flags) == {
-        "SECRET_REDACTED",
-        "TIMESTAMP_ESTIMATED",
-    }
+    assert stored_payload["object_attributes"]["finished_at"] is None
+    assert arguments["secret_redacted"] is True
+    assert arguments["received_at"].utcoffset() is not None
+    assert "token" not in stored_payload
+    assert FAKE_VALUE not in str(stored_payload)
 
 
 def test_http_invalid_optional_field(
     client: TestClient,
     pipeline: dict[str, Any],
+    enqueue_mock: Mock,
 ) -> None:
     pipeline["object_attributes"]["ref"] = {
         "unexpected": FAKE_VALUE,
@@ -441,16 +496,20 @@ def test_http_invalid_optional_field(
         json=pipeline,
     )
 
-    assert response.status_code == 200
+    assert response.status_code == 202
 
-    event = response.json()["events"][0]
+    enqueue_mock.assert_called_once()
+    arguments = enqueue_mock.call_args.kwargs
+    stored_payload = arguments["payload"]
 
-    assert event["payload"]["branch"] is None
+    assert stored_payload["object_attributes"]["ref"] is None
+    assert FAKE_VALUE not in str(stored_payload)
     assert FAKE_VALUE not in response.text
 
 
 def test_http_job_secret_redacted(
     client: TestClient,
+    enqueue_mock: Mock,
 ) -> None:
     payload = {
         "object_kind": "build",
@@ -469,12 +528,15 @@ def test_http_job_secret_redacted(
         json=payload,
     )
 
-    assert response.status_code == 200
+    assert response.status_code == 202
 
-    event = response.json()["events"][0]
+    enqueue_mock.assert_called_once()
+    arguments = enqueue_mock.call_args.kwargs
+    stored_payload = arguments["payload"]
 
-    assert event["payload"]["failure_reason"] == (
+    assert stored_payload["build_failure_reason"] == (
         f"password={SECRET_MASK}"
     )
-    assert "SECRET_REDACTED" in event["flags"]
+    assert arguments["secret_redacted"] is True
+    assert FAKE_VALUE not in str(stored_payload)
     assert FAKE_VALUE not in response.text

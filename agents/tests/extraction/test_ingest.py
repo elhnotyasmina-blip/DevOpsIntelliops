@@ -4,20 +4,36 @@ import json
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from psycopg import InterfaceError, OperationalError
 from pydantic import SecretStr
 
-from app.api.ingest import gitlab_adapter
 from app.config import settings
-from app.contracts.event import Event
+from app.contracts.event import Source
+from app.inbox_outbox.models import EnqueueResult
 from app.main import app
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures" / "gitlab"
 
 # Secret fictif réservé aux tests.
 TEST_TOKEN = "test-token"  # noqa: S105
+
+
+@pytest.fixture(autouse=True)
+def enqueue_mock(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    """Simule le repository PostgreSQL pour les tests HTTP."""
+    repository = Mock(
+        return_value=EnqueueResult(
+            id=uuid4(),
+            trace_id=uuid4(),
+            created=True,
+        ),
+    )
+    monkeypatch.setattr("app.api.ingest.enqueue", repository)
+    return repository
 
 
 @pytest.fixture
@@ -45,106 +61,108 @@ def load_payload(filename: str) -> dict[str, Any]:
 
 
 # ============================================================
-# Tests de normalisation existants
+# Tests de réception et de persistance des livraisons
 # ============================================================
 
 
-def test_gitlab_pipeline_normalized(client: TestClient):
-    payload = load_payload("pipeline_failed.json")
-
-    response = client.post("/ingest/gitlab", json=payload)
-
-    assert response.status_code == 200
-
-    body = response.json()
-
-    assert body["status"] == "normalized"
-    assert body["source"] == "gitlab"
-    assert body["count"] == 1
-    assert len(body["events"]) == 1
-
-    event = Event.model_validate(body["events"][0])
-
-    assert event.schema_version == "1.0"
-    assert event.source == "GITLAB"
-    assert event.event_type == "PIPELINE_FAILURE"
-    assert event.severity == "UNKNOWN"
-    assert event.source_status == "NEW"
-    assert event.payload["pipeline_id"] == 3140206476
-    assert str(event.id) == "d1040259-2693-5f52-8503-21e0292c0458"
-    assert event.raw_ref.startswith("transient:")
-
-
-def test_gitlab_job_normalized(client: TestClient):
-    payload = load_payload("job_failed.json")
-
-    response = client.post("/ingest/gitlab", json=payload)
-
-    assert response.status_code == 200
-
-    body = response.json()
-
-    assert body["status"] == "normalized"
-    assert body["source"] == "gitlab"
-    assert body["count"] == 1
-    assert len(body["events"]) == 1
-
-    event = Event.model_validate(body["events"][0])
-
-    assert event.source == "GITLAB"
-    assert event.event_type == "PIPELINE_FAILURE"
-    assert event.payload["job_id"] == 18547708466
-    assert event.payload["job_name"] == "unit_tests"
-    assert event.payload["pipeline_id"] == 3140206476
-    assert event.payload["failure_reason"] == "script_failure"
-    assert str(event.id) == "5b596f38-5d81-568b-914c-8174ab0d7054"
+@pytest.mark.parametrize(
+    ("filename", "kind"),
+    [("pipeline_failed.json", "pipeline"), ("job_failed.json", "build")],
+)
+def test_gitlab_delivery_accepted(
+    client: TestClient, enqueue_mock: Mock, filename: str, kind: str,
+):
+    response = client.post("/ingest/gitlab", json=load_payload(filename))
+    assert response.status_code == 202
+    result = enqueue_mock.return_value
+    assert response.json() == {
+        "status": "accepted",
+        "source": "gitlab",
+        "inbox_id": str(result.id),
+        "trace_id": str(result.trace_id),
+        "duplicate": False,
+    }
+    enqueue_mock.assert_called_once()
+    arguments = enqueue_mock.call_args.kwargs
+    assert arguments["source"] == Source.GITLAB
+    assert arguments["payload"]["object_kind"] == kind
+    assert arguments["received_at"].utcoffset() is not None
+    assert arguments["dedup_key"].startswith("generated:")
+    if kind == "pipeline":
+        assert arguments["payload"]["object_attributes"]["id"] == 3140206476
+    else:
+        assert arguments["payload"]["build_id"] == 18547708466
 
 
-def test_gitlab_successful_pipeline_ignored(client: TestClient):
+def test_gitlab_successful_pipeline_accepted(client: TestClient, enqueue_mock: Mock):
     payload = load_payload("pipeline_failed.json")
     payload["object_attributes"]["status"] = "success"
-
     response = client.post("/ingest/gitlab", json=payload)
-
-    assert response.status_code == 200
-    assert response.json() == {
-        "status": "ignored",
-        "source": "gitlab",
-        "count": 0,
-        "events": [],
-    }
+    assert response.status_code == 202
+    enqueue_mock.assert_called_once()
+    assert enqueue_mock.call_args.kwargs["payload"]["object_attributes"]["status"] == "success"
 
 
-def test_gitlab_invalid_event_rejected(client: TestClient):
+def test_gitlab_invalid_event_rejected(client: TestClient, enqueue_mock: Mock):
+    response = client.post("/ingest/gitlab", json={"object_kind": "pipeline"})
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Invalid GitLab event"}
+    enqueue_mock.assert_not_called()
+
+
+def test_gitlab_repeated_delivery(client: TestClient, enqueue_mock: Mock):
+    inbox_id, trace_id = uuid4(), uuid4()
+    enqueue_mock.side_effect = [
+        EnqueueResult(id=inbox_id, trace_id=trace_id, created=True),
+        EnqueueResult(id=inbox_id, trace_id=trace_id, created=False),
+    ]
+    payload = load_payload("pipeline_failed.json")
+    headers = {"Idempotency-Key": "delivery-test-123"}
+    first = client.post("/ingest/gitlab", json=payload, headers=headers)
+    second = client.post("/ingest/gitlab", json=payload, headers=headers)
+    assert first.status_code == second.status_code == 202
+    assert first.json()["duplicate"] is False
+    assert second.json()["duplicate"] is True
+    assert first.json()["inbox_id"] == second.json()["inbox_id"] == str(inbox_id)
+    assert first.json()["trace_id"] == second.json()["trace_id"] == str(trace_id)
+    assert enqueue_mock.call_count == 2
+    for call in enqueue_mock.call_args_list:
+        assert call.kwargs["dedup_key"] == "delivery:delivery-test-123"
+
+
+def test_gitlab_missing_delivery_id(client: TestClient, enqueue_mock: Mock):
+    payload = load_payload("pipeline_failed.json")
+    first = client.post("/ingest/gitlab", json=payload)
+    second = client.post("/ingest/gitlab", json=payload)
+    assert first.status_code == second.status_code == 202
+    assert enqueue_mock.call_count == 2
+    first_key, second_key = [call.kwargs["dedup_key"] for call in enqueue_mock.call_args_list]
+    assert first_key != second_key
+    for key in (first_key, second_key):
+        assert key.startswith("generated:")
+        UUID(key.removeprefix("generated:"))
+
+
+def test_gitlab_invalid_delivery_id(client: TestClient, enqueue_mock: Mock):
     response = client.post(
         "/ingest/gitlab",
-        json={"object_kind": "pipeline"},
+        json=load_payload("pipeline_failed.json"),
+        headers={"Idempotency-Key": "invalid identifier"},
     )
-
     assert response.status_code == 422
-    assert response.json() == {
-        "detail": "Invalid GitLab event",
-    }
+    assert response.json() == {"detail": "Invalid delivery identifier"}
+    enqueue_mock.assert_not_called()
 
 
-def test_gitlab_repeated_event_stable_identity(client: TestClient):
-    payload = load_payload("pipeline_failed.json")
-
-    first_response = client.post("/ingest/gitlab", json=payload)
-    second_response = client.post("/ingest/gitlab", json=payload)
-
-    assert first_response.status_code == 200
-    assert second_response.status_code == 200
-
-    first_event = first_response.json()["events"][0]
-    second_event = second_response.json()["events"][0]
-
-    assert first_event["id"] == second_event["id"]
-    assert first_event["origin_id"] == second_event["origin_id"]
-    assert first_event["timestamp"] == second_event["timestamp"]
-
-    assert first_event["trace_id"] != second_event["trace_id"]
-    assert first_event["raw_ref"] != second_event["raw_ref"]
+@pytest.mark.parametrize("error", [OperationalError, InterfaceError])
+def test_gitlab_inbox_unavailable(
+    client: TestClient, enqueue_mock: Mock, error: type[Exception],
+):
+    enqueue_mock.side_effect = error("Database unavailable")
+    response = client.post("/ingest/gitlab", json=load_payload("pipeline_failed.json"))
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Inbox temporarily unavailable"}
+    enqueue_mock.assert_called_once()
 
 
 def test_gitlab_missing_body(client: TestClient):
@@ -282,19 +300,18 @@ def test_gitlab_authentication_before_body_reading(
 
     body_mock.assert_not_called()
 
-def test_gitlab_unauthorized_request_never_normalized(
+def test_gitlab_unauthorized_request_never_persisted(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Vérifie qu'une requête refusée n'atteint pas l'adaptateur."""
-    normalize_mock = Mock(
-        side_effect=AssertionError("Unexpected normalization"),
+    """Vérifie qu'une requête refusée n'atteint pas le repository."""
+    enqueue_mock = Mock(
+        side_effect=AssertionError("Unexpected persistence"),
     )
 
     monkeypatch.setattr(
-        gitlab_adapter,
-        "normalize",
-        normalize_mock,
+        "app.api.ingest.enqueue",
+        enqueue_mock,
     )
 
     response = client.post(
@@ -306,7 +323,7 @@ def test_gitlab_unauthorized_request_never_normalized(
     assert response.status_code == 401
     assert response.json() == {"detail": "Unauthorized"}
 
-    normalize_mock.assert_not_called()
+    enqueue_mock.assert_not_called()
 
 # ============================================================
 # Tests de sécurité : limitation de taille HTTP
@@ -354,8 +371,8 @@ def test_gitlab_body_at_exact_limit(
         headers={"Content-Type": "application/json"},
     )
 
-    assert response.status_code == 200
-    assert response.json()["count"] == 1
+    assert response.status_code == 202
+    assert response.json()["status"] == "accepted"
 
 
 def test_gitlab_declared_length_too_large(
@@ -425,7 +442,7 @@ def test_gitlab_oversized_body_without_content_length(
     }
 
 
-def test_gitlab_oversized_body_never_normalized(
+def test_gitlab_oversized_body_never_persisted(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -435,14 +452,13 @@ def test_gitlab_oversized_body_never_normalized(
         16,
     )
 
-    normalize_mock = Mock(
-        side_effect=AssertionError("Unexpected normalization"),
+    enqueue_mock = Mock(
+        side_effect=AssertionError("Unexpected persistence"),
     )
 
     monkeypatch.setattr(
-        gitlab_adapter,
-        "normalize",
-        normalize_mock,
+        "app.api.ingest.enqueue",
+        enqueue_mock,
     )
 
     response = client.post(
@@ -451,7 +467,7 @@ def test_gitlab_oversized_body_never_normalized(
     )
 
     assert response.status_code == 413
-    normalize_mock.assert_not_called()
+    enqueue_mock.assert_not_called()
 
 
 def test_gitlab_authentication_before_size_validation(
@@ -551,8 +567,8 @@ def test_gitlab_json_with_charset(client: TestClient):
         headers={"Content-Type": "application/json; charset=utf-8"},
     )
 
-    assert response.status_code == 200
-    assert response.json()["count"] == 1
+    assert response.status_code == 202
+    assert response.json()["status"] == "accepted"
 
 
 def test_gitlab_duplicate_content_type(client: TestClient):
@@ -569,18 +585,17 @@ def test_gitlab_duplicate_content_type(client: TestClient):
     assert response.json() == {"detail": "Unsupported media type"}
 
 
-def test_gitlab_invalid_json_never_normalized(
+def test_gitlab_invalid_json_never_persisted(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    normalize_mock = Mock(
-        side_effect=AssertionError("Unexpected normalization"),
+    enqueue_mock = Mock(
+        side_effect=AssertionError("Unexpected persistence"),
     )
 
     monkeypatch.setattr(
-        gitlab_adapter,
-        "normalize",
-        normalize_mock,
+        "app.api.ingest.enqueue",
+        enqueue_mock,
     )
 
     response = client.post(
@@ -590,4 +605,4 @@ def test_gitlab_invalid_json_never_normalized(
     )
 
     assert response.status_code == 422
-    normalize_mock.assert_not_called()
+    enqueue_mock.assert_not_called()
