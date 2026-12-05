@@ -258,7 +258,13 @@ Pas de données de démo pour l'audit : en développement, se connecter, se déc
 | Consultation : accès admin, lecture seule, filtres, pagination, trace de la consultation, intégrité | `backend/tests/Feature/AuditLogApiTest.php` | `make test-backend` |
 | Filet de sécurité, vraie IP, commande | `RecordUnauditedRequestsTest`, `TrustedProxiesTest`, `VerifyAuditChainCommandTest` | `make test-backend` |
 
-Les tests PHP tournent sur SQLite, qui n'a pas le schéma `audit` : l'écriture passe par le journal en mémoire (`Tests\Fakes\InMemoryAuditTrail`), et la lecture par une table simplifiée (`Tests\Concerns\InteractsWithAuditTable`). Les garanties de la base sont donc testées à part, sur un vrai PostgreSQL.
+Les tests PHP tournent sur un PostgreSQL jetable, initialisé avec les scripts
+`infra/postgres/init`, comme en production. Les tests métier utilisent le journal
+en mémoire (`Tests\Fakes\InMemoryAuditTrail`) pour isoler la logique applicative.
+Les tests d'écriture et de consultation du journal utilisent le vrai schéma
+`audit`. Les données de test sont annulées par les transactions de
+`RefreshDatabase`. Les garanties propres à la base restent vérifiées
+séparément avec `make test-db`.
 
 ## Base existante
 

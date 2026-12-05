@@ -10,6 +10,8 @@ use App\Shared\Audit\AuditChain;
 use App\Shared\Audit\AuditChainProblem;
 use App\Shared\Audit\AuditRecord;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Tests\Concerns\InteractsWithAuditTable;
 use Tests\Fakes\FakeAuditChain;
@@ -27,11 +29,6 @@ class AuditLogApiTest extends TestCase
     private const LOGS = '/api/v1/audit/logs';
 
     private const VERIFY = '/api/v1/audit/verify';
-
-    protected function beforeRefreshingDatabase(): void
-    {
-        $this->prepareAuditTableForRefreshDatabase();
-    }
 
     // ------------------------------------------------------------------ acces
 
@@ -86,26 +83,33 @@ class AuditLogApiTest extends TestCase
         $actor = User::factory()->create(['name' => 'Fatine Bendiher']);
 
         $this->insertAuditRow([
-            'occurred_at' => '2026-12-01 09:00:00+00:00',
             'actor_type' => 'USER', 'actor_id' => (string) $actor->id,
             'action' => 'USER_LOGIN_SUCCEEDED', 'subject_type' => 'USER', 'subject_id' => (string) $actor->id,
             'ip' => '41.250.10.7',
         ]);
+
         $agentRow = $this->insertAuditRow([
-            'occurred_at' => '2026-12-01 10:00:00+00:00',
             'actor_type' => 'AGENT', 'actor_id' => 'intelliops-agent-analysis',
             'action' => 'AGENT_SCOPE_DENIED',
             'details' => ['required_scope' => 'events:write', 'trace_id' => 'trace-42'],
         ]);
 
+        $occurredAt = Carbon::parse(
+            DB::table('audit.audit_logs')
+                ->where('id', $agentRow)
+                ->value('occurred_at')
+        )->utc()->format('Y-m-d\TH:i:s\Z');
+
         $response = $this->actingAs($admin, 'web')->getJson(self::LOGS)->assertOk();
 
         $response->assertJsonCount(2, 'data')
             ->assertJsonPath('data.0.id', $agentRow)
-            ->assertJsonPath('data.0.occurred_at', '2026-12-01T10:00:00Z')
+            ->assertJsonPath('data.0.occurred_at', $occurredAt)
             ->assertJsonPath('data.0.actor', ['type' => 'AGENT', 'id' => 'intelliops-agent-analysis', 'name' => null])
             ->assertJsonPath('data.0.subject', null)
-            ->assertJsonPath('data.0.details', ['required_scope' => 'events:write', 'trace_id' => 'trace-42'])
+            ->assertJsonPath('data.0.details.required_scope', 'events:write')
+            ->assertJsonPath('data.0.details.trace_id', 'trace-42')
+            ->assertJsonCount(2, 'data.0.details')
             ->assertJsonPath('data.1.actor', ['type' => 'USER', 'id' => (string) $actor->id, 'name' => 'Fatine Bendiher'])
             ->assertJsonPath('data.1.action', 'USER_LOGIN_SUCCEEDED')
             ->assertJsonPath('data.1.subject', ['type' => 'USER', 'id' => (string) $actor->id])
@@ -134,20 +138,53 @@ class AuditLogApiTest extends TestCase
 
         $response = $this->actingAs($this->admin(), 'web')->getJson(self::LOGS)->assertOk();
 
-        $this->assertStringContainsString('"details":{"filters":{},"items":[]}', (string) $response->getContent());
+        $details = json_decode(
+            (string) $response->getContent(),
+            false,
+            512,
+            JSON_THROW_ON_ERROR
+        )->data[0]->details;
+
+        $this->assertIsObject($details);
+        $this->assertIsObject($details->filters);
+        $this->assertSame([], get_object_vars($details->filters));
+        $this->assertSame([], $details->items);
     }
 
     public function test_filters(): void
     {
-        $login = $this->insertAuditRow(['action' => 'USER_LOGIN_FAILED', 'actor_type' => 'USER',
-            'occurred_at' => '2026-11-30 08:00:00+00:00', 'details' => ['email' => 'a@example.com']]);
-        $agent = $this->insertAuditRow(['action' => 'AGENT_SCOPE_DENIED', 'actor_type' => 'AGENT',
-            'actor_id' => 'intelliops-orchestrator', 'occurred_at' => '2026-12-01 08:00:00+00:00',
-            'details' => ['trace_id' => 'trace-abc']]);
-        $user = $this->insertAuditRow(['action' => 'USER_LOGOUT', 'actor_type' => 'USER', 'actor_id' => '5',
-            'subject_type' => 'USER', 'subject_id' => '5', 'occurred_at' => '2026-12-02 08:00:00+00:00']);
+        $login = $this->insertAuditRow([
+            'action' => 'USER_LOGIN_FAILED',
+            'actor_type' => 'USER',
+            'details' => ['email' => 'a@example.com'],
+        ]);
+
+        $agent = $this->insertAuditRow([
+            'action' => 'AGENT_SCOPE_DENIED',
+            'actor_type' => 'AGENT',
+            'actor_id' => 'intelliops-orchestrator',
+            'details' => ['trace_id' => 'trace-abc'],
+        ]);
+
+        $user = $this->insertAuditRow([
+            'action' => 'USER_LOGOUT',
+            'actor_type' => 'USER',
+            'actor_id' => '5',
+            'subject_type' => 'USER',
+            'subject_id' => '5',
+        ]);
+
+        $occurredAt = Carbon::parse(
+            DB::table('audit.audit_logs')
+                ->where('id', $agent)
+                ->value('occurred_at')
+        )->utc();
+
+        $before = $occurredAt->copy()->subMinute();
+        $after = $occurredAt->copy()->addMinute();
 
         $admin = $this->admin();
+
         $ids = fn (string $query): array => array_column(
             $this->actingAs($admin, 'web')->getJson(self::LOGS.'?'.$query)->assertOk()->json('data'), 'id');
 
@@ -156,11 +193,33 @@ class AuditLogApiTest extends TestCase
         $this->assertSame([$agent], $ids('actor_id=intelliops-orchestrator'));
         $this->assertSame([$user], $ids('subject_type=USER&subject_id=5'));
         $this->assertSame([$agent], $ids('trace_id=trace-abc'));
-        $this->assertSame([$user, $agent], $ids('from=2026-12-01T00:00:00Z'));
-        $this->assertSame([$agent, $login], $ids('to=2026-12-01T23:59:59Z'));
-        $this->assertSame([$agent], $ids('from=2026-12-01T00:00:00Z&to=2026-12-01T23:59:59Z'));
+
+        // PostgreSQL impose la date du debut de transaction.
+        $all = [$user, $agent, $login];
+
+        $this->assertSame($all, $ids('from='.urlencode($before->toIso8601String())));
+        $this->assertSame([], $ids('from='.urlencode($after->toIso8601String())));
+
+        $this->assertSame($all, $ids('to='.urlencode($after->toIso8601String())));
+        $this->assertSame([], $ids('to='.urlencode($before->toIso8601String())));
+
+        $this->assertSame($all, $ids(
+            'from='.urlencode($before->toIso8601String())
+            .'&to='.urlencode($after->toIso8601String())
+        ));
+
         // Heure locale (UTC+1) convertie en UTC
-        $this->assertSame([$user], $ids('from='.urlencode('2026-12-02T09:00:00+01:00')));
+        $this->assertSame($all, $ids(
+            'from='.urlencode(
+                $before->copy()->setTimezone('+01:00')->toIso8601String()
+            )
+        ));
+
+        $this->assertSame([], $ids(
+            'from='.urlencode(
+                $after->copy()->setTimezone('+01:00')->toIso8601String()
+            )
+        ));
     }
 
     public function test_invalid_filters_are_refused(): void
@@ -188,6 +247,7 @@ class AuditLogApiTest extends TestCase
         foreach (range(1, 5) as $i) {
             $ids[] = $this->insertAuditRow();
         }
+
         $admin = $this->admin();
 
         $first = $this->actingAs($admin, 'web')->getJson(self::LOGS.'?per_page=2')->assertOk();
@@ -210,6 +270,7 @@ class AuditLogApiTest extends TestCase
         foreach (range(1, 3) as $i) {
             $this->insertAuditRow(['action' => 'USER_LOGIN_FAILED', 'actor_type' => 'USER']);
         }
+
         $admin = $this->admin();
 
         $first = $this->actingAs($admin, 'web')
@@ -286,6 +347,7 @@ class AuditLogApiTest extends TestCase
                 ['id' => 12, 'problem' => 'CONTENT_MODIFIED'],
                 ['id' => 13, 'problem' => 'CHAIN_BROKEN'],
             ]);
+
         $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/', $response->json('checked_at'));
     }
 

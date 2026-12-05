@@ -28,7 +28,7 @@ dépendance non choisie) et **ne jamais exécuter de script téléchargé** (`cu
 ## Qualité (avant de proposer un changement)
 
 ```sh
-php artisan test                                   # tests (SQLite en mémoire)
+make -C .. test-backend                             # tests sur PostgreSQL jetable
 vendor/bin/pint --test                             # style
 vendor/bin/phpstan analyse --memory-limit=1G       # types
 vendor/bin/deptrac analyse                         # frontières des modules
