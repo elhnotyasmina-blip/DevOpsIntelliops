@@ -131,6 +131,42 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         '500':
           $ref: '#/components/responses/InternalServerError'
+  /api/v1/users/{user}:
+    get:
+      tags:
+        - Users
+      summary: Get user details
+      operationId: showUser
+      description: >
+        Returns detailed account information for a specific user.
+        ADMIN only, including when accessing one's own account.
+        Personal profile access is provided separately by /api/v1/users/me.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: user
+          in: path
+          required: true
+          description: User identifier.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: User details retrieved successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDetailResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/UserNotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   /api/v1/users/login:
     post:
       tags:
@@ -727,6 +763,38 @@ components:
               type: integer
               minimum: 0
               example: 2
+    UserDetail:
+      allOf:
+        - $ref: '#/components/schemas/UserListItem'
+        - type: object
+          required: [has_activated, activated_at, created_by]
+          properties:
+            has_activated:
+              type: boolean
+              description: Whether the account has ever been activated.
+            activated_at:
+              type: [string, "null"]
+              format: date-time
+              description: Account activation date in UTC, when recorded.
+            created_by:
+              type: [object, "null"]
+              description: Administrator who created the account, when available.
+              required: [id, name]
+              properties:
+                id:
+                  type: integer
+                  format: int64
+                  example: 1
+                name:
+                  type: string
+                  example: Administrator
+
+    UserDetailResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/UserDetail'
     LoginRequest:
       type: object
       required:
@@ -873,6 +941,12 @@ components:
           description: Time in seconds before retrying.
           schema:
             type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/MessageResponse'
+    UserNotFound:
+      description: The requested user does not exist.
       content:
         application/json:
           schema:

@@ -3,7 +3,10 @@
 namespace App\Modules\Users\Http\Controllers\Api;
 
 use App\Modules\Users\Http\Requests\ListUsersRequest;
+use App\Modules\Users\Http\Requests\ShowUserRequest;
+use App\Modules\Users\Http\Resources\UserDetailResource;
 use App\Modules\Users\Http\Resources\UserListResource;
+use App\Modules\Users\Models\User;
 use App\Modules\Users\Services\UserListService;
 use Illuminate\Http\JsonResponse;
 
@@ -30,6 +33,17 @@ class UserController
             ],
 
             'counts' => $this->service->counts(),
+        ]);
+    }
+
+    public function show(ShowUserRequest $request, string $user): JsonResponse
+    {
+        $target = User::query()
+            ->with('creator')
+            ->findOrFail($user);
+
+        return response()->json([
+            'data' => (new UserDetailResource($target))->resolve($request),
         ]);
     }
 }
