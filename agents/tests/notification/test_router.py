@@ -179,3 +179,25 @@ async def test_fallback_echoue(notification):
     assert secondary.send.await_count == 1
     assert result.attempts == 2
     assert result.delivery_status == DeliveryStatus.FAILED
+
+def test_configuration_delais_invalide():
+    with pytest.raises(ValueError):
+        NotificationRouter(
+            channels={},
+            retry_delays=(1.0,),
+        )
+
+def test_delai_negatif_refuse():
+    with pytest.raises(ValueError):
+        NotificationRouter(
+            channels={},
+            retry_delays=(-1.0, 2.0),
+        )
+
+
+def test_delai_booleen_refuse():
+    with pytest.raises(ValueError):
+        NotificationRouter(
+            channels={},
+            retry_delays=(True, 2.0),
+        )

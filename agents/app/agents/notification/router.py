@@ -24,6 +24,17 @@ class NotificationRouter:
         retry_delays: tuple[float, float] = (1.0, 2.0),
         fallback_channels: dict[Channel, Channel] | None = None,
     ) -> None:
+        if len(retry_delays) != 2:
+            raise ValueError("Deux délais sont nécessaires pour trois tentatives.")
+
+        if any(
+            not isinstance(delay, (int, float))
+            or isinstance(delay, bool)
+            or delay < 0
+            for delay in retry_delays
+        ):
+            raise ValueError("Les délais doivent être des nombres positifs ou nuls.")
+
         self.channels = channels
         self.retry_delays = retry_delays
         self.fallback_channels = fallback_channels or {}
