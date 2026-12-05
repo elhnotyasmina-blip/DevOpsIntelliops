@@ -14,4 +14,6 @@ enum AuditSubject: string
     case Approval = 'APPROVAL';
     case Action = 'ACTION';
     case Notification = 'NOTIFICATION';
+    case Source = 'SOURCE';
+    case NotificationRule = 'NOTIFICATION_RULE';
 }

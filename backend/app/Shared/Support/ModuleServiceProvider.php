@@ -15,9 +15,10 @@ use ReflectionClass;
  *  - Routes/api.php       (servi sous /api/v1, middleware "api") : conteneur "backend"
  *  - Routes/internal.php  (servi sous /api/v1/internal, agents authentifies) : conteneur
  *    "backend-internal" (config app.internal_api)
- * et enregistre les autorisations (RBAC) declarees par le module :
- *  - policies() : regles d'acces par modele
- *  - gates()    : regles d'acces generales, nommees
+ * et enregistre ce que le module declare :
+ *  - policies()    : regles d'acces par modele (RBAC)
+ *  - gates()       : regles d'acces generales, nommees (RBAC)
+ *  - publicEnums() : listes de valeurs fixes publiees au frontend (GET /api/v1/meta/enums)
  *
  * Un module surcharge register()/boot() pour ses bindings et listeners,
  * en appelant parent::boot().
@@ -42,6 +43,11 @@ abstract class ModuleServiceProvider extends ServiceProvider
 
         foreach ($this->gates() as $ability => $callback) {
             Gate::define($ability, $callback);
+        }
+
+        $publicEnums = $this->app->make(PublicEnums::class);
+        foreach ($this->publicEnums() as $name => $enum) {
+            $publicEnums->register($name, $enum);
         }
     }
 
@@ -85,6 +91,17 @@ abstract class ModuleServiceProvider extends ServiceProvider
      * @return array<string, callable>
      */
     protected function gates(): array
+    {
+        return [];
+    }
+
+    /**
+     * Listes de valeurs fixes du module publiees au frontend (GET /api/v1/meta/enums) :
+     * nom de la liste => enum. Voir PublicEnums.
+     *
+     * @return array<string, class-string<\BackedEnum>>
+     */
+    protected function publicEnums(): array
     {
         return [];
     }

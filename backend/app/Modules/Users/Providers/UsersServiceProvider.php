@@ -4,11 +4,13 @@ namespace App\Modules\Users\Providers;
 
 use App\Modules\Users\Contracts\HasRole;
 use App\Modules\Users\Contracts\UserDirectory;
+use App\Modules\Users\Enums\Role;
 use App\Modules\Users\Models\User;
 use App\Modules\Users\Policies\UserPolicy;
 use App\Modules\Users\Services\EloquentUserDirectory;
 use App\Shared\Support\ModuleServiceProvider;
 use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Validation\Rules\Password;
 
 class UsersServiceProvider extends ModuleServiceProvider
 {
@@ -27,6 +29,13 @@ class UsersServiceProvider extends ModuleServiceProvider
         ];
     }
 
+    protected function publicEnums(): array
+    {
+        return [
+            'roles' => Role::class,
+        ];
+    }
+
     public function register(): void
     {
         // Bindings des Contracts/ du module vers leurs implémentations.
@@ -36,6 +45,10 @@ class UsersServiceProvider extends ModuleServiceProvider
     public function boot(): void
     {
         parent::boot();
+
+        // Regle unique des mots de passe (reinitialisation et changement dans "Mon compte") :
+        // 12 caracteres minimum, avec des lettres et des chiffres
+        Password::defaults(fn () => Password::min(12)->letters()->numbers());
 
         ResetPassword::createUrlUsing(
             function (User $user, string $token): string {

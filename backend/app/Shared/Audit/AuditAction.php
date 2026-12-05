@@ -19,6 +19,19 @@ enum AuditAction: string
     case PasswordResetCompleted = 'PASSWORD_RESET_COMPLETED';
     case PasswordResetFailed = 'PASSWORD_RESET_FAILED';
 
+    // Mon compte (module Users) : l'utilisateur modifie son propre profil
+    case ProfileUpdated = 'PROFILE_UPDATED';
+    case PasswordChanged = 'PASSWORD_CHANGED';
+    case PasswordChangeFailed = 'PASSWORD_CHANGE_FAILED';
+
+    // Parametres de la plateforme (administrateur) : sources et regles de notification
+    case SourceCreated = 'SOURCE_CREATED';
+    case SourceUpdated = 'SOURCE_UPDATED';
+    case SourceDeleted = 'SOURCE_DELETED';
+    case NotificationRuleCreated = 'NOTIFICATION_RULE_CREATED';
+    case NotificationRuleUpdated = 'NOTIFICATION_RULE_UPDATED';
+    case NotificationRuleDeleted = 'NOTIFICATION_RULE_DELETED';
+
     // Agents (routes internes)
     case AgentScopeDenied = 'AGENT_SCOPE_DENIED';
 
