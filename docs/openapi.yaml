@@ -1,4 +1,4 @@
-﻿openapi: 3.1.0
+openapi: 3.1.0
 
 info:
   title: IntelliOps API
@@ -646,6 +646,7 @@ paths:
         Authenticates an ACTIVE user using email and password.
         PENDING and INACTIVE accounts cannot log in.
         Successful login updates last_login_at and records an audit entry.
+        The session identifier is regenerated and the previous one is destroyed.
         Requires an initialized stateful session.
         Rate limit: 5 requests per minute.
       security:
@@ -741,7 +742,7 @@ paths:
       summary: Change my name (My account)
       operationId: updateMyProfile
       description: >
-        Any logged-in user, even without a role. Only the name can change: sending email or
+        Any authenticated ACTIVE user, even without a role. Only the name can change: sending email or
         role is refused (422), they are managed by the administrator. Leading and trailing
         spaces are removed. Recorded as PROFILE_UPDATED (before / after).
       security:
@@ -777,8 +778,11 @@ paths:
       operationId: updateMyPassword
       description: >
         The current password is required (a stolen session is not enough to take the account).
+        Requires an ACTIVE account.
         On success, the user's OTHER sessions are closed; the current one stays open with a new
-        session id. Recorded as PASSWORD_CHANGED; a wrong current password is recorded as
+        session id, and the previous session identifier is destroyed.
+        Existing password reset tokens are invalidated.
+        Recorded as PASSWORD_CHANGED; a wrong current password is recorded as
         PASSWORD_CHANGE_FAILED (never with any password). Rate limit: 5 requests per minute.
       security:
         - sessionCookie: []
@@ -1184,6 +1188,8 @@ paths:
         PENDING and INACTIVE accounts do not receive a reset link.
         Returns the same response regardless of account existence or status
         to reduce user enumeration risks.
+        Recently generated reset tokens prevent repeated email requests.
+        Mail transport failures are reported internally without changing the generic response.
         Rate limit: 3 requests per minute.
       security:
         - csrfToken: []
