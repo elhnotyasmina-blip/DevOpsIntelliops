@@ -267,3 +267,33 @@ def recover_expired() -> int:
             recovered = cursor.rowcount
 
     return recovered
+
+def renew_lease(
+    *,
+    inbox_id: UUID,
+    lock_token: UUID,
+    lease_seconds: int = 120,
+) -> bool:
+    """Extend an active processing lease."""
+    if lease_seconds <= 0:
+        raise ValueError("Lease duration must be positive")
+
+    with get_connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                UPDATE agents.inbox
+                SET
+                    locked_until = NOW()
+                        + (%s * INTERVAL '1 second'),
+                    updated_at = NOW()
+                WHERE id = %s
+                  AND lock_token = %s
+                  AND status = 'PROCESSING'
+                  AND locked_until > NOW()
+                """,
+                (lease_seconds, inbox_id, lock_token),
+            )
+            updated = cursor.rowcount == 1
+
+    return updated
