@@ -282,6 +282,100 @@ paths:
                         type: string
         '500':
           $ref: '#/components/responses/InternalServerError'
+  /api/v1/users/{user}/deactivate:
+    post:
+      tags:
+        - Users
+      summary: Deactivate a user account
+      operationId: deactivateUser
+      description: >
+        Administrator only. Deactivates an active account,
+        invalidates existing sessions and password reset tokens,
+        and preserves account information.
+        Administrators cannot deactivate their own account.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: user
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: User deactivated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDeactivationResponse'
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Forbidden or self-deactivation attempted
+        '404':
+          description: User not found
+        '409':
+          description: Only active accounts can be deactivated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '419':
+          description: CSRF token mismatch
+        '500':
+          description: Internal server error
+
+  /api/v1/users/{user}/reactivate:
+    post:
+      tags:
+        - Users
+      summary: Reactivate a user account
+      operationId: reactivateUser
+      description: >
+        Administrator only. Previously activated accounts become ACTIVE.
+        Never activated accounts become PENDING and receive a new
+        invitation valid for 24 hours. If email delivery fails,
+        the account remains PENDING.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: user
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: User reactivated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserReactivationResponse'
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Forbidden
+        '404':
+          description: User not found
+        '409':
+          description: Only inactive accounts can be reactivated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '419':
+          description: CSRF token mismatch
+        '429':
+          description: Too many requests
+        '500':
+          description: Internal server error
+
   /api/v1/users/login:
     post:
       tags:
@@ -1121,6 +1215,34 @@ components:
             False when the update succeeded but email sending failed.
             Does not guarantee final delivery.
           example: null
+
+    UserDeactivationResponse:
+      type: object
+      required:
+        - message
+        - data
+      properties:
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/UserDetail'
+
+    UserReactivationResponse:
+      type: object
+      required:
+        - message
+        - data
+        - invitation_sent
+      properties:
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/UserDetail'
+        invitation_sent:
+          type: [boolean, "null"]
+          description: >
+            Null when no invitation is required, true when the
+            invitation was sent, false when email delivery failed.
 
     UserInvitationRequest:
       type: object

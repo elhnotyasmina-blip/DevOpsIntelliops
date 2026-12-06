@@ -3,6 +3,7 @@
 use App\Modules\Users\Http\Controllers\Api\AuthController;
 use App\Modules\Users\Http\Controllers\Api\UserController;
 use App\Modules\Users\Http\Controllers\Api\UserInvitationController;
+use App\Modules\Users\Http\Controllers\Api\UserStatusController;
 use App\Modules\Users\Models\User;
 use Illuminate\Support\Facades\Route;
 
@@ -58,6 +59,14 @@ Route::prefix('users')->name('users.')->group(function (): void {
             Route::post('{user}/cancel-invitation', [UserInvitationController::class, 'cancel'])
                 ->whereNumber('user')
                 ->name('cancel-invitation');
+            Route::post('{user}/deactivate', [UserStatusController::class, 'deactivate'])
+                ->whereNumber('user')
+                ->name('deactivate');
+
+            Route::post('{user}/reactivate', [UserStatusController::class, 'reactivate'])
+                ->whereNumber('user')
+                ->middleware('throttle:5,1')
+                ->name('reactivate');
 
         });
 
