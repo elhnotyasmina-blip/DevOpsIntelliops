@@ -7,3 +7,5 @@ d95b4a18d77da07eefaf07da8d82cf3e0af6bcf5:docker-compose.prod.yml:generic-api-key
 b25f5b1dbd455119b9460d8e2e3d0b7d6073e34d:agents/tests/security/test_ingestion_security.py:private-key:131
 # Valeur de test de l'en-tete Idempotency-Key, agent 1 (aucun secret)
 ce8105572457c0e0ba6a59591aaa56e5a60da932:agents/tests/extraction/test_ingest.py:generic-api-key:120
+# URL JDBC interne de Keycloak, recopiee en resolvant le conflit de la MR !28 (aucun secret)
+86dd6b75d17132138bfe6453497558d6a470eb9a:docker-compose.prod.yml:generic-api-key:107
