@@ -2,10 +2,12 @@
 
 namespace App\Modules\Incidents\Providers;
 
+use App\Modules\Incidents\Contracts\ApprovalStatistics;
 use App\Modules\Incidents\Models\Approval;
 use App\Modules\Incidents\Models\Incident;
 use App\Modules\Incidents\Policies\ApprovalPolicy;
 use App\Modules\Incidents\Policies\IncidentPolicy;
+use App\Modules\Incidents\Services\EloquentApprovalStatistics;
 use App\Shared\Support\ModuleServiceProvider;
 
 class IncidentsServiceProvider extends ModuleServiceProvider
@@ -21,5 +23,9 @@ class IncidentsServiceProvider extends ModuleServiceProvider
     public function register(): void
     {
         // Bindings des Contracts/ du module vers leurs implémentations.
+        $this->app->bind(
+            ApprovalStatistics::class,
+            EloquentApprovalStatistics::class,
+        );
     }
 }

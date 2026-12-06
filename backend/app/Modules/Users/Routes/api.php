@@ -1,6 +1,7 @@
 <?php
 
 use App\Modules\Users\Http\Controllers\Api\AuthController;
+use App\Modules\Users\Http\Controllers\Api\UserActivityController;
 use App\Modules\Users\Http\Controllers\Api\UserController;
 use App\Modules\Users\Http\Controllers\Api\UserInvitationController;
 use App\Modules\Users\Http\Controllers\Api\UserPasswordResetController;
@@ -73,6 +74,10 @@ Route::prefix('users')->name('users.')->group(function (): void {
                 ->whereNumber('user')
                 ->middleware('throttle:5,1')
                 ->name('send-password-reset');
+
+            Route::get('{user}/activity', [UserActivityController::class, 'show'])
+                ->whereNumber('user')
+                ->name('activity');
 
         });
 
