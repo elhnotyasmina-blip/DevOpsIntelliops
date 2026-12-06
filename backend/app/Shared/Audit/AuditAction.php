@@ -18,6 +18,17 @@ enum AuditAction: string
     case PasswordResetRequested = 'PASSWORD_RESET_REQUESTED';
     case PasswordResetCompleted = 'PASSWORD_RESET_COMPLETED';
     case PasswordResetFailed = 'PASSWORD_RESET_FAILED';
+    case UserCreated = 'USER_CREATED';
+    case UserActivated = 'USER_ACTIVATED';
+    case UserInvitationResent = 'USER_INVITATION_RESENT';
+    case UserInvitationCancelled = 'USER_INVITATION_CANCELLED';
+    case UserUpdated = 'USER_UPDATED';
+    case UserRoleChanged = 'USER_ROLE_CHANGED';
+    case UserDeactivated = 'USER_DEACTIVATED';
+    case UserReactivated = 'USER_REACTIVATED';
+    case UserPasswordResetRequested = 'USER_PASSWORD_RESET_REQUESTED';
+    case UserActivityViewed = 'USER_ACTIVITY_VIEWED';
+    case UsersExported = 'USERS_EXPORTED';
 
     // Mon compte (module Users) : l'utilisateur modifie son propre profil
     case ProfileUpdated = 'PROFILE_UPDATED';

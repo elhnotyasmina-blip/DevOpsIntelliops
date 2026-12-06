@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Route;
 // l'administrateur (SourcePolicy).
 Route::prefix('sources')
     ->name('sources.')
-    ->middleware('auth:sanctum')
+    ->middleware(['auth:sanctum', 'user.active'])
     ->group(function (): void {
         Route::get('/', [SourceController::class, 'index'])
             ->can('viewAny', Source::class)
