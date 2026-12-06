@@ -18,7 +18,7 @@ regles:
     si:
       environment: TEST
       event_type: SERVICE_DOWN
-    alors: ecarter
+    alors: ECARTER
     motif: Maintenance prévue de l'environnement de test
     expire_le: 2026-12-31
 """
@@ -107,7 +107,7 @@ def test_composant_hors_catalogue_refuse(tmp_path: Path, petit_catalogue: Catalo
 
 def test_contenu_invalide_refuse(tmp_path: Path) -> None:
     fichier = tmp_path / "regles.yaml"
-    fichier.write_text(YAML_VALIDE.replace("alors: ecarter", "alors: supprimer"), encoding="utf-8")
+    fichier.write_text(YAML_VALIDE.replace("alors: ECARTER", "alors: supprimer"), encoding="utf-8")
 
     with pytest.raises(ValidationError):
         charger_regles(fichier)

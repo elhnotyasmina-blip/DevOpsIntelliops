@@ -100,3 +100,23 @@ def test_component_invalide_refuse(donnees_valides: dict[str, Any], component: s
 
     with pytest.raises(ValidationError):
         Event.model_validate(donnees_valides)
+
+
+LONGUEURS_MAX = [("raw_ref", 255), ("trace_id", 100), ("log_level", 20)]
+
+
+@pytest.mark.parametrize(("champ", "limite"), LONGUEURS_MAX)
+def test_texte_trop_long_refuse(donnees_valides: dict[str, Any], champ: str, limite: int) -> None:
+    donnees_valides[champ] = "a" * (limite + 1)
+
+    with pytest.raises(ValidationError):
+        Event.model_validate(donnees_valides)
+
+
+@pytest.mark.parametrize(("champ", "limite"), LONGUEURS_MAX)
+def test_texte_a_la_limite_garde(donnees_valides: dict[str, Any], champ: str, limite: int) -> None:
+    donnees_valides[champ] = "a" * limite
+
+    evenement = Event.model_validate(donnees_valides)
+
+    assert len(getattr(evenement, champ)) == limite

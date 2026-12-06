@@ -35,7 +35,14 @@ def test_types_evenement_autorises() -> None:
 
 
 def test_gravites_autorisees() -> None:
-    assert {g.value for g in Severity} == {"INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL", "UNKNOWN"}
+    assert {g.value for g in Severity} == {
+        "INFO",
+        "LOW",
+        "MEDIUM",
+        "HIGH",
+        "CRITICAL",
+        "UNKNOWN",
+    }
 
 
 def test_environnements_autorises() -> None:

@@ -13,6 +13,9 @@ init: ## Cree .env depuis .env.example
 key: ## Genere une APP_KEY Laravel (a coller dans BACKEND_APP_KEY du .env)
 	@docker run --rm alpine:3.22 sh -c 'echo "base64:$$(head -c 32 /dev/urandom | base64)"'
 
+agent-secret: ## Genere un secret fort (AGENT_*_SECRET, ORCHESTRATOR_SECRET, KEYCLOAK_*_PASSWORD du .env de prod)
+	@docker run --rm alpine:3.22 sh -c 'head -c 32 /dev/urandom | od -An -tx1 | tr -d " \n"; echo'
+
 # ------------------------------------------------------------------ developpement
 build: ## Construit les images (dev)
 	$(COMPOSE) build
@@ -40,6 +43,9 @@ db-init: ## (Re)joue l'initialisation PostgreSQL (roles, schemas, audit) sur un 
 migrate: ## Migrations Laravel (dev)
 	$(COMPOSE) exec backend php artisan migrate
 
+audit-verify: ## Verifie que personne n'a modifie ni supprime de ligne du journal d'audit
+	$(COMPOSE) exec backend php artisan audit:verify
+
 # ------------------------------------------------------------------ backend
 backend-shell: ## Shell dans le conteneur backend
 	$(COMPOSE) exec backend bash
@@ -49,17 +55,20 @@ backend-install: ## composer install (apres modification de composer.lock)
 
 # ------------------------------------------------------------------ agents
 agents-lock: ## Regenere requirements.lock / requirements-dev.lock (apres modif des .txt)
-	docker run --rm -v "$(CURDIR)/agents:/src" -w /src python:3.12.16-slim-bookworm sh -c '\
+	docker run --rm -v "$(CURDIR)/agents:/src" -w /src python:3.12.16-slim-trixie sh -c '\
 	  pip install -q uv==0.13.7 && \
 	  uv pip compile requirements.txt --universal --python-version 3.12 --generate-hashes -o requirements.lock && \
 	  uv pip compile requirements-dev.txt --universal --python-version 3.12 --generate-hashes -c requirements.lock -o requirements-dev.lock'
 
 # ------------------------------------------------------------------ qualite
-test: $(addprefix test-,$(COMPONENTS)) ## Chaine qualite des 3 composants (cible Docker "test")
+test: $(addprefix test-,$(COMPONENTS)) test-db ## Chaine qualite des 3 composants (cible Docker "test") + base
+
+test-db: ## Tests de la base (journal d'audit) sur un PostgreSQL jetable
+	sh scripts/test-db.sh
 
 test-backend: ## Pint + PHPStan + Deptrac + PHPUnit
 	docker build --target test -t intelliops/backend:test backend
-	docker run --rm intelliops/backend:test
+	sh scripts/test-backend.sh intelliops/backend:test
 
 test-frontend: ## ESLint + Prettier + tsc + Vitest
 	docker build --target test -t intelliops/frontend:test frontend
@@ -85,5 +94,5 @@ prod-down: ## Arrete la production
 clean: ## Supprime conteneurs ET volumes (donnees perdues)
 	$(COMPOSE) down -v
 
-.PHONY: help init key build up up-llm down ps logs db-init migrate backend-shell backend-install agents-lock \
-	test test-backend test-frontend test-agents scan prod prod-migrate prod-down clean
+.PHONY: help init key build up up-llm down ps logs db-init migrate audit-verify backend-shell backend-install \
+	agents-lock test test-backend test-frontend test-agents test-db scan prod prod-migrate prod-down clean

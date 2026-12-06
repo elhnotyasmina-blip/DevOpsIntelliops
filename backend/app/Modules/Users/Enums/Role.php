@@ -4,13 +4,13 @@ namespace App\Modules\Users\Enums;
 
 enum Role: string
 {
-    case Admin = 'admin';
-    case Backend = 'backend';
-    case Frontend = 'frontend';
-    case Devops = 'devops';
-    case Security = 'security';
-    case Sysadmin = 'sysadmin';
-    case Ai = 'ai';
+    case Admin = 'ADMIN';
+    case Backend = 'BACKEND';
+    case Frontend = 'FRONTEND';
+    case Devops = 'DEVOPS';
+    case Security = 'SECURITY';
+    case Sysadmin = 'SYSADMIN';
+    case Ai = 'AI';
 
     /**
      * Roles responsables d'un type d'incident (l'admin n'en fait pas partie).

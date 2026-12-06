@@ -79,6 +79,11 @@ deptrac:
             },
           ],
       }
+    # Consultation du journal d'audit (lecture seule) : aucun autre module ne l'utilise
+    - {
+        name: Audit,
+        collectors: [{ type: directory, value: "app/Modules/Audit/.*" }],
+      }
 
   ruleset:
     Shared: ~
@@ -91,3 +96,4 @@ deptrac:
     Incidents: [Shared, IncidentsContracts, SourcesContracts, UsersContracts]
     Notifications:
       [Shared, NotificationsContracts, IncidentsContracts, UsersContracts]
+    Audit: [Shared, UsersContracts]
