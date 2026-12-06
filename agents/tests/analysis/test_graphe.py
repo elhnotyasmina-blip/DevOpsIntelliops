@@ -1,4 +1,4 @@
-"""Sous-graphe de l'Agent 2 : idempotence puis filtrage, de bout en bout."""
+"""Sous-graphe de l'Agent 2 : idempotence, empreinte, puis filtrage, de bout en bout."""
 
 from app.agents.analysis.contexte import ContexteAgent2
 from app.agents.analysis.filtrage.models import Decision
@@ -12,15 +12,17 @@ def test_evenement_retenu_passe_par_le_filtrage(evenement: Event, contexte: Cont
     etat = GRAPHE.invoke({"evenement": evenement}, context=contexte)
 
     assert etat["deja_traite"] is False
+    assert len(etat["empreinte"]) == 64
     assert etat["filtrage"].decision is Decision.RETENIR
 
 
-def test_doublon_arrete_avant_le_filtrage(evenement: Event, contexte: ContexteAgent2) -> None:
+def test_doublon_arrete_apres_l_idempotence(evenement: Event, contexte: ContexteAgent2) -> None:
     GRAPHE.invoke({"evenement": evenement}, context=contexte)
 
     etat = GRAPHE.invoke({"evenement": evenement}, context=contexte)
 
     assert etat["deja_traite"] is True
+    assert "empreinte" not in etat
     assert "filtrage" not in etat
 
 
