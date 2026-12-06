@@ -7,13 +7,13 @@
 
 | Rôle | Espace | Type d'incident dont il est responsable |
 |---|---|---|
-| `admin` | **Espace administrateur** : voit tout, administre la plateforme (utilisateurs, sources, règles, audit) | Aucun : il n'approuve jamais une action sensible |
-| `backend` | Espace du groupe IT | `backend` |
-| `frontend` | Espace du groupe IT | `frontend` |
-| `devops` | Espace du groupe IT | `pipeline` |
-| `security` | Espace du groupe IT | `vulnerability` |
-| `sysadmin` | Espace du groupe IT | `infrastructure` |
-| `ai` | Espace du groupe IT | `ai` |
+| `ADMIN` | **Espace administrateur** : voit tout, administre la plateforme (utilisateurs, sources, règles, audit) | Aucun : il n'approuve jamais une action sensible |
+| `BACKEND` | Espace du groupe IT | `BACKEND` |
+| `FRONTEND` | Espace du groupe IT | `FRONTEND` |
+| `DEVOPS` | Espace du groupe IT | `PIPELINE` |
+| `SECURITY` | Espace du groupe IT | `VULNERABILITY` |
+| `SYSADMIN` | Espace du groupe IT | `INFRASTRUCTURE` |
+| `AI` | Espace du groupe IT | `AI` |
 
 Chaque membre du groupe IT ne voit **que les incidents de son espace** : ceux du type dont son rôle est responsable.
 Un nouvel utilisateur n'a **aucun rôle**, donc aucun droit, tant qu'un administrateur ne lui en attribue pas un (moindre privilège).
@@ -31,7 +31,8 @@ Un nouvel utilisateur n'a **aucun rôle**, donc aucun droit, tant qu'un administ
 | **Approuver ou refuser une action sensible** | ❌ | ✅ uniquement son espace, une seule fois (demande en attente) | ❌ |
 | Gérer les utilisateurs et attribuer les rôles | ✅ sauf sur son propre compte | ❌ | ❌ |
 | Gérer les sources et les règles de notification | ✅ | ❌ | ❌ |
-| Consulter le journal d'audit | ✅ | ❌ | ❌ |
+| Consulter le journal d'audit (lecture seule, consultation elle-même tracée) | ✅ | ❌ | ❌ |
+| Modifier ou supprimer une ligne du journal d'audit | ❌ | ❌ | ❌ |
 
 **Principes appliqués**
 - **Moindre privilège** : sans rôle, aucun droit ; chaque membre du groupe IT ne voit que son espace.
@@ -47,7 +48,7 @@ Un nouvel utilisateur n'a **aucun rôle**, donc aucun droit, tant qu'un administ
 | Contrat entre modules | `Users/Contracts/HasRole.php` : les policies reçoivent ce contrat, jamais le modèle `User` (frontière Deptrac) |
 | Règle pour **un** élément | Policies : `Users/Policies/UserPolicy`, `Sources/Policies/{Source,Event}Policy`, `Incidents/Policies/{Incident,Approval}Policy`, `Notifications/Policies/{NotificationRule,NotificationLog}Policy` |
 | Règle pour une **liste** | Filtres `visibleTo($user)` : `Incident`, `Approval`, `NotificationLog` |
-| Gate | `view-audit` (journal d'audit), déclarée dans `UsersServiceProvider` |
+| Gate | `view-audit` (journal d'audit), déclarée dans `UsersServiceProvider`, appliquée aux routes `GET /api/v1/audit/...` du module `Audit` (`can:view-audit`). Aucune route ne modifie le journal, et PostgreSQL le refuse à tout le monde : voir [`audit.md`](audit.md) |
 | Enregistrement | Chaque module déclare `policies()` et `gates()` dans son provider (`ModuleServiceProvider`) |
 | Tests | `tests/Feature/RbacMatrixTest.php` (la matrice), `tests/Feature/RbacSpacesTest.php` (les listes filtrées en base) |
 

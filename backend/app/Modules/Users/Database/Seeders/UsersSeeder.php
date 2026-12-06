@@ -16,8 +16,9 @@ class UsersSeeder extends Seeder
     {
         foreach (Role::cases() as $role) {
             User::updateOrCreate(
-                ['email' => $role->value.'@intelliops.local'],
-                ['name' => ucfirst($role->value), 'role' => $role, 'password' => 'password'],
+                // Valeur du role en MAJUSCULES (ADMIN) : email en minuscules (admin@...)
+                ['email' => strtolower($role->value).'@intelliops.local'],
+                ['name' => ucfirst(strtolower($role->value)), 'role' => $role, 'password' => 'password'],
             );
         }
     }
