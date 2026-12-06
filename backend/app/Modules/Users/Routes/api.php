@@ -47,6 +47,9 @@ Route::prefix('users')->name('users.')->group(function (): void {
             Route::get('{user}', [UserController::class, 'show'])
                 ->whereNumber('user')
                 ->name('show');
+            Route::patch('{user}', [UserController::class, 'update'])
+                ->whereNumber('user')
+                ->name('update');
             Route::post('{user}/resend-invitation', [UserInvitationController::class, 'resend'])
                 ->whereNumber('user')
                 ->middleware('throttle:5,1')

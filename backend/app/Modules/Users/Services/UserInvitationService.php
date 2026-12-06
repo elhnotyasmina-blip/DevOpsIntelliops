@@ -160,7 +160,11 @@ class UserInvitationService
         });
     }
 
-    private function generateInvitation(User $user): string
+    /**
+     * Must be called inside a transaction with the user locked
+     * or immediately after creating a new user.
+     */
+    public function generateInvitation(User $user): string
     {
         $user->invitation()->delete();
 

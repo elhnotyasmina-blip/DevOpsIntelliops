@@ -206,6 +206,82 @@ paths:
           $ref: '#/components/responses/UserNotFound'
         '500':
           $ref: '#/components/responses/InternalServerError'
+    patch:
+      tags:
+        - Users
+      summary: Update a user
+      operationId: updateUser
+      description: >
+        ADMIN only. Updates the name, email or role of a user.
+        All editable fields are optional.
+        Administrators cannot change their own role.
+        Email changes are allowed only for accounts that have never
+        been activated.
+        Changing a PENDING account email invalidates the previous
+        invitation and generates a new one.
+        Role changes invalidate stored sessions.
+        Actual changes are recorded in the audit journal.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: user
+          in: path
+          required: true
+          description: User identifier.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserUpdateRequest'
+      responses:
+        '200':
+          description: User updated successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserUpdateResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/UserNotFound'
+        '409':
+          description: Email change is not allowed for an activated account.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '419':
+          description: CSRF token mismatch.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '422':
+          description: Invalid input or duplicate email.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, errors]
+                properties:
+                  message:
+                    type: string
+                  errors:
+                    type: object
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   /api/v1/users/login:
     post:
       tags:
@@ -1006,6 +1082,46 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/UserDetail'
+    UserUpdateRequest:
+      type: object
+      description: >
+        Partial account update. Only name, email and role are editable.
+        Administrative and authentication fields must not be supplied.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: Ahmed Amine
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          description: >
+            Must be unique. A different email is allowed only when
+            the account has never been activated.
+          example: ahmed@example.com
+        role:
+          $ref: '#/components/schemas/UserRole'
+
+    UserUpdateResponse:
+      type: object
+      required: [message, data, invitation_sent]
+      properties:
+        message:
+          type: string
+          example: User updated successfully.
+        data:
+          $ref: '#/components/schemas/UserDetail'
+        invitation_sent:
+          type: [boolean, "null"]
+          description: >
+            Null when no new invitation is required.
+            True when the invitation was sent without a transport error.
+            False when the update succeeded but email sending failed.
+            Does not guarantee final delivery.
+          example: null
+
     UserInvitationRequest:
       type: object
       required: [name, email, role]
