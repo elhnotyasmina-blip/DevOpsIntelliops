@@ -1,0 +1,18 @@
+# Configuration Gitleaks : toutes les regles par defaut, plus des exceptions ciblees.
+#
+# Exception (ici) ou empreinte (.gitleaksignore) ?
+#  - .gitleaksignore : UNE alerte precise (commit:fichier:regle:ligne). Si la ligne est
+#    recopiee (conflit resolu, fichier deplace), l'alerte revient.
+#  - ici : une valeur sans secret qui revient, decrite par son TEXTE EXACT, ou qu'elle soit.
+#    Toujours la plus etroite possible : un vrai secret ecrit a cote doit rester detecte.
+#
+# Le test canari de la CI (ci/global.yml) utilise ce fichier : une exception trop large
+# qui rendrait gitleaks muet fait echouer le pipeline.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "URL JDBC interne de Keycloak : adresse et nom de base, sans mot de passe"
+regexTarget = "line"
+regexes = ['''^[+-]?\s*KC_DB_URL:\s*jdbc:postgresql://keycloak-db:5432/keycloak\s*$''']
