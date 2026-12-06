@@ -2,13 +2,18 @@
 
 from datetime import datetime
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
+from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from app.contracts.event import Source
 from app.inbox_outbox.database import get_connection
-from app.inbox_outbox.models import EnqueueResult
+from app.inbox_outbox.models import (
+    EnqueueResult,
+    InboxRecord,
+    InboxStatus,
+)
 
 
 def enqueue(
@@ -90,3 +95,147 @@ def enqueue(
             )
 
     return result
+
+
+def claim_next(
+    *,
+    lease_seconds: int = 120,
+) -> InboxRecord | None:
+    """Reserve atomiquement la prochaine livraison disponible."""
+
+    if lease_seconds <= 0:
+        raise ValueError("Invalid lease duration")
+
+    lock_token = uuid4()
+
+    with get_connection() as connection:
+        with connection.cursor(row_factory=dict_row) as cursor:
+            cursor.execute(
+                """
+                WITH candidate AS (
+                    SELECT id
+                    FROM agents.inbox
+                    WHERE status IN ('PENDING', 'RETRY')
+                      AND available_at <= NOW()
+                      AND attempts < max_attempts
+                    ORDER BY available_at, received_at, id
+                    LIMIT 1
+                    FOR UPDATE SKIP LOCKED
+                )
+                UPDATE agents.inbox AS inbox
+                SET status = 'PROCESSING',
+                    attempts = inbox.attempts + 1,
+                    lock_token = %s,
+                    locked_until = NOW()
+                        + (%s * INTERVAL '1 second'),
+                    updated_at = NOW()
+                FROM candidate
+                WHERE inbox.id = candidate.id
+                RETURNING inbox.*
+                """,
+                (lock_token, lease_seconds),
+            )
+
+            row = cursor.fetchone()
+
+            if row is None:
+                return None
+
+            row["source"] = Source(row["source"])
+            row["status"] = InboxStatus(row["status"])
+
+            record = InboxRecord(**row)
+
+    return record
+
+
+def mark_processed(
+    *,
+    inbox_id: UUID,
+    lock_token: UUID,
+) -> bool:
+    """Confirme le traitement d'une livraison encore reservee."""
+
+    with get_connection() as connection:
+        result = connection.execute(
+            """
+            UPDATE agents.inbox
+            SET status = 'PROCESSED',
+                processed_at = NOW(),
+                updated_at = NOW(),
+                lock_token = NULL,
+                locked_until = NULL,
+                last_error = NULL
+            WHERE id = %s
+              AND status = 'PROCESSING'
+              AND lock_token = %s
+              AND locked_until > NOW()
+            """,
+            (inbox_id, lock_token),
+        )
+
+        updated = result.rowcount == 1
+
+    return updated
+
+
+def mark_failed(
+    *,
+    inbox_id: UUID,
+    lock_token: UUID,
+    error_code: str,
+    retryable: bool = True,
+    retry_delay_seconds: int = 10,
+) -> bool:
+    """Enregistre un echec temporaire ou definitif."""
+
+    if retry_delay_seconds < 0:
+        raise ValueError("Invalid retry delay")
+
+    if (
+        not error_code
+        or len(error_code) > 100
+        or not error_code.isascii()
+        or not all(
+            char.isalnum() or char == "_"
+            for char in error_code
+        )
+    ):
+        raise ValueError("Invalid error code")
+
+    with get_connection() as connection:
+        result = connection.execute(
+            """
+            UPDATE agents.inbox
+            SET status = CASE
+                    WHEN %s AND attempts < max_attempts
+                    THEN 'RETRY'
+                    ELSE 'DEAD'
+                END,
+                available_at = CASE
+                    WHEN %s AND attempts < max_attempts
+                    THEN NOW() + (%s * INTERVAL '1 second')
+                    ELSE available_at
+                END,
+                last_error = %s,
+                lock_token = NULL,
+                locked_until = NULL,
+                updated_at = NOW()
+            WHERE id = %s
+              AND status = 'PROCESSING'
+              AND lock_token = %s
+              AND locked_until > NOW()
+            """,
+            (
+                retryable,
+                retryable,
+                retry_delay_seconds,
+                error_code,
+                inbox_id,
+                lock_token,
+            ),
+        )
+
+        updated = result.rowcount == 1
+
+    return updated
