@@ -170,6 +170,109 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/users/export:
+    get:
+      tags: [Users]
+      summary: Export users as CSV
+      operationId: exportUsers
+      description: |
+        Restricted to active administrators.
+
+        Exports all users matching the supplied search and filters,
+        using the same sorting rules as the users list.
+        Pagination parameters are ignored.
+
+        The CSV contains eight columns: ID, Full name, Email, Role,
+        Status, Created at, Activated at and Last login.
+
+        The file uses UTF-8 with BOM, comma-separated fields and
+        CRLF line endings. Dates use UTC ISO 8601 format.
+        Missing roles and dates are represented by empty cells.
+
+        User-controlled text is protected against spreadsheet
+        formula injection. Passwords and authentication tokens
+        are never exported.
+
+        The export request is audited before streaming begins.
+        If audit recording fails, the download is refused.
+
+        Rate limited to 10 requests per minute.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: search
+          in: query
+          description: Case-insensitive search by name or email.
+          schema:
+            type: string
+            maxLength: 255
+        - name: role
+          in: query
+          description: Filter by role. NONE selects users without a role.
+          schema:
+            type: string
+            enum:
+              - ADMIN
+              - BACKEND
+              - FRONTEND
+              - DEVOPS
+              - SECURITY
+              - SYSADMIN
+              - AI
+              - NONE
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/UserStatus'
+        - name: sort_by
+          in: query
+          schema:
+            type: string
+            enum: [name, created_at, last_login_at]
+            default: created_at
+        - name: sort_direction
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+      responses:
+        '200':
+          description: |
+            CSV download. If no users match the filters,
+            the file contains only the header row.
+          headers:
+            Content-Disposition:
+              description: Attachment with a timestamped CSV filename.
+              schema:
+                type: string
+              example: 'attachment; filename=intelliops-users-2026-12-06_17-00-00.csv'
+            Cache-Control:
+              schema:
+                type: string
+              example: 'no-store, private'
+            X-Content-Type-Options:
+              schema:
+                type: string
+              example: nosniff
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                ID,Full name,Email,Role,Status,Created at,Activated at,Last login
+                1,Example User,user@example.com,BACKEND,ACTIVE,2026-12-01T10:00:00Z,2026-12-01T11:00:00Z,
+        '401':
+          description: Authentication required or account not active.
+        '403':
+          description: Administrator privileges required.
+        '422':
+          description: Invalid search, filter or sorting parameters.
+        '429':
+          description: Export rate limit exceeded.
+        '500':
+          description: Internal server error, including audit failure before streaming.
+
   /api/v1/users/{user}:
     get:
       tags:

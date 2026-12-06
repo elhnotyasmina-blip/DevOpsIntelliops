@@ -3,6 +3,7 @@
 use App\Modules\Users\Http\Controllers\Api\AuthController;
 use App\Modules\Users\Http\Controllers\Api\UserActivityController;
 use App\Modules\Users\Http\Controllers\Api\UserController;
+use App\Modules\Users\Http\Controllers\Api\UserExportController;
 use App\Modules\Users\Http\Controllers\Api\UserInvitationController;
 use App\Modules\Users\Http\Controllers\Api\UserPasswordResetController;
 use App\Modules\Users\Http\Controllers\Api\UserStatusController;
@@ -43,6 +44,10 @@ Route::prefix('users')->name('users.')->group(function (): void {
 
             Route::get('/', [UserController::class, 'index'])
                 ->name('index');
+
+            Route::get('export', [UserExportController::class, 'index'])
+                ->middleware('throttle:10,1')
+                ->name('export');
 
             Route::post('/', [UserInvitationController::class, 'store'])
                 ->name('store');

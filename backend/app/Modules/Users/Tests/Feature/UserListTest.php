@@ -336,6 +336,30 @@ class UserListTest extends TestCase
             ->assertJsonPath('counts.total', 1);
     }
 
+    public function test_search_accepts_zero(): void
+    {
+        $admin = User::factory()->role(Role::Admin)->create([
+            'name' => 'Administrator',
+            'email' => 'admin@example.com',
+        ]);
+
+        $target = User::factory()->create([
+            'name' => 'Engineer 0',
+            'email' => 'engineer@example.com',
+        ]);
+
+        User::factory()->create([
+            'name' => 'Other Engineer',
+            'email' => 'other@example.com',
+        ]);
+
+        $this->actingAs($admin)
+            ->getJson('/api/v1/users?search=0')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $target->id);
+    }
+
     public function test_invalid_parameters_are_rejected(): void
     {
         $admin = User::factory()->role(Role::Admin)->create();

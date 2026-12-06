@@ -28,6 +28,7 @@ enum AuditAction: string
     case UserReactivated = 'USER_REACTIVATED';
     case UserPasswordResetRequested = 'USER_PASSWORD_RESET_REQUESTED';
     case UserActivityViewed = 'USER_ACTIVITY_VIEWED';
+    case UsersExported = 'USERS_EXPORTED';
 
     // Agents (routes internes)
     case AgentScopeDenied = 'AGENT_SCOPE_DENIED';

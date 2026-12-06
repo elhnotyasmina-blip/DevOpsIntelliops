@@ -15,9 +15,21 @@ class UserListService
      */
     public function paginate(array $filters): LengthAwarePaginator
     {
+        return $this->query($filters)->paginate(
+            perPage: (int) ($filters['per_page'] ?? 10),
+            page: (int) ($filters['page'] ?? 1),
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return Builder<User>
+     */
+    public function query(array $filters): Builder
+    {
         $query = User::query();
 
-        if (! empty($filters['search'])) {
+        if (isset($filters['search']) && trim((string) $filters['search']) !== '') {
             $search = addcslashes(
                 trim((string) $filters['search']),
                 '\\%_'
@@ -63,10 +75,7 @@ class UserListService
 
         $query->orderBy('id', $direction);
 
-        return $query->paginate(
-            perPage: (int) ($filters['per_page'] ?? 10),
-            page: (int) ($filters['page'] ?? 1),
-        );
+        return $query;
     }
 
     /**
