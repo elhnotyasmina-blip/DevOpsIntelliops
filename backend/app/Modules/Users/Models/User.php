@@ -26,6 +26,7 @@ use Illuminate\Support\Carbon;
  * @property bool $has_activated
  * @property Carbon|null $activated_at
  * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
  * @property Carbon|null $last_login_at
  * @property int|null $created_by
  */

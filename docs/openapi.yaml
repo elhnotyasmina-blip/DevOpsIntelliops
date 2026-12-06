@@ -174,7 +174,9 @@ paths:
       summary: Authenticate a user
       operationId: login
       description: >
-        Authenticates a user using email and password.
+        Authenticates an ACTIVE user using email and password.
+        PENDING and INACTIVE accounts cannot log in.
+        Successful login updates last_login_at and records an audit entry.
         Requires an initialized stateful session.
         Rate limit: 5 requests per minute.
       security:
@@ -193,7 +195,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/LoginResponse'
         '401':
-          description: Invalid credentials.
+          description: Invalid credentials or account not ACTIVE.
           content:
             application/json:
               schema:
@@ -219,7 +221,7 @@ paths:
       operationId: logout
       description: >
         Invalidates the current session and regenerates
-        the CSRF token.
+        the CSRF token. Requires an ACTIVE account.
       security:
         - sessionCookie: []
           csrfToken: []
@@ -247,6 +249,10 @@ paths:
         - Authentication
       summary: Get the authenticated user
       operationId: getCurrentUser
+      description: >
+        Returns the authenticated ACTIVE user's profile.
+        PENDING and INACTIVE accounts are refused with HTTP 401.
+        Administrative account fields are not exposed.
       security:
         - sessionCookie: []
       responses:
@@ -268,8 +274,9 @@ paths:
       summary: Request a password reset link
       operationId: forgotPassword
       description: >
-        Requests a password reset email.
-        Returns the same response whether the email exists or not
+        Requests a password reset email for an ACTIVE account only.
+        PENDING and INACTIVE accounts do not receive a reset link.
+        Returns the same response regardless of account existence or status
         to reduce user enumeration risks.
         Rate limit: 3 requests per minute.
       security:
@@ -305,8 +312,12 @@ paths:
       summary: Reset the user password
       operationId: resetPassword
       description: >
-        Resets the password using a valid password reset token.
+        Resets the password of an ACTIVE account using a valid,
+        single-use password reset token.
+        PENDING and INACTIVE accounts cannot reset their password.
         Invalidates existing sessions belonging to the user.
+        Password modification, session deletion, token consumption
+        and audit recording are performed in the same transaction.
         Rate limit: 5 requests per minute.
       security:
         - csrfToken: []
@@ -328,7 +339,7 @@ paths:
         '419':
           $ref: '#/components/responses/CsrfTokenMismatch'
         '422':
-          description: Validation failed or invalid password reset token.
+          description: Validation failed, invalid or expired password reset token, or account not ACTIVE.
           content:
             application/json:
               schema:
@@ -647,6 +658,7 @@ components:
         - id
         - name
         - email
+        - role
         - email_verified_at
         - created_at
         - updated_at
@@ -664,6 +676,10 @@ components:
           format: email
           maxLength: 255
           example: user@example.com
+        role:
+          oneOf:
+            - $ref: '#/components/schemas/UserRole'
+            - type: "null"
         email_verified_at:
           type: [string, "null"]
           format: date-time
@@ -966,6 +982,8 @@ components:
       description: >
         Laravel Sanctum stateful session cookie.
         Automatically managed by the browser after authentication.
+        Protected dashboard routes require an ACTIVE account.
+        Non-active accounts are denied access by the account status middleware.
         The cookie name may vary depending on the environment.
 
     csrfToken:

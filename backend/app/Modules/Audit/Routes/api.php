@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Route;
 // Les lignes sont ecrites uniquement par le code metier (App\Shared\Audit\AuditTrail).
 Route::prefix('audit')
     ->name('audit.')
-    ->middleware(['auth:sanctum', 'can:view-audit'])
+    ->middleware(['auth:sanctum', 'user.active', 'can:view-audit'])
     ->group(function (): void {
         Route::get('logs', [AuditLogController::class, 'index'])
             ->name('logs.index');

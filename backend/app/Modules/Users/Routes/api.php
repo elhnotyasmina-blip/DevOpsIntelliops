@@ -21,7 +21,7 @@ Route::prefix('users')->name('users.')->group(function (): void {
         ->middleware('throttle:5,1')
         ->name('reset-password');
 
-    Route::middleware('auth:sanctum')->group(function (): void {
+    Route::middleware(['auth:sanctum', 'user.active'])->group(function (): void {
 
         // Authentification et profil personnel
         Route::post('logout', [AuthController::class, 'logout'])

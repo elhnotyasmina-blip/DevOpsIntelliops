@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\Users\Http\Middleware\EnsureUserIsActive;
 use App\Shared\Http\Middleware\RecordUnauditedRequests;
 use App\Shared\Http\Middleware\VerifyAgentJwt;
 use Illuminate\Foundation\Application;
@@ -17,7 +18,10 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->statefulApi();
 
         // Authentification des agents sur les routes internes (Routes/internal.php)
-        $middleware->alias(['agent.jwt' => VerifyAgentJwt::class]);
+        $middleware->alias([
+            'agent.jwt' => VerifyAgentJwt::class,
+            'user.active' => EnsureUserIsActive::class,
+        ]);
 
         // Journal d'audit : toute modification sans ligne d'audit propre est tracee (HTTP_REQUEST)
         $middleware->appendToGroup('api', RecordUnauditedRequests::class);

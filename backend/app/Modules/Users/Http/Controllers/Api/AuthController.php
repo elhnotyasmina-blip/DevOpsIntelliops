@@ -2,9 +2,11 @@
 
 namespace App\Modules\Users\Http\Controllers\Api;
 
+use App\Modules\Users\Enums\UserStatus;
 use App\Modules\Users\Http\Requests\ForgotPasswordRequest;
 use App\Modules\Users\Http\Requests\LoginRequest;
 use App\Modules\Users\Http\Requests\ResetPasswordRequest;
+use App\Modules\Users\Http\Resources\AuthUserResource;
 use App\Modules\Users\Models\User;
 use App\Shared\Audit\AuditAction;
 use App\Shared\Audit\AuditRecord;
@@ -31,7 +33,11 @@ class AuthController extends Controller
     public function login(LoginRequest $request): JsonResponse
     {
         abort_unless($request->hasSession(), 403, 'Session required.');
-        $credentials = $request->validated();
+
+        $credentials = [
+            ...$request->validated(),
+            'status' => UserStatus::Active->value,
+        ];
 
         if (! Auth::guard('web')->attempt($credentials)) {
             // L'email tape permet de voir qu'un compte est attaque ; jamais le mot de passe
@@ -46,20 +52,53 @@ class AuthController extends Controller
         $userId = Auth::guard('web')->id();
 
         try {
-            $this->audit->record(AuditRecord::user($userId, AuditAction::UserLoginSucceeded, $request,
-                AuditSubject::User, $userId));
+            $user = DB::transaction(function () use ($userId, $request): ?User {
+                $user = User::query()
+                    ->lockForUpdate()
+                    ->find($userId);
+
+                // Le compte peut avoir ete desactive depuis la verification des identifiants
+                if ($user === null || ! $user->isActive()) {
+                    $this->audit->record(AuditRecord::user(null, AuditAction::UserLoginFailed, $request,
+                        details: ['email' => $request->validated('email')]));
+
+                    return null;
+                }
+
+                $user->last_login_at = now();
+                $user->save();
+
+                $this->audit->record(AuditRecord::user($userId, AuditAction::UserLoginSucceeded, $request,
+                    AuditSubject::User, $userId));
+
+                return $user;
+            });
         } catch (Throwable $exception) {
             // Pas de connexion sans trace : la session ouverte par attempt() est refermee
             Auth::guard('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
 
             throw $exception;
         }
+
+        if ($user === null) {
+            Auth::guard('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return response()->json([
+                'message' => 'Invalid credentials.',
+            ], 401);
+        }
+
+        Auth::guard('web')->setUser($user);
 
         $request->session()->regenerate();
 
         return response()->json([
             'message' => 'Login successful.',
-            'user' => Auth::guard('web')->user(),
+            'user' => (new AuthUserResource($user))->resolve($request),
         ], 200);
     }
 
@@ -84,7 +123,7 @@ class AuthController extends Controller
     public function me(Request $request): JsonResponse
     {
         return response()->json([
-            'user' => $request->user(),
+            'user' => (new AuthUserResource($request->user()))->resolve($request),
         ], 200);
     }
 
@@ -95,7 +134,10 @@ class AuthController extends Controller
         $this->audit->record(AuditRecord::user(null, AuditAction::PasswordResetRequested, $request,
             details: ['email' => $request->validated('email')]));
 
-        Password::sendResetLink($request->validated());
+        Password::sendResetLink([
+            ...$request->validated(),
+            'status' => UserStatus::Active->value,
+        ]);
 
         return response()->json([
             'message' => 'If the email exists, a password reset link will be sent.',
@@ -104,11 +146,22 @@ class AuthController extends Controller
 
     public function resetPassword(ResetPasswordRequest $request): JsonResponse
     {
-        $status = Password::reset(
-            $request->validated(),
-            function (User $user, string $password) use ($request): void {
-                // Mot de passe change et trace dans la meme transaction : tout ou rien
-                DB::transaction(function () use ($user, $password, $request): void {
+        $resetUser = null;
+
+        // Verrou avant la validation du jeton pour serialiser les reinitialisations
+        $status = DB::transaction(function () use ($request, &$resetUser): string {
+            User::query()
+                ->where('email', $request->validated('email'))
+                ->lockForUpdate()
+                ->first();
+
+            return Password::reset(
+                [
+                    ...$request->validated(),
+                    'status' => UserStatus::Active->value,
+                ],
+                function (User $user, string $password) use ($request, &$resetUser): void {
+                    // Mot de passe change et trace dans la meme transaction : tout ou rien
                     $user->forceFill([
                         'password' => $password,
                     ])->setRememberToken(Str::random(60));
@@ -121,18 +174,11 @@ class AuthController extends Controller
 
                     $this->audit->record(AuditRecord::user($user->getKey(), AuditAction::PasswordResetCompleted,
                         $request, AuditSubject::User, $user->getKey()));
-                });
 
-                if ($request->hasSession()
-                    && Auth::guard('web')->id() === $user->getKey()) {
-                    Auth::guard('web')->logout();
-                    $request->session()->invalidate();
-                    $request->session()->regenerateToken();
+                    $resetUser = $user;
                 }
-
-                event(new PasswordReset($user));
-            }
-        );
+            );
+        });
 
         if ($status !== Password::PASSWORD_RESET) {
             // Jeton invalide ou expire : plusieurs echecs peuvent signaler une attaque
@@ -142,6 +188,17 @@ class AuthController extends Controller
             return response()->json([
                 'message' => 'Invalid or expired password reset token.',
             ], 422);
+        }
+
+        if ($resetUser instanceof User) {
+            if ($request->hasSession()
+                && Auth::guard('web')->id() === $resetUser->getKey()) {
+                Auth::guard('web')->logout();
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+            }
+
+            event(new PasswordReset($resetUser));
         }
 
         return response()->json([
