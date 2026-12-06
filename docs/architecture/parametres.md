@@ -19,6 +19,14 @@ c'est une page séparée de l'espace administrateur, avec sa propre API.
 Il n'y a **pas de préférences de notification par utilisateur** : l'administrateur décide pour
 tout le monde, par type d'incident et par gravité.
 
+**Canaux** : seulement ceux que l'agent 3 sait envoyer (`DASHBOARD`, `EMAIL`, `TEAMS`), pour qu'une
+règle ne puisse pas échouer à chaque envoi. Un nouveau canal s'ajoute dans `Notifications/Enums/Channel.php`
+le jour où l'agent 3 le prend en charge.
+
+**Canal de secours** : pour un incident `CRITICAL`, si le canal prévu échoue, l'agent 3 bascule
+sur un canal de secours. C'est une règle technique de l'agent (famille 2, dans son code), pas un
+réglage de l'administrateur. L'historique des notifications l'affiche avec le statut `FALLBACK_SENT`.
+
 ## Ce que chaque espace voit
 
 ```

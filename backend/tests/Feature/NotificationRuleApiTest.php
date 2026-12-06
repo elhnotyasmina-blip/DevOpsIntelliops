@@ -47,7 +47,7 @@ class NotificationRuleApiTest extends TestCase
 
             $this->actingAs($user, 'web')->getJson(self::RULES)->assertOk()->assertJsonCount(1, 'data');
             $this->actingAs($user, 'web')
-                ->postJson(self::RULES, ['min_severity' => 'HIGH', 'channel' => 'SMS'])->assertForbidden();
+                ->postJson(self::RULES, ['min_severity' => 'HIGH', 'channel' => 'TEAMS'])->assertForbidden();
             $this->actingAs($user, 'web')
                 ->patchJson(self::RULES.'/'.$rule->id, ['is_active' => false])->assertForbidden();
             $this->actingAs($user, 'web')->deleteJson(self::RULES.'/'.$rule->id)->assertForbidden();
@@ -63,7 +63,7 @@ class NotificationRuleApiTest extends TestCase
     {
         NotificationRule::factory()->create(['incident_type' => null, 'channel' => Channel::Dashboard, 'min_severity' => Severity::Low]);
         NotificationRule::factory()->create(['incident_type' => IncidentType::Pipeline, 'channel' => Channel::Teams]);
-        NotificationRule::factory()->create(['incident_type' => IncidentType::Vulnerability, 'channel' => Channel::Sms]);
+        NotificationRule::factory()->create(['incident_type' => IncidentType::Vulnerability, 'channel' => Channel::Email]);
 
         $this->actingAs($this->admin(), 'web')
             ->getJson(self::RULES.'?incident_type=PIPELINE')
@@ -102,7 +102,7 @@ class NotificationRuleApiTest extends TestCase
     public function test_a_rule_without_type_applies_to_every_incident_type(): void
     {
         $this->actingAs($this->admin(), 'web')
-            ->postJson(self::RULES, ['min_severity' => 'CRITICAL', 'channel' => 'SMS'])
+            ->postJson(self::RULES, ['min_severity' => 'CRITICAL', 'channel' => 'EMAIL'])
             ->assertCreated()
             ->assertJsonPath('data.incident_type', null);
     }
@@ -120,6 +120,14 @@ class NotificationRuleApiTest extends TestCase
             ->postJson(self::RULES, [])
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['min_severity', 'channel']);
+
+        // Canaux que l'agent 3 ne sait pas encore envoyer : une regle echouerait a chaque envoi
+        foreach (['SLACK', 'SMS'] as $channel) {
+            $this->actingAs($admin, 'web')
+                ->postJson(self::RULES, ['min_severity' => 'HIGH', 'channel' => $channel])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors(['channel']);
+        }
 
         $this->assertDatabaseCount('notification_rules', 0);
     }
@@ -199,7 +207,7 @@ class NotificationRuleApiTest extends TestCase
     public function test_the_admin_deletes_a_rule_and_the_journal_keeps_its_content(): void
     {
         $rule = NotificationRule::factory()->create([
-            'incident_type' => IncidentType::Ai, 'min_severity' => Severity::Medium, 'channel' => Channel::Slack,
+            'incident_type' => IncidentType::Ai, 'min_severity' => Severity::Medium, 'channel' => Channel::Teams,
         ]);
 
         $this->actingAs($this->admin(), 'web')->deleteJson(self::RULES.'/'.$rule->id)->assertNoContent();
@@ -207,7 +215,7 @@ class NotificationRuleApiTest extends TestCase
         $this->assertDatabaseMissing('notification_rules', ['id' => $rule->id]);
         $record = $this->audit->assertRecorded(AuditAction::NotificationRuleDeleted);
         $this->assertSame(
-            ['incident_type' => 'AI', 'min_severity' => 'MEDIUM', 'channel' => 'SLACK', 'is_active' => true],
+            ['incident_type' => 'AI', 'min_severity' => 'MEDIUM', 'channel' => 'TEAMS', 'is_active' => true],
             $record->details,
         );
     }

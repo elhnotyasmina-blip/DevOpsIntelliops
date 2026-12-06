@@ -1142,7 +1142,8 @@ components:
 
     Channel:
       type: string
-      enum: [DASHBOARD, EMAIL, TEAMS, SLACK, SMS]
+      description: Only the channels agent 3 can actually send. New ones (Slack, SMS...) are added when agent 3 supports them.
+      enum: [DASHBOARD, EMAIL, TEAMS]
 
     SourceType:
       type: string
