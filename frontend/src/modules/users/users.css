@@ -1,0 +1,438 @@
+/* ==========================================================================
+   MODULE USERS
+   N'utilise que les variables de design-tokens.css
+   ==========================================================================
+
+   SOMMAIRE
+   --------------------------------------------------------------------------
+   01. Page & typographie
+   02. Messages (muted, erreur, notice)
+   03. Mise en page (row, head, menu)
+   04. Panneaux (panel, detail-head)
+   05. Statistiques
+   06. Boutons
+   07. Champs & filtres
+   08. Tableau & pagination
+   09. Personne (avatar) & pastilles de statut
+   10. Lien cliquable (nom dans le tableau)
+   11. Détail utilisateur (onglets, infos, barres, timeline)
+   12. Modale & formulaire
+   13. Responsive
+   ========================================================================== */
+
+
+/* ==========================================================================
+   01. PAGE & TYPOGRAPHIE
+   ========================================================================== */
+
+.users-page {
+  padding: var(--spacing-xl);
+  max-width: 1400px;
+  color: var(--color-text);
+}
+
+.users-page h1 {
+  font-size: var(--font-size-2xl);
+  margin-bottom: var(--spacing-xs);
+}
+
+.users-page h2 {
+  font-size: var(--font-size-xl);
+  margin-bottom: var(--spacing-xs);
+}
+
+.users-page h3 {
+  font-size: var(--font-size-lg);
+  margin-bottom: var(--spacing-sm);
+}
+
+
+/* ==========================================================================
+   02. MESSAGES
+   ========================================================================== */
+
+.users-muted {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.users-error {
+  color: #f87171;
+  margin-top: var(--spacing-sm);
+  font-size: var(--font-size-sm);
+}
+
+.users-notice {
+  background: rgba(34, 197, 94, 0.12);
+  color: #4ade80;
+  border: 1px solid rgba(34, 197, 94, 0.3);
+  padding: var(--spacing-md);
+  border-radius: var(--radius-sm);
+  margin-bottom: var(--spacing-md);
+}
+
+
+/* ==========================================================================
+   03. MISE EN PAGE
+   ========================================================================== */
+
+.users-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+  flex-wrap: wrap;
+}
+
+.users-head {
+  margin-bottom: var(--spacing-lg);
+}
+
+.users-menu {
+  display: flex;
+  gap: var(--spacing-sm);
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+
+/* ==========================================================================
+   04. PANNEAUX
+   ========================================================================== */
+
+.users-panel {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--spacing-lg);
+  margin-bottom: var(--spacing-md);
+  box-shadow: var(--shadow-card);
+}
+
+.users-detail-head {
+  margin-top: var(--spacing-md);
+}
+
+
+/* ==========================================================================
+   05. STATISTIQUES
+   ========================================================================== */
+
+.users-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--spacing-md);
+  margin-bottom: var(--spacing-lg);
+}
+
+.users-stat {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--spacing-md) var(--spacing-lg);
+}
+
+.users-stat strong {
+  display: block;
+  font-size: 1.9rem;
+  margin-top: var(--spacing-xs);
+  color: var(--color-accent-soft);
+}
+
+
+/* ==========================================================================
+   06. BOUTONS
+   ========================================================================== */
+
+/* Bouton danger : s'ajoute à <Button variant="secondary" className="users-btn--danger"> */
+.users-btn--danger {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.45);
+}
+
+.users-btn--danger:hover:not(:disabled) {
+  background: rgba(248, 113, 113, 0.12);
+}
+
+
+/* ==========================================================================
+   07. CHAMPS & FILTRES
+   ========================================================================== */
+
+.users-input {
+  width: 100%;
+  padding: 0.65rem 0.8rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-light);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+}
+
+.users-input:focus {
+  outline: 2px solid var(--color-primary-light);
+  outline-offset: 1px;
+}
+
+.users-input:disabled {
+  opacity: 0.6;
+}
+
+.users-input--auto {
+  width: auto;
+}
+
+.users-filters {
+  display: flex;
+  gap: var(--spacing-sm);
+  flex-wrap: wrap;
+  margin-bottom: var(--spacing-md);
+}
+
+.users-filters > input {
+  flex: 1;
+  min-width: 180px;
+}
+
+
+/* ==========================================================================
+   08. TABLEAU & PAGINATION
+   ========================================================================== */
+
+.users-table-wrap {
+  overflow-x: auto;
+}
+
+.users-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.users-table th,
+.users-table td {
+  padding: var(--spacing-md) var(--spacing-sm);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.users-table th {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.users-table tbody tr:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.users-pagination {
+  margin-top: var(--spacing-md);
+}
+
+
+/* ==========================================================================
+   09. PERSONNE (AVATAR) & PASTILLES DE STATUT
+   ========================================================================== */
+
+.users-person {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+}
+
+.users-avatar {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: rgba(168, 85, 247, 0.18);
+  color: var(--color-accent-soft);
+  font-weight: 700;
+  font-size: var(--font-size-sm);
+}
+
+.users-pill {
+  display: inline-block;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+.users-pill--active {
+  background: rgba(34, 197, 94, 0.15);
+  color: #4ade80;
+}
+
+.users-pill--pending {
+  background: rgba(245, 158, 11, 0.15);
+  color: #fbbf24;
+}
+
+.users-pill--inactive {
+  background: rgba(161, 161, 170, 0.15);
+  color: var(--color-text-muted);
+}
+
+
+/* ==========================================================================
+   10. LIEN CLIQUABLE (nom dans le tableau)
+   ========================================================================== */
+
+.users-link {
+  display: block;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--color-text);
+  font-weight: 700;
+  font-size: inherit;
+  text-align: left;
+}
+
+.users-link:hover {
+  color: var(--color-accent);
+  text-decoration: underline;
+}
+
+.users-link:focus-visible {
+  outline: 2px solid var(--color-primary-light);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+
+/* ==========================================================================
+   11. DÉTAIL UTILISATEUR
+   ========================================================================== */
+
+/* --- Onglets --- */
+.users-tabs {
+  display: flex;
+  gap: var(--spacing-lg);
+  border-bottom: 1px solid var(--color-border);
+  margin: var(--spacing-md) 0;
+  overflow-x: auto;
+}
+
+.users-tabs button {
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--color-text-muted);
+  padding: var(--spacing-sm) 0;
+  font-weight: 600;
+}
+
+.users-tabs button.is-on {
+  color: var(--color-accent);
+  border-bottom-color: var(--color-primary-light);
+}
+
+/* --- Grille d'informations --- */
+.users-info {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--spacing-lg);
+}
+
+.users-info b {
+  display: block;
+  margin-top: var(--spacing-xs);
+}
+
+/* --- Barres de progression --- */
+.users-bar {
+  height: 9px;
+  background: var(--color-surface-light);
+  border-radius: 5px;
+  overflow: hidden;
+  margin: var(--spacing-sm) 0 var(--spacing-md);
+}
+
+.users-bar--rejected {
+  background: #dc2626;
+}
+
+.users-bar span {
+  display: block;
+  height: 100%;
+  background: #16a34a;
+}
+
+/* --- Timeline --- */
+.users-timeline {
+  border-left: 2px solid var(--color-border);
+  padding-left: var(--spacing-md);
+}
+
+.users-timeline > div {
+  padding: var(--spacing-sm) 0;
+}
+
+
+/* ==========================================================================
+   12. MODALE & FORMULAIRE
+   ========================================================================== */
+
+.users-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.65);
+  display: grid;
+  place-items: center;
+  padding: var(--spacing-md);
+  z-index: 100;
+}
+
+.users-modal {
+  width: min(460px, 100%);
+  max-height: 90vh;
+  overflow: auto;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--spacing-xl);
+  box-shadow: var(--shadow-card);
+}
+
+.users-modal h2 {
+  margin-bottom: var(--spacing-md);
+  font-size: var(--font-size-xl);
+}
+
+.users-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
+.users-modal__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--spacing-sm);
+  margin-top: var(--spacing-lg);
+}
+
+
+/* ==========================================================================
+   13. RESPONSIVE
+   ========================================================================== */
+
+@media (max-width: 750px) {
+  .users-page {
+    padding: var(--spacing-md);
+  }
+
+  .users-stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .users-info {
+    grid-template-columns: 1fr;
+  }
+}

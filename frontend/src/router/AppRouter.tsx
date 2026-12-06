@@ -1,5 +1,6 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
 
+import AdminRoute from './AdminRoute';
 import MainLayout from '../layouts/MainLayout';
 import ProtectedRoute from './ProtectedRoute';
 
@@ -11,12 +12,12 @@ import ResetSuccessPage from '../modules/auth/pages/ResetSuccessPage';
 import DashboardPage from '../modules/dashboard/pages/DashboardPage';
 import IncidentsPage from '../modules/incidents/pages/IncidentsPage';
 import ApprovalsPage from '../modules/approvals/pages/ApprovalsPage';
+import UsersPage from '../modules/users/pages/UsersPage';
 //import WorkflowPage from '../modules/workflow/pages/WorkflowPage';
 //import RunbooksPage from '../modules/runbooks/pages/RunbooksPage';
 //import NotificationsPage from '../modules/notifications/pages/NotificationsPage';
 //import IntegrationsPage from '../modules/integrations/pages/IntegrationsPage';
 //import AuditLogsPage from '../modules/audit/pages/AuditLogsPage';
-//import UsersPage from '../modules/users/pages/UsersPage';
 //import SettingsPage from '../modules/settings/pages/SettingsPage';
 //import ProfilePage from '../modules/profile/pages/ProfilePage';
 
@@ -38,7 +39,9 @@ function AppRouter() {
           <Route path="dashboard" element={<DashboardPage />} />
           <Route path="incidents" element={<IncidentsPage />} />
           <Route path="approvals" element={<ApprovalsPage />} />
-
+          <Route element={<AdminRoute />}>
+            <Route path="users" element={<UsersPage />} />
+          </Route>
           {/* URL inconnue sous /app */}
           <Route path="*" element={<Navigate to="/app/dashboard" replace />} />
         </Route>
