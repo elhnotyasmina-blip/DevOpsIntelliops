@@ -357,8 +357,8 @@ Réponse du backend :
 ```
 
 - Le backend construit la liste à partir du **type** de l'incident (donc du rôle responsable) et des **règles de notification** actives.
-- `channel` : `DASHBOARD`, `EMAIL`, `TEAMS`, `SLACK`, `SMS`.
-- `address` : adresse email, canal Teams ou Slack, ou numéro ; `null` pour `DASHBOARD`.
+- `channel` : `DASHBOARD`, `EMAIL`, `TEAMS`, c'est-à-dire seulement les canaux que l'agent 3 sait envoyer. `SLACK` ou `SMS` seront ajoutés le jour où l'agent 3 les prendra en charge.
+- `address` : adresse email ou canal Teams ; `null` pour `DASHBOARD`.
 - `user_id` est le numéro de l'utilisateur dans la base du backend : l'agent 3 le **renvoie tel quel** dans le message F, sans l'interpréter.
 
 ### Message F : résultat d'un envoi (agent 3 → backend)
@@ -385,7 +385,8 @@ Réponse du backend :
 ```
 
 - Un message F par destinataire et par canal.
-- L'agent 3 envoie le résultat **une seule fois, après ses essais** : `SENT` (réussi) ou `FAILED` (abandon après le nombre maximum d'essais). Il ne renvoie pas le même `id` avec un autre statut (voir section 5 : ce serait un `409`).
+- L'agent 3 envoie le résultat **une seule fois, après ses essais** : `SENT` (réussi), `FALLBACK_SENT` (incident `CRITICAL` : le canal prévu a échoué, envoyé par le canal de secours) ou `FAILED` (abandon après le nombre maximum d'essais). Il ne renvoie pas le même `id` avec un autre statut (voir section 5 : ce serait un `409`). Les états intermédiaires (`PENDING`, `RETRYING`) restent dans ses propres traces, avec le `trace_id`.
+- **Canal de secours** : règle technique de l'agent 3 (dans son code, pas dans les réglages de l'administrateur). Avec `FALLBACK_SENT`, `channel` est le canal **réellement utilisé**.
 - `attempts` : nombre d'essais effectués.
 - `error` : obligatoire si `FAILED`. `sent_at` : obligatoire si `SENT`.
 - `approval_id` : rempli si la notification contient un lien pour approuver une action (message B).

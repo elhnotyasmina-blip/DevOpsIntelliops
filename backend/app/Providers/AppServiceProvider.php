@@ -7,14 +7,17 @@ use App\Shared\Audit\AuditTrail;
 use App\Shared\Audit\DatabaseAuditTrail;
 use App\Shared\Audit\PostgresAuditChain;
 use App\Shared\Console\VerifyAuditChainCommand;
+use App\Shared\Enums\Severity;
 use App\Shared\Security\AgentAuthenticator;
 use App\Shared\Security\DenyAllAgentAuthenticator;
 use App\Shared\Security\KeycloakAgentAuthenticator;
+use App\Shared\Support\PublicEnums;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -33,6 +36,9 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(AgentAuthenticator::class, fn ($app) => filled(config('services.keycloak.issuer'))
             ? $app->make(KeycloakAgentAuthenticator::class)
             : new DenyAllAgentAuthenticator);
+
+        // Listes de valeurs fixes publiees au frontend (GET /api/v1/meta/enums), remplies par les modules
+        $this->app->singleton(PublicEnums::class);
 
         // Conteneur backend-internal : aucun navigateur ne peut le joindre,
         // la route de Sanctum (/sanctum/csrf-cookie, connexion des utilisateurs) n'y sert a rien
@@ -63,5 +69,16 @@ class AppServiceProvider extends ServiceProvider
 
         // Routes internes des agents : protege contre une rafale d'evenements
         RateLimiter::for('agents', fn (Request $request) => Limit::perMinute(600)->by($request->ip()));
+
+        // Gravite : vocabulaire commun (evenements, incidents, regles de notification)
+        $this->app->make(PublicEnums::class)->register('severities', Severity::class);
+
+        // Routes communes a toute l'application (app/Shared/Routes/api.php), comme celles des
+        // modules : seulement sur le conteneur public, jamais sur backend-internal
+        if (! config('app.internal_api') && ! $this->app->routesAreCached()) {
+            Route::middleware('api')
+                ->prefix('api/v1')
+                ->group(app_path('Shared/Routes/api.php'));
+        }
     }
 }

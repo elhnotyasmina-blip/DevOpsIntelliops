@@ -9,6 +9,7 @@ use App\Shared\Enums\Severity;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 
 /**
  * Regle de routage : canal a utiliser selon le type et la criticite de l'incident.
@@ -18,6 +19,8 @@ use Illuminate\Database\Eloquent\Model;
  * @property Severity $min_severity
  * @property Channel $channel
  * @property bool $is_active
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
  */
 #[Fillable(['incident_type', 'min_severity', 'channel', 'is_active'])]
 class NotificationRule extends Model
@@ -41,6 +44,21 @@ class NotificationRule extends Model
             'channel' => Channel::class,
             'is_active' => 'boolean',
         ];
+    }
+
+    /**
+     * Une seule regle par type d'incident (ou "tous les types") et par canal : deux regles
+     * "PIPELINE -> TEAMS" avec des gravites differentes se contrediraient.
+     */
+    public static function duplicateExists(?IncidentType $type, Channel $channel, ?int $ignoreId = null): bool
+    {
+        return self::query()
+            ->when($type === null,
+                fn ($query) => $query->whereNull('incident_type'),
+                fn ($query) => $query->where('incident_type', $type))
+            ->where('channel', $channel)
+            ->when($ignoreId !== null, fn ($query) => $query->whereKeyNot($ignoreId))
+            ->exists();
     }
 
     /**
