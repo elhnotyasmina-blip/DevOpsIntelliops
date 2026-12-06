@@ -12,6 +12,6 @@ def regle_valide() -> dict[str, Any]:
         "id": "F-001",
         "version": 1,
         "si": {"severity": "INFO"},
-        "alors": "ecarter",
+        "alors": "ECARTER",
         "motif": "Événement informatif, sans action attendue",
     }

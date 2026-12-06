@@ -10,7 +10,7 @@ def _composant(identifiant: str, depends_on: list[str]) -> dict[str, object]:
         "id": identifiant,
         "name": identifiant,
         "critical": False,
-        "incident_type": "infrastructure",
+        "incident_type": "INFRASTRUCTURE",
         "depends_on": depends_on,
     }
 

@@ -14,7 +14,7 @@ components:
   - id: backend
     name: API
     critical: true
-    incident_type: backend
+    incident_type: BACKEND
 """
 
 
