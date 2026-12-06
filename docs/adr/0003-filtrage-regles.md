@@ -21,8 +21,8 @@ p.34-35).
    pouvoir le remplacer plus tard par une configuration envoyée par Laravel. Toute
    modification passe par une Merge Request.
 2. **Modèles Pydantic stricts** (`extra="forbid"`, `frozen=True`) : une règle a un id
-   `F-NNN` unique, une version ≥ 1, au moins une condition, une décision (`ecarter` ou
-   `retenir`), un motif non vide et une date d'expiration facultative.
+   `F-NNN` unique, une version ≥ 1, au moins une condition, une décision (`ECARTER` ou
+   `RETENIR`), un motif non vide et une date d'expiration facultative.
 3. **Ordre de décision** :
    1. vulnérabilité KEV (`payload["kev"] is True`) : RETENU. Le contrôle est dans le
       code, aucune règle ne peut le contourner ;
@@ -66,7 +66,7 @@ p.34-35).
 
 - Ajouter ou modifier une règle = modifier `regles.yaml` par Merge Request, en
   augmentant sa `version` ; les tests vérifient le chargement.
-- L'ordre des règles compte : une règle `retenir` doit être placée avant la règle
+- L'ordre des règles compte : une règle `RETENIR` doit être placée avant la règle
   générale qu'elle protège.
 - Une exception temporaire (maintenance) porte une date `expire_le` ; elle est
   valable jusqu'à ce jour inclus, puis ignorée sans intervention.

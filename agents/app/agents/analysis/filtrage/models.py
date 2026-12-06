@@ -13,8 +13,8 @@ from ....contracts.event import Environment, EventType, Severity, Source
 class Decision(StrEnum):
     """Ce que fait une règle quand elle correspond à un événement."""
 
-    ECARTER = "ecarter"
-    RETENIR = "retenir"
+    ECARTER = "ECARTER"
+    RETENIR = "RETENIR"
 
 
 class Conditions(BaseModel):

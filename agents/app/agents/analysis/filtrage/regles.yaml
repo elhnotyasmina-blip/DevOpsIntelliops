@@ -8,7 +8,7 @@
 # version   : à augmenter à chaque modification de la règle
 # si        : conditions, toutes requises (source, event_type, severity,
 #             environment, component, message_contient)
-# alors     : ecarter ou retenir
+# alors     : ECARTER ou RETENIR
 # motif     : raison, gardée dans la trace de l'événement
 # expire_le : obligatoire pour une exception temporaire (AAAA-MM-JJ)
 
@@ -21,21 +21,21 @@ regles:
     version: 1
     si:
       event_type: AUTH_FAILED
-    alors: retenir
+    alors: RETENIR
     motif: Événement de sécurité, toujours analysé
 
   - id: F-002
     version: 1
     si:
       event_type: SECURITY_FINDING
-    alors: retenir
+    alors: RETENIR
     motif: Événement de sécurité, toujours analysé
 
   - id: F-003
     version: 1
     si:
       event_type: VULNERABILITY
-    alors: retenir
+    alors: RETENIR
     motif: Vulnérabilité, toujours analysée
 
   # 2. Politique générale.
@@ -43,5 +43,5 @@ regles:
     version: 1
     si:
       severity: INFO
-    alors: ecarter
+    alors: ECARTER
     motif: Événement informatif, sans action attendue

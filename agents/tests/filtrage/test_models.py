@@ -17,6 +17,16 @@ def test_regle_valide_acceptee(regle_valide: dict[str, Any]) -> None:
     assert regle.expire_le is None
 
 
+def test_decisions_en_majuscules() -> None:
+    assert {d.value for d in Decision} == {"ECARTER", "RETENIR"}
+
+
+def test_decision_en_minuscules_refusee(regle_valide: dict[str, Any]) -> None:
+    regle_valide["alors"] = "ecarter"
+    with pytest.raises(ValidationError):
+        Regle.model_validate(regle_valide)
+
+
 def test_expire_le_comme_date(regle_valide: dict[str, Any]) -> None:
     regle_valide["expire_le"] = "2026-12-30"
     assert Regle.model_validate(regle_valide).expire_le == date(2026, 12, 30)
