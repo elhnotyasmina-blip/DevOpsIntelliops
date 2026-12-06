@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Route;
 // API du module Notifications — servie sous /api/v1/notifications
 Route::prefix('notifications')
     ->name('notifications.')
-    ->middleware('auth:sanctum')
+    ->middleware(['auth:sanctum', 'user.active'])
     ->group(function (): void {
 
         // Parametres > Regles de notification : lecture pour tout utilisateur avec un role,

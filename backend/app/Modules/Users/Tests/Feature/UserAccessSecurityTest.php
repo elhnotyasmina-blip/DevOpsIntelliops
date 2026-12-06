@@ -152,6 +152,74 @@ class UserAccessSecurityTest extends TestCase
             ->assertUnauthorized();
     }
 
+    public function test_inactive_admin_cannot_access_sources(): void
+    {
+        $this->assertDashboardAccessDenied(
+            '/api/v1/sources',
+            UserStatus::Inactive
+        );
+    }
+
+    public function test_pending_admin_cannot_access_sources(): void
+    {
+        $this->assertDashboardAccessDenied(
+            '/api/v1/sources',
+            UserStatus::Pending
+        );
+    }
+
+    public function test_inactive_admin_cannot_access_notification_rules(): void
+    {
+        $this->assertDashboardAccessDenied(
+            '/api/v1/notifications/rules',
+            UserStatus::Inactive
+        );
+    }
+
+    public function test_pending_admin_cannot_access_notification_rules(): void
+    {
+        $this->assertDashboardAccessDenied(
+            '/api/v1/notifications/rules',
+            UserStatus::Pending
+        );
+    }
+
+    public function test_inactive_admin_cannot_access_meta_enums(): void
+    {
+        $this->assertDashboardAccessDenied(
+            '/api/v1/meta/enums',
+            UserStatus::Inactive
+        );
+    }
+
+    public function test_pending_admin_cannot_access_meta_enums(): void
+    {
+        $this->assertDashboardAccessDenied(
+            '/api/v1/meta/enums',
+            UserStatus::Pending
+        );
+    }
+
+    private function assertDashboardAccessDenied(
+        string $endpoint,
+        UserStatus $status
+    ): void {
+        $factory = User::factory()->role(Role::Admin);
+
+        $user = match ($status) {
+            UserStatus::Inactive => $factory->inactive()->create(),
+            UserStatus::Pending => $factory->pending()->create(),
+            UserStatus::Active => $factory->active()->create(),
+        };
+
+        $this->actingAs($user, 'web')
+            ->getJson($endpoint)
+            ->assertUnauthorized()
+            ->assertJsonPath('message', 'Unauthenticated.');
+
+        $this->assertGuest('web');
+    }
+
     public function test_pending_user_does_not_receive_reset_email(): void
     {
         Notification::fake();
