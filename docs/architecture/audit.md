@@ -56,6 +56,13 @@ Fichiers :
 | `PASSWORD_RESET_REQUESTED` | « Mot de passe oublié » | Personne | `email` tapé. Tracé même si l'email est inconnu, sans indiquer s'il existe |
 | `PASSWORD_RESET_COMPLETED` | Mot de passe changé avec un lien valide | L'utilisateur | — (dans la même transaction que le changement) |
 | `PASSWORD_RESET_FAILED` | Lien invalide ou expiré | Personne | `email`, `reason` |
+| `PROFILE_UPDATED` | Paramètres > Mon compte : l'utilisateur change son nom | L'utilisateur | `before`, `after` (`name`) |
+| `PASSWORD_CHANGED` | Mon compte : mot de passe changé (ses autres sessions sont fermées) | L'utilisateur | — (dans la même transaction) |
+| `PASSWORD_CHANGE_FAILED` | Mon compte : mot de passe actuel incorrect | L'utilisateur | `reason`. Plusieurs échecs peuvent signaler une session volée |
+| `SOURCE_CREATED`, `SOURCE_DELETED` | Paramètres > Sources : source ajoutée, ou supprimée (seulement sans événement) | L'administrateur | `name`, `type` (+ `is_active` à la création) |
+| `SOURCE_UPDATED` | Source renommée, activée ou mise en pause | L'administrateur | `before`, `after` : seulement les champs modifiés |
+| `NOTIFICATION_RULE_CREATED`, `NOTIFICATION_RULE_DELETED` | Paramètres > Règles de notification : règle créée ou supprimée | L'administrateur | `incident_type`, `min_severity`, `channel`, `is_active` (le contenu d'une règle supprimée reste lisible ici) |
+| `NOTIFICATION_RULE_UPDATED` | Règle modifiée | L'administrateur | `before`, `after` : seulement les champs modifiés |
 | `AGENT_SCOPE_DENIED` | Un agent **reconnu** appelle une route sans en avoir le droit (`403`) | L'agent | `required_scope`, `method`, `path`, `trace_id` |
 | `AUDIT_VIEWED` | L'administrateur consulte le journal | L'administrateur | `filters` (une recherche) ou `log_id` (une ligne ouverte) |
 | `HTTP_REQUEST` | Filet de sécurité : modification sans ligne propre | L'utilisateur ou l'agent | `method`, `path`, `route`, `status` (+ `trace_id` pour un agent) |
@@ -75,8 +82,7 @@ Un appel sans jeton ou avec un jeton invalide (`401`), et plus généralement **
 | `APPROVAL_DECIDED` | Décision humaine (approuver ou refuser) | L'utilisateur |
 | `ACTION_REPORTED` | Message D : résultat d'une action | `intelliops-orchestrator` |
 | `NOTIFICATION_RECORDED` | Résultat d'une notification | `intelliops-agent-notification` |
-| `USER_CREATED`, `USER_ROLE_CHANGED`, `USER_DELETED` | Administration des utilisateurs | L'administrateur |
-| `SOURCE_CREATED`, `SOURCE_UPDATED`, `RULE_CREATED`, `RULE_UPDATED` | Administration des sources et des règles | L'administrateur |
+| `USER_CREATED`, `USER_ROLE_CHANGED`, `USER_DEACTIVATED` | Gestion des utilisateurs (page séparée : un compte est désactivé, jamais supprimé) | L'administrateur |
 | `AUDIT_ARCHIVED` | Archivage annuel ([ADR 0005](../adr/0005-conservation-journal-audit.md)) | Le système |
 
 Pour l'analyse, le journal garde **qui** a analysé **quoi** et **quand** (l'agent 2, l'incident n°12), pas le texte de l'analyse, qui va dans la table des analyses.

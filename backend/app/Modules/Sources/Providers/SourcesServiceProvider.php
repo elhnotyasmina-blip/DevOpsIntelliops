@@ -2,6 +2,7 @@
 
 namespace App\Modules\Sources\Providers;
 
+use App\Modules\Sources\Enums\SourceType;
 use App\Modules\Sources\Models\Event;
 use App\Modules\Sources\Models\Source;
 use App\Modules\Sources\Policies\EventPolicy;
@@ -15,6 +16,13 @@ class SourcesServiceProvider extends ModuleServiceProvider
         return [
             Source::class => SourcePolicy::class,
             Event::class => EventPolicy::class,
+        ];
+    }
+
+    protected function publicEnums(): array
+    {
+        return [
+            'source_types' => SourceType::class,
         ];
     }
 
