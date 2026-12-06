@@ -18,6 +18,8 @@ use Illuminate\Support\Carbon;
  * @property SourceType $type
  * @property bool $is_active
  * @property Carbon|null $last_event_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
  */
 #[Fillable(['name', 'type', 'is_active', 'last_event_at'])]
 class Source extends Model

@@ -23,6 +23,7 @@ Un nouvel utilisateur n'a **aucun rôle**, donc aucun droit, tant qu'un administ
 | Action | admin | Membre du groupe IT | Sans rôle |
 |---|---|---|---|
 | Se connecter, voir son propre profil | ✅ | ✅ | ✅ |
+| Changer son nom et son mot de passe (Paramètres > Mon compte) | ✅ | ✅ | ✅ |
 | Voir les incidents, leurs analyses et leurs demandes de validation | ✅ tous | ✅ uniquement **son espace** | ❌ |
 | Voir l'historique des notifications | ✅ tout | ✅ uniquement **ce qui lui a été envoyé** | ❌ |
 | Voir la liste brute des événements (toutes sources) | ✅ | ❌ (il les voit à travers les incidents de son espace) | ❌ |
