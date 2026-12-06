@@ -25,10 +25,8 @@ class ResetPasswordRequest extends FormRequest
                 'string',
                 'confirmed',
                 'max:72',
-                Password::min(8)
-                    ->mixedCase()
-                    ->numbers()
-                    ->symbols(),
+                // Regle commune a tous les mots de passe (UsersServiceProvider)
+                Password::defaults(),
             ],
         ];
     }

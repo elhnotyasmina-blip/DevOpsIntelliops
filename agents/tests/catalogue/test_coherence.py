@@ -49,7 +49,7 @@ def test_alias_identique_a_un_id_refuse(catalogue_valide: dict[str, Any]) -> Non
         Catalogue.model_validate(catalogue_valide)
 
 
-@pytest.mark.parametrize("type_incident", ["pipeline", "vulnerability"])
+@pytest.mark.parametrize("type_incident", ["PIPELINE", "VULNERABILITY"])
 def test_type_evenementiel_refuse_pour_un_composant(
     composant_valide: dict[str, Any], type_incident: str
 ) -> None:

@@ -13,7 +13,15 @@ gitleaks:
   variables:
     GIT_DEPTH: "0"   # historique complet
   script:
-    - gitleaks git --redact --verbose .
+    # Canari : un faux secret fabrique a l'execution (jamais commite, different a chaque fois)
+    # doit etre detecte. Sinon gitleaks est devenu muet (image, configuration, option qui
+    # neutralise l'echec) et un job vert ne prouverait plus rien : on echoue.
+    - CANARI_DIR=$(mktemp -d)
+    - printf 'aws_access_key_id = %s%s\n' "AKIA" "$(tr -dc 'A-Z2-7' </dev/urandom | head -c 16)" > "$CANARI_DIR/canari.env"
+    # Meme configuration que le vrai scan : une exception trop large serait aussi detectee.
+    - if gitleaks dir --no-banner --redact --config .gitleaks.toml "$CANARI_DIR" >/dev/null 2>&1; then echo "Canari non detecte, gitleaks ne detecte plus les secrets" >&2; exit 1; fi
+    - echo "Canari detecte, gitleaks fonctionne"
+    - gitleaks git --redact --verbose --config .gitleaks.toml .
 
 # Qualite des 3 composants (sonar-project.properties), avec les rapports
 # de couverture des jobs test-*. Actif seulement si le serveur est configure :

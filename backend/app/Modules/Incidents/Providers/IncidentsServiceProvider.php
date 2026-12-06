@@ -3,6 +3,7 @@
 namespace App\Modules\Incidents\Providers;
 
 use App\Modules\Incidents\Contracts\ApprovalStatistics;
+use App\Modules\Incidents\Contracts\Enums\IncidentType;
 use App\Modules\Incidents\Models\Approval;
 use App\Modules\Incidents\Models\Incident;
 use App\Modules\Incidents\Policies\ApprovalPolicy;
@@ -17,6 +18,13 @@ class IncidentsServiceProvider extends ModuleServiceProvider
         return [
             Incident::class => IncidentPolicy::class,
             Approval::class => ApprovalPolicy::class,
+        ];
+    }
+
+    protected function publicEnums(): array
+    {
+        return [
+            'incident_types' => IncidentType::class,
         ];
     }
 

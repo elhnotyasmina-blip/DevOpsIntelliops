@@ -24,10 +24,7 @@ class ActivateUserRequest extends FormRequest
                 'string',
                 'confirmed',
                 'max:72',
-                Password::min(8)
-                    ->mixedCase()
-                    ->numbers()
-                    ->symbols(),
+                Password::defaults(),
             ],
         ];
     }

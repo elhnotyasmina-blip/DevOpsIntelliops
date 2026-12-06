@@ -1,0 +1,47 @@
+# Règles de filtrage de l'Agent 2.
+# Évaluées de haut en bas : la première règle qui correspond gagne.
+# Aucune règle ne correspond : l'événement est RETENU.
+# Une vulnérabilité KEV n'est jamais écartée (contrôle dans le code, pas ici).
+# Toute modification passe par une Merge Request.
+#
+# id        : F- suivi de 3 chiffres, unique
+# version   : à augmenter à chaque modification de la règle
+# si        : conditions, toutes requises (source, event_type, severity,
+#             environment, component, message_contient)
+# alors     : ECARTER ou RETENIR
+# motif     : raison, gardée dans la trace de l'événement
+# expire_le : obligatoire pour une exception temporaire (AAAA-MM-JJ)
+
+version: 1
+
+regles:
+  # 1. Protections : un événement de sécurité n'est jamais écarté sur sa
+  #    seule gravité (500 échecs de connexion « INFO » = une attaque).
+  - id: F-001
+    version: 1
+    si:
+      event_type: AUTH_FAILED
+    alors: RETENIR
+    motif: Événement de sécurité, toujours analysé
+
+  - id: F-002
+    version: 1
+    si:
+      event_type: SECURITY_FINDING
+    alors: RETENIR
+    motif: Événement de sécurité, toujours analysé
+
+  - id: F-003
+    version: 1
+    si:
+      event_type: VULNERABILITY
+    alors: RETENIR
+    motif: Vulnérabilité, toujours analysée
+
+  # 2. Politique générale.
+  - id: F-010
+    version: 1
+    si:
+      severity: INFO
+    alors: ECARTER
+    motif: Événement informatif, sans action attendue

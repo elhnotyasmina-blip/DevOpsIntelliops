@@ -279,6 +279,72 @@ class UserInvitationTest extends TestCase
         $this->assertTrue($result['user']->refresh()->isPending());
     }
 
+    public function test_activation_requires_at_least_twelve_characters(): void
+    {
+        $this->assertActivationPasswordRejected('Abcdef12345');
+    }
+
+    public function test_activation_password_requires_letters(): void
+    {
+        $this->assertActivationPasswordRejected('123456789012');
+    }
+
+    public function test_activation_password_requires_numbers(): void
+    {
+        $this->assertActivationPasswordRejected('abcdefghijkl');
+    }
+
+    public function test_activation_accepts_shared_password_policy(): void
+    {
+        $result = $this->pendingInvitation();
+        $password = 'intelliops12';
+
+        $this->postJson('/api/v1/users/activate', [
+            'token' => $result['token'],
+            'password' => $password,
+            'password_confirmation' => $password,
+        ])->assertOk();
+
+        $user = $result['user']->refresh();
+
+        $this->assertTrue($user->isActive());
+        $this->assertTrue($user->has_activated);
+        $this->assertTrue(Hash::check($password, $user->password));
+
+        $this->assertDatabaseMissing('user_invitations', [
+            'user_id' => $user->id,
+        ]);
+
+        $this->audit->assertRecorded(AuditAction::UserActivated);
+    }
+
+    private function assertActivationPasswordRejected(string $password): void
+    {
+        $result = $this->pendingInvitation();
+        $user = $result['user'];
+        $oldPassword = $user->password;
+
+        $this->postJson('/api/v1/users/activate', [
+            'token' => $result['token'],
+            'password' => $password,
+            'password_confirmation' => $password,
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['password']);
+
+        $user->refresh();
+
+        $this->assertTrue($user->isPending());
+        $this->assertFalse($user->has_activated);
+        $this->assertSame($oldPassword, $user->password);
+
+        $this->assertDatabaseHas('user_invitations', [
+            'user_id' => $user->id,
+            'token_hash' => hash('sha256', $result['token']),
+        ]);
+
+        $this->audit->assertNotRecorded(AuditAction::UserActivated);
+    }
+
     public function test_inactive_user_cannot_activate_account(): void
     {
         $result = $this->pendingInvitation();
