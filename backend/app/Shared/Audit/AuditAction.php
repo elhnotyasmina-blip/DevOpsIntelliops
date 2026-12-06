@@ -18,6 +18,10 @@ enum AuditAction: string
     case PasswordResetRequested = 'PASSWORD_RESET_REQUESTED';
     case PasswordResetCompleted = 'PASSWORD_RESET_COMPLETED';
     case PasswordResetFailed = 'PASSWORD_RESET_FAILED';
+    case UserCreated = 'USER_CREATED';
+    case UserActivated = 'USER_ACTIVATED';
+    case UserInvitationResent = 'USER_INVITATION_RESENT';
+    case UserInvitationCancelled = 'USER_INVITATION_CANCELLED';
 
     // Agents (routes internes)
     case AgentScopeDenied = 'AGENT_SCOPE_DENIED';

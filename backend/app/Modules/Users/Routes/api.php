@@ -2,6 +2,7 @@
 
 use App\Modules\Users\Http\Controllers\Api\AuthController;
 use App\Modules\Users\Http\Controllers\Api\UserController;
+use App\Modules\Users\Http\Controllers\Api\UserInvitationController;
 use App\Modules\Users\Models\User;
 use Illuminate\Support\Facades\Route;
 
@@ -21,6 +22,10 @@ Route::prefix('users')->name('users.')->group(function (): void {
         ->middleware('throttle:5,1')
         ->name('reset-password');
 
+    Route::post('activate', [UserInvitationController::class, 'activate'])
+        ->middleware('throttle:5,1')
+        ->name('activate');
+
     Route::middleware(['auth:sanctum', 'user.active'])->group(function (): void {
 
         // Authentification et profil personnel
@@ -36,9 +41,20 @@ Route::prefix('users')->name('users.')->group(function (): void {
             Route::get('/', [UserController::class, 'index'])
                 ->name('index');
 
+            Route::post('/', [UserInvitationController::class, 'store'])
+                ->name('store');
+
             Route::get('{user}', [UserController::class, 'show'])
                 ->whereNumber('user')
                 ->name('show');
+            Route::post('{user}/resend-invitation', [UserInvitationController::class, 'resend'])
+                ->whereNumber('user')
+                ->middleware('throttle:5,1')
+                ->name('resend-invitation');
+
+            Route::post('{user}/cancel-invitation', [UserInvitationController::class, 'cancel'])
+                ->whereNumber('user')
+                ->name('cancel-invitation');
 
         });
 

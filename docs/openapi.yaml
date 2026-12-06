@@ -131,6 +131,45 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         '500':
           $ref: '#/components/responses/InternalServerError'
+    post:
+      tags:
+        - Users
+      summary: Invite a new user
+      operationId: inviteUser
+      description: >
+        ADMIN only. Creates a PENDING account and generates
+        a single-use invitation token valid for 24 hours.
+        Only the token hash is stored in the database.
+        The invitation email is sent after the transaction.
+        If email delivery fails with a transport error,
+        the account remains PENDING and invitation_sent is false.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserInvitationRequest'
+      responses:
+        '201':
+          description: User created, with invitation delivery status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserInvitationResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/users/{user}:
     get:
       tags:
@@ -358,6 +397,162 @@ paths:
                         - The email field is required.
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/users/activate:
+    post:
+      tags:
+        - Authentication
+      summary: Activate an invited account
+      operationId: activateUser
+      description: >
+        Activates a PENDING account using a valid invitation token
+        and a new password. The token is consumed and the account
+        becomes ACTIVE. Activation does not authenticate the user.
+        Rate limit: 5 requests per minute.
+      security:
+        - csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserActivationRequest'
+      responses:
+        '200':
+          description: Account activated successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                message: Account activated successfully.
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
+        '422':
+          description: Validation failed or invitation token is invalid or expired.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/ValidationError'
+                  - $ref: '#/components/schemas/MessageResponse'
+              examples:
+                invalidToken:
+                  value:
+                    message: Invalid or expired invitation token.
+                validationError:
+                  value:
+                    message: The token field is required.
+                    errors:
+                      token:
+                        - The token field is required.
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/users/{user}/resend-invitation:
+    post:
+      tags:
+        - Users
+      summary: Resend a user invitation
+      operationId: resendUserInvitation
+      description: >
+        ADMIN only. Generates a new invitation for a PENDING
+        account that has never been activated.
+        Invalidates the previous token and renews the 24-hour
+        expiration period. Expired invitations can be resent.
+        If email delivery fails with a transport error,
+        the renewed invitation remains valid and invitation_sent is false.
+        Rate limit: 5 requests per minute.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: user
+          in: path
+          required: true
+          description: User identifier.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: Invitation renewed, with email delivery status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserInvitationResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/UserNotFound'
+        '409':
+          description: The account is not eligible for invitation renewal.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                message: Only pending invitations can be resent.
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/users/{user}/cancel-invitation:
+    post:
+      tags:
+        - Users
+      summary: Cancel a user invitation
+      operationId: cancelUserInvitation
+      description: >
+        ADMIN only. Cancels the invitation of a PENDING account
+        that has never been activated.
+        The account becomes INACTIVE and its invitation token
+        is deleted. The user record is preserved.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: user
+          in: path
+          required: true
+          description: User identifier.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: Invitation cancelled successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserInvitationCancelledResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/UserNotFound'
+        '409':
+          description: The account is not eligible for invitation cancellation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                message: Only pending invitations can be cancelled.
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -811,6 +1006,75 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/UserDetail'
+    UserInvitationRequest:
+      type: object
+      required: [name, email, role]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: Ahmed Amine
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          description: Must be unique.
+          example: ahmed@example.com
+        role:
+          $ref: '#/components/schemas/UserRole'
+
+    UserActivationRequest:
+      type: object
+      required: [token, password, password_confirmation]
+      properties:
+        token:
+          type: string
+          minLength: 64
+          maxLength: 64
+          writeOnly: true
+          description: Single-use token received in the invitation email.
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 72
+          writeOnly: true
+          description: >
+            Must contain uppercase and lowercase letters,
+            at least one number and one symbol.
+        password_confirmation:
+          type: string
+          format: password
+          writeOnly: true
+          description: Must match password.
+
+    UserInvitationResponse:
+      type: object
+      required: [message, data, invitation_sent]
+      properties:
+        message:
+          type: string
+          example: User invited successfully.
+        data:
+          $ref: '#/components/schemas/UserDetail'
+        invitation_sent:
+          type: boolean
+          description: >
+            Whether the invitation email was sent without
+            a transport error. Does not guarantee final delivery.
+          example: true
+
+    UserInvitationCancelledResponse:
+      type: object
+      required: [message, data]
+      properties:
+        message:
+          type: string
+          example: Invitation cancelled successfully.
+        data:
+          $ref: '#/components/schemas/UserDetail'
+
     LoginRequest:
       type: object
       required:
