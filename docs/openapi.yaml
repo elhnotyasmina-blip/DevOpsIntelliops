@@ -376,6 +376,75 @@ paths:
         '500':
           description: Internal server error
 
+  /api/v1/users/{user}/send-password-reset:
+    post:
+      tags:
+        - Users
+      summary: Send a password reset link to a user
+      operationId: sendUserPasswordReset
+      description: >
+        Administrator only. Sends a password reset link to an active
+        account using the existing password broker.
+        The current password and sessions remain unchanged until
+        the password is successfully reset.
+        The token is single-use and expires after 60 minutes
+        with the default configuration.
+        Repeated requests are rate limited.
+        If email transport fails, the token remains subject
+        to the configured password reset throttle.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: user
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: Password reset link sent successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPasswordResetResponse'
+              example:
+                message: Password reset link sent successfully.
+                reset_link_sent: true
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Forbidden
+        '404':
+          description: User not found
+        '409':
+          description: Only active accounts can receive password reset links
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '419':
+          description: CSRF token mismatch
+        '429':
+          description: Too many requests or password reset throttle reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '503':
+          description: Password reset email transport unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPasswordResetResponse'
+              example:
+                message: The password reset email could not be sent.
+                reset_link_sent: false
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/users/login:
     post:
       tags:
@@ -1243,6 +1312,20 @@ components:
           description: >
             Null when no invitation is required, true when the
             invitation was sent, false when email delivery failed.
+
+    UserPasswordResetResponse:
+      type: object
+      required:
+        - message
+        - reset_link_sent
+      properties:
+        message:
+          type: string
+        reset_link_sent:
+          type: boolean
+          description: >
+            Indicates whether the email was sent without a transport
+            exception. Does not guarantee final delivery.
 
     UserInvitationRequest:
       type: object

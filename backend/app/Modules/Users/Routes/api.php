@@ -3,6 +3,7 @@
 use App\Modules\Users\Http\Controllers\Api\AuthController;
 use App\Modules\Users\Http\Controllers\Api\UserController;
 use App\Modules\Users\Http\Controllers\Api\UserInvitationController;
+use App\Modules\Users\Http\Controllers\Api\UserPasswordResetController;
 use App\Modules\Users\Http\Controllers\Api\UserStatusController;
 use App\Modules\Users\Models\User;
 use Illuminate\Support\Facades\Route;
@@ -67,6 +68,11 @@ Route::prefix('users')->name('users.')->group(function (): void {
                 ->whereNumber('user')
                 ->middleware('throttle:5,1')
                 ->name('reactivate');
+
+            Route::post('{user}/send-password-reset', [UserPasswordResetController::class, 'store'])
+                ->whereNumber('user')
+                ->middleware('throttle:5,1')
+                ->name('send-password-reset');
 
         });
 
