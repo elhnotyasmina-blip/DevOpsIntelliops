@@ -239,3 +239,31 @@ def mark_failed(
         updated = result.rowcount == 1
 
     return updated
+
+def recover_expired() -> int:
+    """Recover deliveries whose processing lease has expired."""
+    with get_connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                UPDATE agents.inbox
+                SET
+                    status = CASE
+                        WHEN attempts < max_attempts THEN 'RETRY'
+                        ELSE 'DEAD'
+                    END,
+                    available_at = CASE
+                        WHEN attempts < max_attempts THEN NOW()
+                        ELSE available_at
+                    END,
+                    lock_token = NULL,
+                    locked_until = NULL,
+                    last_error = 'LEASE_EXPIRED',
+                    updated_at = NOW()
+                WHERE status = 'PROCESSING'
+                  AND locked_until <= NOW()
+                """
+            )
+            recovered = cursor.rowcount
+
+    return recovered
