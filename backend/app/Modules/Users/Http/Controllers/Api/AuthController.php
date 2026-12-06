@@ -14,12 +14,15 @@ use App\Shared\Audit\AuditSubject;
 use App\Shared\Audit\AuditTrail;
 use App\Shared\Http\Controllers\Controller;
 use Illuminate\Auth\Events\PasswordReset;
+use Illuminate\Auth\Events\PasswordResetLinkSent;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Throwable;
 
 /**
@@ -58,7 +61,15 @@ class AuthController extends Controller
                     ->find($userId);
 
                 // Le compte peut avoir ete desactive depuis la verification des identifiants
-                if ($user === null || ! $user->isActive()) {
+                if (
+                    $user === null
+                    || ! $user->isActive()
+                    || $user->email !== $request->validated('email')
+                    || ! Hash::check(
+                        $request->validated('password'),
+                        $user->password,
+                    )
+                ) {
                     $this->audit->record(AuditRecord::user(null, AuditAction::UserLoginFailed, $request,
                         details: ['email' => $request->validated('email')]));
 
@@ -94,7 +105,7 @@ class AuthController extends Controller
 
         Auth::guard('web')->setUser($user);
 
-        $request->session()->regenerate();
+        $request->session()->regenerate(true);
 
         return response()->json([
             'message' => 'Login successful.',
@@ -134,10 +145,38 @@ class AuthController extends Controller
         $this->audit->record(AuditRecord::user(null, AuditAction::PasswordResetRequested, $request,
             details: ['email' => $request->validated('email')]));
 
-        Password::sendResetLink([
-            ...$request->validated(),
-            'status' => UserStatus::Active->value,
-        ]);
+        $broker = Password::broker();
+
+        $broker->getTimebox()->call(function () use ($request, $broker): void {
+            $reset = DB::transaction(function () use ($request, $broker): ?array {
+                $user = User::query()
+                    ->where('email', $request->validated('email'))
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($user === null || ! $user->isActive()) {
+                    return null;
+                }
+
+                if ($broker->getRepository()->recentlyCreatedToken($user)) {
+                    return null;
+                }
+
+                return [
+                    'user' => $user,
+                    'token' => $broker->createToken($user),
+                ];
+            });
+
+            if ($reset !== null) {
+                try {
+                    $reset['user']->sendPasswordResetNotification($reset['token']);
+                    event(new PasswordResetLinkSent($reset['user']));
+                } catch (TransportExceptionInterface $exception) {
+                    report($exception);
+                }
+            }
+        }, 200000);
 
         return response()->json([
             'message' => 'If the email exists, a password reset link will be sent.',

@@ -37,6 +37,17 @@ class UserInvitationService
             $admin,
             $request,
         ): array {
+            $admin = User::query()
+                ->lockForUpdate()
+                ->find($admin->getKey());
+
+            abort_unless(
+                $admin instanceof User
+                && $admin->isActive()
+                && $admin->isAdmin(),
+                403,
+            );
+
             $user = new User;
 
             $user->name = $name;
@@ -88,9 +99,10 @@ class UserInvitationService
             $admin,
             $request,
         ): array {
-            $user = User::query()
-                ->lockForUpdate()
-                ->findOrFail($userId);
+            [$admin, $user] = $this->lockUsers(
+                $userId,
+                $admin,
+            );
 
             abort_unless(
                 $user->isPending() && ! $user->has_activated,
@@ -127,9 +139,10 @@ class UserInvitationService
             $admin,
             $request,
         ): User {
-            $user = User::query()
-                ->lockForUpdate()
-                ->findOrFail($userId);
+            [$admin, $user] = $this->lockUsers(
+                $userId,
+                $admin,
+            );
 
             abort_unless(
                 $user->isPending() && ! $user->has_activated,
@@ -158,6 +171,36 @@ class UserInvitationService
 
             return $user;
         });
+    }
+
+    /**
+     * @return array{0: User, 1: User}
+     */
+    private function lockUsers(
+        string $userId,
+        User $admin,
+    ): array {
+        $users = User::query()
+            ->whereIn('id', [$admin->getKey(), $userId])
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get()
+            ->keyBy('id');
+
+        $actor = $users->get($admin->getKey());
+
+        abort_unless(
+            $actor instanceof User
+            && $actor->isActive()
+            && $actor->isAdmin(),
+            403,
+        );
+
+        $user = $users->get((int) $userId);
+
+        abort_unless($user instanceof User, 404);
+
+        return [$actor, $user];
     }
 
     /**
