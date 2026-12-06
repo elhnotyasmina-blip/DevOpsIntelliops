@@ -1,0 +1,24 @@
+# Mise a jour automatisee des dependances
+renovate:
+  stage: maintenance
+  image:
+    name: renovate/renovate:45.3.2@sha256:d0358088501c7665688673c8932474b02517941703a16e970e8b4fcf235299cb
+    entrypoint: [""]
+  variables:
+    RENOVATE_PLATFORM: gitlab
+    RENOVATE_ENDPOINT: $CI_API_V4_URL
+    RENOVATE_ONBOARDING: "false"
+    LOG_LEVEL: info
+    RENOVATE_ALLOW_SCRIPTS: "false"
+    RENOVATE_ALLOWED_COMMANDS: >-
+      ["^uv pip compile agents/requirements\\.txt --universal --python-version 3\\.12 --generate-hashes -o agents/requirements\\.lock$","^uv pip compile agents/requirements-dev\\.txt --universal --python-version 3\\.12 --generate-hashes -c agents/requirements\\.lock -o agents/requirements-dev\\.lock$"]
+    RENOVATE_CONFIG_FILE: "$CI_PROJECT_DIR/renovate.json"
+    RENOVATE_REQUIRE_CONFIG: "ignored"
+  before_script:
+    - install-tool python 3.12.16
+    - install-tool uv 0.13.7
+  script:
+    - renovate "$CI_PROJECT_PATH"
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == "dev" && $CI_COMMIT_REF_PROTECTED == "true" && $RENOVATE_TOKEN'
+    - when: never

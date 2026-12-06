@@ -11,10 +11,50 @@ info:
 servers:
   - url: /
     description: Same-origin API through the frontend reverse proxy
+  - url: http://backend-internal:8080
+    description: >
+      Internal API for the Python agents only (/api/v1/internal/...).
+      Reachable exclusively on the Docker network backend-net:
+      never through the frontend proxy, never from the Internet.
 
 tags:
   - name: Authentication
     description: User authentication and password management
+  - name: Audit
+    description: >
+      Audit log consultation. ADMIN only (gate view-audit), READ ONLY: there is no
+      route to create, change or delete a log line (lines are written by the backend
+      itself, and PostgreSQL refuses any change). All fixed values are UPPERCASE; dates are UTC with Z.
+
+
+      FRONTEND, IMPORTANT: every new search (call without "cursor") and every opened line
+      is itself recorded in the log as AUDIT_VIEWED (next pages are not). So search on a
+      button or after a pause in typing, never on each keystroke; never auto-refresh the
+      list; never prefetch line details. Call /verify on page load or on a button, never
+      in a loop (10 per minute). Paginate with meta.next_cursor / meta.prev_cursor only
+      (no page numbers). Always fall back to the raw code for an unknown action.
+      Full page guide (labels, errors, test data): docs/architecture/audit.md,
+      section "Pour l'équipe frontend".
+  - name: Settings
+    description: >
+      Settings screen. "My account" (/users/me): every logged-in user, even without a role,
+      changes only their own name and password. Sources and notification rules: readable by
+      every user with a role, managed by ADMIN only (403 otherwise). User management is NOT
+      here (separate page, separate API). Secrets, security rules and fixed lists are never
+      settings: they live in the server .env or in the code. Every change is recorded in the
+      audit log, in the same transaction (no change without its audit line). All fixed values
+      are UPPERCASE; dates are UTC with Z.
+  - name: Meta
+    description: >
+      Shared information for building screens. FRONTEND: fill every drop-down (roles, incident
+      types, severities, channels, source types) from GET /api/v1/meta/enums, never from a
+      hard-coded list.
+  - name: Internal (agents)
+    description: >
+      Routes called by the Python agents (exchange contract, docs/contrat-echange.md).
+      Served by the backend-internal container only. Every route requires a Keycloak
+      access token (agentToken) carrying the route's scope: 401 if the token is missing
+      or invalid, 403 if the scope is missing. See ADR 0004.
 
 paths:
   /sanctum/csrf-cookie:
@@ -127,6 +167,443 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '500':
           $ref: '#/components/responses/InternalServerError'
+    patch:
+      tags:
+        - Settings
+      summary: Change my name (My account)
+      operationId: updateMyProfile
+      description: >
+        Any logged-in user, even without a role. Only the name can change: sending email or
+        role is refused (422), they are managed by the administrator. Leading and trailing
+        spaces are removed. Recorded as PROFILE_UPDATED (before / after).
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProfileRequest'
+      responses:
+        '200':
+          description: Name changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/users/me/password:
+    put:
+      tags:
+        - Settings
+      summary: Change my password (My account)
+      operationId: updateMyPassword
+      description: >
+        The current password is required (a stolen session is not enough to take the account).
+        On success, the user's OTHER sessions are closed; the current one stays open with a new
+        session id. Recorded as PASSWORD_CHANGED; a wrong current password is recorded as
+        PASSWORD_CHANGE_FAILED (never with any password). Rate limit: 5 requests per minute.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePasswordRequest'
+      responses:
+        '200':
+          description: Password changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                message: Password changed.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
+        '422':
+          description: Wrong current password, or new password refused (rules, confirmation, same as the current one).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                message: The current password is incorrect.
+                errors:
+                  current_password:
+                    - The current password is incorrect.
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/meta/enums:
+    get:
+      tags:
+        - Meta
+      summary: Official lists of fixed values
+      operationId: getEnums
+      description: >
+        Every fixed list the frontend shows in a form, straight from the backend enums.
+        Any logged-in user. Lists are in display order; names are sorted alphabetically.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The lists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicEnums'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/sources:
+    get:
+      tags:
+        - Settings
+      summary: List the monitored sources
+      operationId: listSources
+      description: >
+        Tools that send events to the platform (one source per tool type, so a short list:
+        no pagination), sorted by name. Any user with a role (403 without a role).
+        last_event_at helps spot a broken tool (active but silent for a long time).
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: type
+          in: query
+          schema:
+            $ref: '#/components/schemas/SourceType'
+        - name: is_active
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: The sources.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Source'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      tags:
+        - Settings
+      summary: Add a source (ADMIN)
+      operationId: createSource
+      description: >
+        One source per tool type (422 if the type or the name already exists). Inactive by
+        default: activate it once the tool is connected. Recorded as SOURCE_CREATED.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SourceCreateRequest'
+      responses:
+        '201':
+          description: Source created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SourceResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/sources/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    get:
+      tags:
+        - Settings
+      summary: Get one source
+      operationId: getSource
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The source.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SourceResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    patch:
+      tags:
+        - Settings
+      summary: Rename, activate or pause a source (ADMIN)
+      operationId: updateSource
+      description: >
+        Only the fields sent change. The type never changes (422): create another source for
+        another tool. Pause a source during a maintenance to avoid false alerts.
+        Recorded as SOURCE_UPDATED with only the changed fields (before / after).
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SourceUpdateRequest'
+      responses:
+        '200':
+          description: Source updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SourceResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      tags:
+        - Settings
+      summary: Delete a source without history (ADMIN)
+      operationId: deleteSource
+      description: >
+        Only a source that never received an event can be deleted. Otherwise 409: its events
+        and incidents depend on it, deactivate it instead (PATCH is_active=false).
+        Recorded as SOURCE_DELETED.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '204':
+          description: Source deleted.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The source already received events.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                message: 'This source has already received events: deactivate it instead.'
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/notifications/rules:
+    get:
+      tags:
+        - Settings
+      summary: List the notification rules
+      operationId: listNotificationRules
+      description: >
+        Who is notified, on which channel, from which severity. The administrator decides for
+        everyone (no personal preferences). Any user with a role (403 without a role): members
+        see why and how they are notified. Rules for all types (incident_type null) come first.
+        Filter incident_type=PIPELINE returns the rules that apply to PIPELINE incidents,
+        including the rules for all types.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: incident_type
+          in: query
+          schema:
+            $ref: '#/components/schemas/IncidentType'
+        - name: channel
+          in: query
+          schema:
+            $ref: '#/components/schemas/Channel'
+        - name: is_active
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: The rules.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NotificationRule'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      tags:
+        - Settings
+      summary: Create a notification rule (ADMIN)
+      operationId: createNotificationRule
+      description: >
+        "Incidents of this type (or of all types), from this severity, sent on this channel".
+        One rule per incident type (all types counts as one) and channel: a duplicate is
+        refused (422 on channel), update the existing rule instead. Active by default.
+        Recorded as NOTIFICATION_RULE_CREATED.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationRuleCreateRequest'
+      responses:
+        '201':
+          description: Rule created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationRuleResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/notifications/rules/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    patch:
+      tags:
+        - Settings
+      summary: Update a notification rule (ADMIN)
+      operationId: updateNotificationRule
+      description: >
+        Only the fields sent change; the result must not duplicate another rule (422).
+        Recorded as NOTIFICATION_RULE_UPDATED with only the changed fields (before / after).
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationRuleUpdateRequest'
+      responses:
+        '200':
+          description: Rule updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationRuleResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      tags:
+        - Settings
+      summary: Delete a notification rule (ADMIN)
+      operationId: deleteNotificationRule
+      description: >
+        Real deletion; the audit log keeps the content of the deleted rule
+        (NOTIFICATION_RULE_DELETED). To stop a rule for a while, set is_active=false instead.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '204':
+          description: Rule deleted.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
 
   /api/v1/users/forgot-password:
     post:
@@ -217,8 +694,306 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/audit/logs:
+    get:
+      tags:
+        - Audit
+      summary: List audit log lines
+      operationId: listAuditLogs
+      description: >
+        Newest first, filtered, paginated with a cursor: pass meta.next_cursor as
+        "cursor" to get the next page (keep the same filters). The first page of a
+        search is recorded as AUDIT_VIEWED with its filters; pages with a cursor are not.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: from
+          in: query
+          description: Lines on or after this date-time (ISO 8601, any offset, converted to UTC).
+          schema: { type: string, format: date-time, example: '2026-12-01T00:00:00Z' }
+        - name: to
+          in: query
+          description: Lines on or before this date-time. Must not be before "from".
+          schema: { type: string, format: date-time, example: '2026-12-01T23:59:59Z' }
+        - name: action
+          in: query
+          schema: { $ref: '#/components/schemas/AuditAction' }
+        - name: actor_type
+          in: query
+          schema: { $ref: '#/components/schemas/AuditActorType' }
+        - name: actor_id
+          in: query
+          description: User id, or agent identity (intelliops-agent-extraction...).
+          schema: { type: string, maxLength: 100 }
+        - name: subject_type
+          in: query
+          schema: { $ref: '#/components/schemas/AuditSubjectType' }
+        - name: subject_id
+          in: query
+          schema: { type: string, maxLength: 50 }
+        - name: trace_id
+          in: query
+          description: End-to-end trace of an agent message (details.trace_id).
+          schema: { type: string, maxLength: 100 }
+        - name: per_page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: cursor
+          in: query
+          description: meta.next_cursor (or meta.prev_cursor) of the previous response.
+          schema: { type: string, maxLength: 500 }
+      responses:
+        '200':
+          description: One page of audit log lines.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditLogPage'
+              example:
+                data:
+                  - id: 11
+                    occurred_at: '2026-12-01T10:00:00Z'
+                    actor: { type: AGENT, id: intelliops-agent-analysis, name: null }
+                    action: AGENT_SCOPE_DENIED
+                    subject: null
+                    details: { required_scope: 'events:write', method: POST, path: /api/v1/internal/events, trace_id: trace-42 }
+                    ip: 172.18.0.7
+                  - id: 9
+                    occurred_at: '2026-12-01T09:00:00Z'
+                    actor: { type: USER, id: '1', name: Admin }
+                    action: USER_LOGIN_SUCCEEDED
+                    subject: { type: USER, id: '1' }
+                    details: {}
+                    ip: 41.250.10.7
+                meta:
+                  per_page: 50
+                  next_cursor: eyJpZCI6OSwiX3BvaW50c1RvTmV4dEl0ZW1zIjp0cnVlfQ
+                  prev_cursor: null
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/audit/logs/{id}:
+    get:
+      tags:
+        - Audit
+      summary: Get one audit log line
+      operationId: getAuditLog
+      description: Recorded as AUDIT_VIEWED with details.log_id.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64, minimum: 1 }
+      responses:
+        '200':
+          description: The audit log line.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AuditLog'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No audit log line with this id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                message: Audit log not found.
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/audit/verify:
+    get:
+      tags:
+        - Audit
+      summary: Check the integrity of the audit log
+      operationId: verifyAuditLog
+      description: >
+        PostgreSQL recomputes every hash of the chain (audit.verify_chain()) and lists
+        the lines changed or removed after being written. Reads the whole log: rate
+        limit 10 requests per minute. Also run every night (audit:verify).
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Result of the check.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditIntegrity'
+              examples:
+                intact:
+                  value:
+                    status: INTACT
+                    checked_rows: 1250
+                    checked_at: '2026-12-01T16:00:17Z'
+                    problems: []
+                altered:
+                  value:
+                    status: ALTERED
+                    checked_rows: 1250
+                    checked_at: '2026-12-01T16:00:17Z'
+                    problems:
+                      - { id: 12, problem: CONTENT_MODIFIED }
+                      - { id: 13, problem: CHAIN_BROKEN }
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
 components:
   schemas:
+    AuditAction:
+      type: string
+      description: >
+        What happened. UPPERCASE (exchange contract, section 3). New values are added
+        with each feature (docs/architecture/audit.md); a value never changes once written.
+        HTTP_REQUEST = safety net: a change by a route that did not write its own line.
+      enum:
+        - USER_LOGIN_SUCCEEDED
+        - USER_LOGIN_FAILED
+        - USER_LOGOUT
+        - PASSWORD_RESET_REQUESTED
+        - PASSWORD_RESET_COMPLETED
+        - PASSWORD_RESET_FAILED
+        - PROFILE_UPDATED
+        - PASSWORD_CHANGED
+        - PASSWORD_CHANGE_FAILED
+        - SOURCE_CREATED
+        - SOURCE_UPDATED
+        - SOURCE_DELETED
+        - NOTIFICATION_RULE_CREATED
+        - NOTIFICATION_RULE_UPDATED
+        - NOTIFICATION_RULE_DELETED
+        - AGENT_SCOPE_DENIED
+        - AUDIT_VIEWED
+        - HTTP_REQUEST
+
+    AuditActorType:
+      type: string
+      description: Who acted. USER = a person (id null if not logged in), AGENT = a Keycloak agent identity, SYSTEM = the platform itself.
+      enum: [USER, AGENT, SYSTEM]
+
+    AuditSubjectType:
+      type: string
+      enum: [USER, EVENT, INCIDENT, APPROVAL, ACTION, NOTIFICATION, SOURCE, NOTIFICATION_RULE]
+
+    AuditLog:
+      type: object
+      required: [id, occurred_at, actor, action, subject, details, ip]
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: Line number, in the order of the chain.
+        occurred_at:
+          type: string
+          format: date-time
+          description: UTC, set by PostgreSQL.
+        actor:
+          type: object
+          required: [type, id, name]
+          properties:
+            type:
+              # Lines written before the UPPERCASE rule may hold lowercase values (dev databases only)
+              type: string
+              example: USER
+            id:
+              type: [string, "null"]
+              description: User id, agent identity, or null (not logged in, system).
+            name:
+              type: [string, "null"]
+              description: User name; null for agents, the system, anonymous actions or deleted users.
+        action:
+          type: string
+          description: An AuditAction value (older lines may hold other values).
+          example: USER_LOGIN_FAILED
+        subject:
+          type: [object, "null"]
+          required: [type, id]
+          properties:
+            type:
+              type: string
+              example: INCIDENT
+            id:
+              type: [string, "null"]
+        details:
+          type: object
+          description: >
+            Context of the action, always a JSON object. Secrets are never stored
+            (keys like password or token are replaced by "***"). Agent lines carry trace_id.
+          additionalProperties: true
+        ip:
+          type: [string, "null"]
+          description: IP address of the real caller (behind the frontend proxy).
+
+    AuditLogPage:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditLog'
+        meta:
+          type: object
+          required: [per_page, next_cursor, prev_cursor]
+          properties:
+            per_page:
+              type: integer
+            next_cursor:
+              type: [string, "null"]
+              description: Null on the last page.
+            prev_cursor:
+              type: [string, "null"]
+              description: Null on the first page.
+
+    AuditIntegrity:
+      type: object
+      required: [status, checked_rows, checked_at, problems]
+      properties:
+        status:
+          type: string
+          enum: [INTACT, ALTERED]
+        checked_rows:
+          type: integer
+        checked_at:
+          type: string
+          format: date-time
+        problems:
+          type: array
+          items:
+            type: object
+            required: [id, problem]
+            properties:
+              id:
+                type: integer
+                format: int64
+              problem:
+                type: string
+                enum: [CONTENT_MODIFIED, CHAIN_BROKEN]
+                description: CONTENT_MODIFIED = the line changed after being written; CHAIN_BROKEN = the line before it was removed or replaced.
+
     User:
       type: object
       required:
@@ -245,6 +1020,11 @@ components:
         email_verified_at:
           type: [string, "null"]
           format: date-time
+        role:
+          oneOf:
+            - $ref: '#/components/schemas/Role'
+            - type: "null"
+          description: Null until an administrator gives a role (no rights at all).
         created_at:
           type: [string, "null"]
           format: date-time
@@ -299,17 +1079,236 @@ components:
         password:
           type: string
           format: password
-          minLength: 8
+          minLength: 12
           maxLength: 72
           writeOnly: true
           description: >
-            Must contain uppercase and lowercase letters,
-            at least one number and one symbol.
+            Same rule for every password: at least 12 characters,
+            with letters and numbers.
         password_confirmation:
           type: string
           format: password
           writeOnly: true
           description: Must match the password field.
+
+    UpdateProfileRequest:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: Nora Benali
+
+    UpdatePasswordRequest:
+      type: object
+      required: [current_password, password, password_confirmation]
+      properties:
+        current_password:
+          type: string
+          format: password
+          maxLength: 72
+          writeOnly: true
+        password:
+          type: string
+          format: password
+          minLength: 12
+          maxLength: 72
+          writeOnly: true
+          description: >
+            Same rule for every password: at least 12 characters, with letters and numbers.
+            Must differ from the current password.
+        password_confirmation:
+          type: string
+          format: password
+          writeOnly: true
+          description: Must match the password field.
+
+    Role:
+      type: string
+      description: ADMIN manages the platform and approves nothing; each other role is responsible for one incident type.
+      enum: [ADMIN, BACKEND, FRONTEND, DEVOPS, SECURITY, SYSADMIN, AI]
+
+    IncidentType:
+      type: string
+      enum: [BACKEND, FRONTEND, PIPELINE, VULNERABILITY, INFRASTRUCTURE, AI]
+
+    Severity:
+      type: string
+      description: From the lowest to the highest.
+      enum: [INFO, LOW, MEDIUM, HIGH, CRITICAL]
+
+    Channel:
+      type: string
+      description: Only the channels agent 3 can actually send. New ones (Slack, SMS...) are added when agent 3 supports them.
+      enum: [DASHBOARD, EMAIL, TEAMS]
+
+    SourceType:
+      type: string
+      enum: [GITLAB, JENKINS, SONARQUBE, TRIVY, ZAP, DOCKER, KUBERNETES, PROMETHEUS, LINUX_LOGS]
+
+    PublicEnums:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [channels, incident_types, roles, severities, source_types]
+          properties:
+            channels:
+              type: array
+              items:
+                $ref: '#/components/schemas/Channel'
+            incident_types:
+              type: array
+              items:
+                $ref: '#/components/schemas/IncidentType'
+            roles:
+              type: array
+              items:
+                $ref: '#/components/schemas/Role'
+            severities:
+              type: array
+              items:
+                $ref: '#/components/schemas/Severity'
+            source_types:
+              type: array
+              items:
+                $ref: '#/components/schemas/SourceType'
+
+    Source:
+      type: object
+      required: [id, name, type, is_active, last_event_at, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+          maxLength: 100
+          example: GitLab du projet
+        type:
+          $ref: '#/components/schemas/SourceType'
+        is_active:
+          type: boolean
+          description: False = paused, events from this tool are not expected.
+        last_event_at:
+          type: [string, "null"]
+          format: date-time
+          description: Last event received from this tool (UTC); null if none yet.
+        created_at:
+          type: [string, "null"]
+          format: date-time
+        updated_at:
+          type: [string, "null"]
+          format: date-time
+
+    SourceResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/Source'
+
+    SourceCreateRequest:
+      type: object
+      required: [name, type]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Unique.
+        type:
+          $ref: '#/components/schemas/SourceType'
+        is_active:
+          type: boolean
+          default: false
+
+    SourceUpdateRequest:
+      type: object
+      description: Only the fields sent change. "type" is refused.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        is_active:
+          type: boolean
+
+    NotificationRule:
+      type: object
+      required: [id, incident_type, min_severity, channel, is_active, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        incident_type:
+          oneOf:
+            - $ref: '#/components/schemas/IncidentType'
+            - type: "null"
+          description: Null = the rule applies to every incident type.
+        min_severity:
+          $ref: '#/components/schemas/Severity'
+        channel:
+          $ref: '#/components/schemas/Channel'
+        is_active:
+          type: boolean
+        created_at:
+          type: [string, "null"]
+          format: date-time
+        updated_at:
+          type: [string, "null"]
+          format: date-time
+      example:
+        id: 4
+        incident_type: PIPELINE
+        min_severity: HIGH
+        channel: TEAMS
+        is_active: true
+        created_at: '2026-12-04T09:15:00Z'
+        updated_at: '2026-12-04T09:15:00Z'
+
+    NotificationRuleResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/NotificationRule'
+
+    NotificationRuleCreateRequest:
+      type: object
+      required: [min_severity, channel]
+      properties:
+        incident_type:
+          oneOf:
+            - $ref: '#/components/schemas/IncidentType'
+            - type: "null"
+          description: Absent or null = every incident type.
+        min_severity:
+          $ref: '#/components/schemas/Severity'
+        channel:
+          $ref: '#/components/schemas/Channel'
+        is_active:
+          type: boolean
+          default: true
+
+    NotificationRuleUpdateRequest:
+      type: object
+      description: Only the fields sent change.
+      properties:
+        incident_type:
+          oneOf:
+            - $ref: '#/components/schemas/IncidentType'
+            - type: "null"
+        min_severity:
+          $ref: '#/components/schemas/Severity'
+        channel:
+          $ref: '#/components/schemas/Channel'
+        is_active:
+          type: boolean
 
     MessageResponse:
       type: object
@@ -365,6 +1364,13 @@ components:
 
     Forbidden:
       description: Access forbidden or stateful session required.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/MessageResponse'
+
+    NotFound:
+      description: Resource not found.
       content:
         application/json:
           schema:
@@ -429,3 +1435,28 @@ components:
         Obtain the XSRF-TOKEN cookie by calling
         GET /sanctum/csrf-cookie, then URL-decode its value
         and send it in this header.
+
+    agentToken:
+      type: oauth2
+      description: >
+        Keycloak access token (JWT, RS256, 5 minutes), sent as
+        "Authorization: Bearer <token>". Obtained with the OAuth2 client
+        credentials flow. One client per agent, each with its own scopes only:
+        intelliops-agent-extraction (events:write),
+        intelliops-agent-analysis (events:ignore, incidents:write),
+        intelliops-agent-notification (recipients:read, notifications:write),
+        intelliops-orchestrator (approvals:write, actions:report).
+        The backend checks signature, expiry, issuer, audience intelliops-backend,
+        allowed client and the scope required by the route (403 if missing).
+        Internal routes only (ADR 0004, exchange contract section 4).
+      flows:
+        clientCredentials:
+          tokenUrl: http://keycloak:8080/realms/intelliops/protocol/openid-connect/token
+          scopes:
+            events:write: "Agent 1: send a normalized event (POST /api/v1/internal/events)"
+            events:ignore: "Agent 2: report an event discarded by filtering"
+            incidents:write: "Agent 2: create or complete an incident and its analysis"
+            recipients:read: "Agent 3: read the recipients and channels of an incident"
+            notifications:write: "Agent 3: record the result of a notification"
+            approvals:write: "Orchestrator: request a human approval for a sensitive action"
+            actions:report: "Orchestrator: report the result of an automatic or approved action"

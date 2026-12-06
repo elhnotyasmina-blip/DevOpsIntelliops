@@ -38,13 +38,17 @@ class EventType(StrEnum):
 
 
 class Severity(StrEnum):
-    """Gravité d'origine normalisée, de la plus faible à la plus forte."""
+    """Gravité d'origine normalisée, de la plus faible à la plus forte.
+
+    UNKNOWN : la source ne donne aucune gravité.
+    """
 
     INFO = "INFO"
     LOW = "LOW"
     MEDIUM = "MEDIUM"
     HIGH = "HIGH"
     CRITICAL = "CRITICAL"
+    UNKNOWN = "UNKNOWN"
 
 
 class Environment(StrEnum):
@@ -70,6 +74,8 @@ class Flag(StrEnum):
 
     SUSPECTED_INJECTION = "SUSPECTED_INJECTION"
     TRUNCATED = "TRUNCATED"
+    SECRET_REDACTED = "SECRET_REDACTED" # noqa: S105
+    TIMESTAMP_ESTIMATED = "TIMESTAMP_ESTIMATED"
 
 
 class Event(BaseModel):
@@ -89,11 +95,11 @@ class Event(BaseModel):
     severity: Severity
     message: str = Field(max_length=4000, pattern=r"\S")
     payload: dict[str, Any] = Field(default_factory=dict)
-    log_level: str | None = None
+    log_level: str | None = Field(default=None, max_length=20)
     source_status: SourceStatus
     flags: list[Flag] = Field(default_factory=list)
-    raw_ref: str
-    trace_id: str
+    raw_ref: str = Field(max_length=255)
+    trace_id: str = Field(max_length=100)
 
     @field_validator("timestamp", "collected_at")
     @classmethod

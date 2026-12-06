@@ -1,8 +1,14 @@
+import { BrowserRouter } from 'react-router-dom';
+import AppRouter from './router/AppRouter';
+import AuthInitializer from './modules/auth/components/AuthInitializer';
+
 function App() {
   return (
-    <div>
-      <h1>IntelliOps</h1>
-    </div>
+    <BrowserRouter>
+      <AuthInitializer>
+        <AppRouter />
+      </AuthInitializer>
+    </BrowserRouter>
   );
 }
 

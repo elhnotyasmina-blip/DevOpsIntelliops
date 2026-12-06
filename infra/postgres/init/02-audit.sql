@@ -2,13 +2,17 @@
 -- Journal d'audit NON MODIFIABLE (garde-fou "Tout tracer" du sujet).
 --
 --   schema audit, proprietaire : l'administrateur (pas les applications)
---   backend, agents : INSERT + SELECT uniquement (jamais UPDATE ni DELETE)
---   trigger        : refuse toute modification, meme pour l'administrateur par erreur
---   chainage       : chaque ligne contient l'empreinte de la precedente ;
---                    audit.verify_chain() detecte toute ligne modifiee
+--   backend  : INSERT + SELECT uniquement (jamais UPDATE ni DELETE)
+--   agents   : AUCUN droit. Le backend audite chaque message recu d'un agent
+--              (contrat d'echange) : un agent piege ne peut pas ecrire de fausse ligne
+--   trigger  : refuse toute modification, meme pour l'administrateur par erreur
+--   chainage : chaque ligne contient l'empreinte de la precedente ;
+--              audit.verify_chain() detecte toute ligne modifiee ou supprimee
+--   numero et date de chaque ligne : fixes par PostgreSQL, jamais par l'application
 --
 -- Execute automatiquement a la 1re initialisation du volume (apres 01-roles-schemas.sh).
 -- Idempotent : rejouable sur un volume existant (voir README, "make db-init").
+-- Tests : infra/postgres/tests/audit_test.sh ("make test-db").
 -- =============================================================================
 
 CREATE SCHEMA IF NOT EXISTS audit;
@@ -16,7 +20,7 @@ CREATE SCHEMA IF NOT EXISTS audit;
 CREATE TABLE IF NOT EXISTS audit.audit_logs (
     id           bigserial    PRIMARY KEY,
     occurred_at  timestamptz  NOT NULL DEFAULT now(),
-    actor_type   varchar(10)  NOT NULL CHECK (actor_type IN ('user', 'agent', 'system')),
+    actor_type   varchar(10)  NOT NULL,
     actor_id     varchar(100),
     action       varchar(100) NOT NULL,
     subject_type varchar(50),
@@ -26,6 +30,17 @@ CREATE TABLE IF NOT EXISTS audit.audit_logs (
     prev_hash    char(64),
     hash         char(64)     NOT NULL
 );
+
+-- Le numero est donne par le trigger, apres le verrou (voir chain_insert) : pas de valeur
+-- par defaut, sinon chaque ligne consommerait deux numeros (un trou ressemble a une suppression)
+ALTER TABLE audit.audit_logs ALTER COLUMN id DROP DEFAULT;
+
+-- Type d'acteur en MAJUSCULES, comme toutes les valeurs fixes du projet (contrat d'echange,
+-- section 3). Les premieres versions acceptaient 'user', 'agent', 'system' : les lignes deja
+-- ecrites ne se modifient pas, la regle ne s'applique qu'aux nouvelles lignes (NOT VALID).
+ALTER TABLE audit.audit_logs DROP CONSTRAINT IF EXISTS audit_logs_actor_type_check;
+ALTER TABLE audit.audit_logs ADD CONSTRAINT audit_logs_actor_type_check
+    CHECK (actor_type IN ('USER', 'AGENT', 'SYSTEM')) NOT VALID;
 
 CREATE INDEX IF NOT EXISTS audit_logs_occurred_at_idx ON audit.audit_logs (occurred_at);
 CREATE INDEX IF NOT EXISTS audit_logs_subject_idx ON audit.audit_logs (subject_type, subject_id);
@@ -47,9 +62,15 @@ $$;
 CREATE OR REPLACE FUNCTION audit.chain_insert() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-    -- Un seul ajout a la fois : deux insertions simultanees ne peuvent pas prendre le meme maillon
+    -- Un seul ajout a la fois (verrou garde jusqu'a la fin de la transaction) :
+    -- deux insertions simultanees ne peuvent pas prendre le meme maillon
     PERFORM pg_advisory_xact_lock(hashtext('audit.audit_logs'));
-    NEW.occurred_at := coalesce(NEW.occurred_at, now());
+    -- Numero pris APRES le verrou : l'ordre des numeros est celui de la chaine.
+    -- (Le numero par defaut est tire avant le verrou : une transaction qui ajoute
+    -- deux lignes pendant qu'une autre attend croiserait les maillons.)
+    NEW.id := nextval('audit.audit_logs_id_seq');
+    -- Date fixee par PostgreSQL : l'application ne peut pas antidater une ligne
+    NEW.occurred_at := now();
     SELECT hash INTO NEW.prev_hash FROM audit.audit_logs ORDER BY id DESC LIMIT 1;
     NEW.hash := audit.row_hash(NEW);
     RETURN NEW;
@@ -76,24 +97,40 @@ DROP TRIGGER IF EXISTS audit_logs_no_truncate ON audit.audit_logs;
 CREATE TRIGGER audit_logs_no_truncate BEFORE TRUNCATE ON audit.audit_logs
     FOR EACH STATEMENT EXECUTE FUNCTION audit.forbid_change();
 
--- Verification : renvoie les lignes dont l'empreinte ou le chainage ne correspond plus
+-- Verification : renvoie les lignes dont l'empreinte ou le chainage ne correspond plus.
+-- Une seule lecture de la table (lag) : la ligne precedente de chaque ligne, dans l'ordre des numeros.
 CREATE OR REPLACE FUNCTION audit.verify_chain()
 RETURNS TABLE (id bigint, problem text)
 LANGUAGE sql STABLE AS $$
-    SELECT a.id,
-           CASE WHEN a.hash <> audit.row_hash(a) THEN 'contenu modifie'
+    SELECT c.id,
+           CASE WHEN c.hash <> c.expected_hash THEN 'contenu modifie'
                 ELSE 'chainage rompu' END
-    FROM audit.audit_logs a
-    WHERE a.hash <> audit.row_hash(a)
-       OR a.prev_hash IS DISTINCT FROM (
-            SELECT b.hash FROM audit.audit_logs b WHERE b.id < a.id ORDER BY b.id DESC LIMIT 1
-          )
+    FROM (
+        SELECT a.id, a.hash, a.prev_hash,
+               audit.row_hash(a) AS expected_hash,
+               lag(a.hash) OVER (ORDER BY a.id) AS previous_hash
+        FROM audit.audit_logs a
+    ) c
+    WHERE c.hash <> c.expected_hash
+       OR c.prev_hash IS DISTINCT FROM c.previous_hash
+    ORDER BY c.id
 $$;
 
--- Droits : ajouter et lire, rien d'autre
+-- Droits : le backend ajoute et lit, rien d'autre. Les agents : rien.
 REVOKE ALL ON SCHEMA audit FROM PUBLIC;
 REVOKE ALL ON ALL TABLES IN SCHEMA audit FROM PUBLIC;
-GRANT USAGE ON SCHEMA audit TO backend, agents;
-GRANT SELECT, INSERT ON audit.audit_logs TO backend, agents;
-GRANT USAGE ON SEQUENCE audit.audit_logs_id_seq TO backend, agents;
-GRANT EXECUTE ON FUNCTION audit.verify_chain() TO backend, agents;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA audit FROM PUBLIC;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA audit FROM PUBLIC;
+-- Volumes crees avant cette version : les agents avaient INSERT + SELECT
+REVOKE ALL ON SCHEMA audit FROM agents;
+REVOKE ALL ON ALL TABLES IN SCHEMA audit FROM agents;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA audit FROM agents;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA audit FROM agents;
+
+GRANT USAGE ON SCHEMA audit TO backend;
+GRANT SELECT, INSERT ON audit.audit_logs TO backend;
+-- nextval() dans le trigger s'execute avec les droits de celui qui insere
+GRANT USAGE ON SEQUENCE audit.audit_logs_id_seq TO backend;
+-- Fonctions appelees par le trigger (droits de celui qui insere) et par audit:verify
+GRANT EXECUTE ON FUNCTION audit.row_hash(audit.audit_logs), audit.chain_insert(),
+    audit.forbid_change(), audit.verify_chain() TO backend;

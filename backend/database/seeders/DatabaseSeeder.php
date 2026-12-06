@@ -23,11 +23,11 @@ class DatabaseSeeder extends Seeder
             throw new RuntimeException('Seeders de developpement interdits en production.');
         }
 
+        // Comptes et configuration uniquement : aucune donnee de demonstration (evenements, incidents)
         $this->call([
             UsersSeeder::class,
             SourcesSeeder::class,
             NotificationRulesSeeder::class,
-            DemoScenarioSeeder::class,
         ]);
     }
 }

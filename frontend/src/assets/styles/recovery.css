@@ -1,0 +1,253 @@
+/* ---------- Recovery layout ---------- */
+
+.auth-layout--recovery {
+  grid-template-columns: 50% 50%;
+  background-color: #07070c;
+  background-image: none;
+}
+
+.auth-layout--recovery .auth-branding {
+  position: relative;
+  overflow: hidden;
+}
+
+.auth-layout--recovery .auth-branding::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+
+  background-image: url('../images/login-chameleon.png');
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+
+  transform: scaleX(-1);
+}
+
+.auth-layout--recovery .auth-branding::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+
+  background: linear-gradient(90deg, transparent 65%, #07070c 100%);
+  pointer-events: none;
+}
+
+.auth-layout--recovery .auth-content {
+  align-items: center;
+  padding: var(--spacing-xl);
+  background: transparent;
+}
+
+/* ---------- Recovery card ---------- */
+
+.auth-layout--recovery .auth-form-container {
+  max-width: 28rem;
+  padding: var(--spacing-xl);
+
+  background: rgba(15, 12, 22, 0.85);
+  border: 1px solid rgba(168, 85, 247, 0.25);
+  border-radius: var(--radius-lg);
+
+  box-shadow: 0 0 40px rgba(109, 40, 217, 0.15);
+}
+
+.auth-layout--recovery .brand-lockup {
+  margin: 0 auto 2rem;
+  padding-left: 0;
+}
+
+/* ---------- Recovery form ---------- */
+
+.recovery-form {
+  width: 100%;
+}
+
+.recovery-form-heading {
+  margin-bottom: var(--spacing-xl);
+  text-align: center;
+}
+
+.recovery-form-heading h2 {
+  color: var(--color-text);
+  font-size: var(--font-size-2xl);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.recovery-form-heading p {
+  margin-top: var(--spacing-sm);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+
+.recovery-form-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-lg);
+}
+
+.recovery-password-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+}
+
+/* ---------- Input ---------- */
+
+.recovery-form .ui-input {
+  min-height: 46px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(168, 85, 247, 0.22);
+}
+
+.recovery-form .ui-input:focus {
+  border-color: var(--color-primary-light);
+}
+
+/* ---------- Submit button ---------- */
+
+.recovery-form .ui-button--primary {
+  min-height: 46px;
+  margin-top: var(--spacing-lg);
+
+  background: linear-gradient(90deg, var(--color-primary), var(--color-primary-light));
+}
+
+.recovery-button-content {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-sm);
+}
+
+/* ---------- Back to login ---------- */
+
+.recovery-back-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-xs);
+
+  margin-top: var(--spacing-lg);
+
+  color: var(--color-accent);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.recovery-back-link:hover {
+  color: var(--color-accent-soft);
+}
+
+/* ---------- Recovery confirmation ---------- */
+
+.recovery-confirmation {
+  text-align: center;
+}
+
+.recovery-status-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 76px;
+  height: 76px;
+  margin: 0 auto var(--spacing-lg);
+
+  border: 1px solid;
+  border-radius: 50%;
+}
+
+.recovery-status-icon--email {
+  color: var(--color-accent);
+  background: rgba(109, 40, 217, 0.15);
+  border-color: rgba(168, 85, 247, 0.3);
+  box-shadow: 0 0 24px rgba(109, 40, 217, 0.15);
+}
+
+.recovery-status-icon--success {
+  color: var(--color-accent);
+  background: rgba(109, 40, 217, 0.15);
+  border-color: rgba(168, 85, 247, 0.3);
+  box-shadow: 0 0 24px rgba(34, 197, 94, 0.1);
+}
+
+.recovery-confirmation-info {
+  padding-top: var(--spacing-lg);
+  border-top: 1px solid var(--color-border);
+}
+
+.recovery-confirmation-info p {
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+}
+
+.recovery-confirmation-info span {
+  display: block;
+  margin-top: var(--spacing-xs);
+
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.6;
+}
+
+/* ---------- Recovery feedback ---------- */
+
+.recovery-feedback {
+  margin-top: var(--spacing-md);
+  padding: var(--spacing-sm) var(--spacing-md);
+
+  border: 1px solid;
+  border-radius: var(--radius-sm);
+
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  text-align: center;
+}
+
+.recovery-feedback--success {
+  color: #86efac;
+  background: rgba(34, 197, 94, 0.08);
+  border-color: rgba(34, 197, 94, 0.25);
+}
+
+.recovery-feedback--error {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.08);
+  border-color: rgba(239, 68, 68, 0.25);
+}
+
+/* ---------- Disabled resend button ---------- */
+
+.recovery-confirmation .ui-button--primary:disabled {
+  color: #b4a1c7;
+  background: rgba(109, 40, 217, 0.25);
+  cursor: not-allowed;
+}
+
+/* ---------- Responsive ---------- */
+
+@media (max-width: 53.125rem) {
+  .auth-layout--recovery {
+    grid-template-columns: 1fr;
+  }
+
+  .auth-layout--recovery .auth-branding {
+    display: none;
+  }
+
+  .auth-layout--recovery .auth-content {
+    min-height: 100vh;
+    padding: var(--spacing-lg);
+  }
+}
+
+@media (max-width: 30rem) {
+  .auth-layout--recovery .auth-form-container {
+    padding: var(--spacing-lg);
+  }
+}
