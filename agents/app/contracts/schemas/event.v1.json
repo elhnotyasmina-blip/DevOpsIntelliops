@@ -33,19 +33,22 @@
       "description": "Marqueurs posés par l'Agent 1 lors de la normalisation.",
       "enum": [
         "SUSPECTED_INJECTION",
-        "TRUNCATED"
+        "TRUNCATED",
+        "SECRET_REDACTED",
+        "TIMESTAMP_ESTIMATED"
       ],
       "title": "Flag",
       "type": "string"
     },
     "Severity": {
-      "description": "Gravité d'origine normalisée, de la plus faible à la plus forte.",
+      "description": "Gravité d'origine normalisée, de la plus faible à la plus forte.\n\nUNKNOWN : la source ne donne aucune gravité.",
       "enum": [
         "INFO",
         "LOW",
         "MEDIUM",
         "HIGH",
-        "CRITICAL"
+        "CRITICAL",
+        "UNKNOWN"
       ],
       "title": "Severity",
       "type": "string"
@@ -111,6 +114,7 @@
     "log_level": {
       "anyOf": [
         {
+          "maxLength": 20,
           "type": "string"
         },
         {
@@ -138,6 +142,7 @@
       "type": "object"
     },
     "raw_ref": {
+      "maxLength": 255,
       "title": "Raw Ref",
       "type": "string"
     },
@@ -161,6 +166,7 @@
       "type": "string"
     },
     "trace_id": {
+      "maxLength": 100,
       "title": "Trace Id",
       "type": "string"
     }
