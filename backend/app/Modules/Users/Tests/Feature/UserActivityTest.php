@@ -175,8 +175,8 @@ class UserActivityTest extends TestCase
         $this->actingAs($this->admin())
             ->getJson($this->endpoint($this->target()).'?period=7d')
             ->assertOk()
-            ->assertJsonPath('data.from', '2026-11-29T12:00:00Z')
-            ->assertJsonPath('data.to', '2026-12-06T12:00:00Z');
+            ->assertJsonPath('data.from', '2026-11-29T12:00:00.000000Z')
+            ->assertJsonPath('data.to', '2026-12-06T12:00:00.000000Z');
 
         $this->travelBack();
     }

@@ -38,6 +38,8 @@ class DatabaseUserAccountHistory implements UserAccountHistory
             AuditAction::UserLoginSucceeded->value,
             AuditAction::UserLogout->value,
             AuditAction::PasswordResetCompleted->value,
+            AuditAction::ProfileUpdated->value,
+            AuditAction::PasswordChanged->value,
         ];
 
         $subjectActions = [
@@ -88,7 +90,7 @@ class DatabaseUserAccountHistory implements UserAccountHistory
             $query->where(
                 'occurred_at',
                 '>=',
-                Carbon::instance($from)->utc()->format('Y-m-d H:i:sP'),
+                Carbon::instance($from)->utc()->format('Y-m-d H:i:s.uP'),
             );
         }
 
@@ -96,7 +98,7 @@ class DatabaseUserAccountHistory implements UserAccountHistory
             $query->where(
                 'occurred_at',
                 '<=',
-                Carbon::instance($to)->utc()->format('Y-m-d H:i:sP'),
+                Carbon::instance($to)->utc()->format('Y-m-d H:i:s.uP'),
             );
         }
 

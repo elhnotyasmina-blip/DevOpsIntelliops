@@ -23,7 +23,7 @@ class UserActivityService
         int $perPage = 20,
         ?string $cursor = null,
     ): array {
-        $to = Carbon::now('UTC')->startOfSecond();
+        $to = Carbon::now('UTC');
 
         $from = match ($period) {
             '7d' => $to->copy()->subDays(7),
@@ -52,8 +52,8 @@ class UserActivityService
 
         return [
             'period' => $period,
-            'from' => $from?->toIso8601ZuluString(),
-            'to' => $to->toIso8601ZuluString(),
+            'from' => $from?->toISOString(),
+            'to' => $to->toISOString(),
 
             'statistics' => [
                 'approved_actions' => $approved,

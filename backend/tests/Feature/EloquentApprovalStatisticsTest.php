@@ -138,6 +138,44 @@ class EloquentApprovalStatisticsTest extends TestCase
         ], $this->statistics()->forUser($this->firstUserId, $from, $to));
     }
 
+    public function test_fractional_date_boundaries_are_respected(): void
+    {
+        $date = Carbon::parse('2026-12-06 12:00:00', 'UTC');
+
+        $this->decision(
+            $this->firstUserId,
+            ApprovalStatus::Approved,
+            $date,
+        );
+
+        $this->assertSame([
+            'approved_actions' => 1,
+            'rejected_actions' => 0,
+        ], $this->statistics()->forUser(
+            $this->firstUserId,
+            $date,
+            $date,
+        ));
+
+        $this->assertSame([
+            'approved_actions' => 0,
+            'rejected_actions' => 0,
+        ], $this->statistics()->forUser(
+            $this->firstUserId,
+            $date->copy()->addMicrosecond(),
+            null,
+        ));
+
+        $this->assertSame([
+            'approved_actions' => 0,
+            'rejected_actions' => 0,
+        ], $this->statistics()->forUser(
+            $this->firstUserId,
+            null,
+            $date->copy()->subMicrosecond(),
+        ));
+    }
+
     public function test_all_time_statistics_include_old_decisions(): void
     {
         $this->decision(

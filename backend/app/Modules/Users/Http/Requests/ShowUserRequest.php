@@ -12,6 +12,21 @@ class ShowUserRequest extends FormRequest
         return $this->user()?->can('viewAny', User::class) ?? false;
     }
 
+    protected function prepareForValidation(): void
+    {
+        $id = (string) $this->route('user');
+
+        abort_unless(
+            ctype_digit($id)
+            && filter_var(
+                $id,
+                FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 1]]
+            ) !== false,
+            404,
+        );
+    }
+
     /**
      * @return array<string, mixed>
      */

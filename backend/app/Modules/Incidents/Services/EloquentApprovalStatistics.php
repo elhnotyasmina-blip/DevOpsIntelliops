@@ -6,6 +6,7 @@ use App\Modules\Incidents\Contracts\ApprovalStatistics;
 use App\Modules\Incidents\Enums\ApprovalStatus;
 use App\Modules\Incidents\Models\Approval;
 use DateTimeInterface;
+use Illuminate\Support\Carbon;
 
 class EloquentApprovalStatistics implements ApprovalStatistics
 {
@@ -29,11 +30,11 @@ class EloquentApprovalStatistics implements ApprovalStatistics
             ]);
 
         if ($from !== null) {
-            $query->where('decided_at', '>=', $from);
+            $query->where('decided_at', '>=', Carbon::instance($from)->utc()->format('Y-m-d H:i:s.u'));
         }
 
         if ($to !== null) {
-            $query->where('decided_at', '<=', $to);
+            $query->where('decided_at', '<=', Carbon::instance($to)->utc()->format('Y-m-d H:i:s.u'));
         }
 
         $counts = $query

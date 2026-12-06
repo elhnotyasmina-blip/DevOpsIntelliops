@@ -12,6 +12,7 @@ use App\Shared\Audit\DatabaseAuditTrail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class UserAccountHistoryTest extends TestCase
@@ -252,6 +253,72 @@ class UserAccountHistoryTest extends TestCase
         ], array_column($result['data'], 'action'));
     }
 
+    public function test_profile_and_password_changes_are_included(): void
+    {
+        $this->record(
+            $this->target,
+            AuditAction::ProfileUpdated,
+            $this->target,
+        );
+
+        $this->record(
+            $this->target,
+            AuditAction::PasswordChanged,
+            $this->target,
+        );
+
+        $result = $this->history()->forUser(
+            $this->target->id,
+            null,
+            null,
+        );
+
+        $this->assertSame([
+            AuditAction::PasswordChanged->value,
+            AuditAction::ProfileUpdated->value,
+        ], array_column($result['data'], 'action'));
+    }
+
+    public function test_other_users_profile_and_password_changes_are_excluded(): void
+    {
+        $this->record(
+            $this->other,
+            AuditAction::ProfileUpdated,
+            $this->other,
+        );
+
+        $this->record(
+            $this->other,
+            AuditAction::PasswordChanged,
+            $this->other,
+        );
+
+        $result = $this->history()->forUser(
+            $this->target->id,
+            null,
+            null,
+        );
+
+        $this->assertSame([], $result['data']);
+    }
+
+    public function test_failed_password_changes_are_excluded(): void
+    {
+        $this->record(
+            $this->target,
+            AuditAction::PasswordChangeFailed,
+            $this->target,
+        );
+
+        $result = $this->history()->forUser(
+            $this->target->id,
+            null,
+            null,
+        );
+
+        $this->assertSame([], $result['data']);
+    }
+
     public function test_history_exposes_only_allowed_fields(): void
     {
         $this->record(
@@ -319,6 +386,56 @@ class UserAccountHistoryTest extends TestCase
         );
 
         $this->assertSame([], $excluded['data']);
+    }
+
+    public function test_history_respects_microsecond_boundaries(): void
+    {
+        $this->record(
+            $this->target,
+            AuditAction::UserLoginSucceeded,
+        );
+
+        $result = $this->history()->forUser(
+            $this->target->id,
+            null,
+            null,
+        );
+
+        $this->assertCount(1, $result['data']);
+
+        $id = $result['data'][0]['id'];
+
+        $timestamp = DB::table('audit.audit_logs')
+            ->where('id', $id)
+            ->value('occurred_at');
+
+        $this->assertNotNull($timestamp);
+
+        $date = Carbon::parse((string) $timestamp, 'UTC');
+
+        $included = $this->history()->forUser(
+            $this->target->id,
+            $date,
+            $date,
+        );
+
+        $this->assertSame([$id], array_column($included['data'], 'id'));
+
+        $after = $this->history()->forUser(
+            $this->target->id,
+            $date->copy()->addMicrosecond(),
+            null,
+        );
+
+        $this->assertSame([], $after['data']);
+
+        $before = $this->history()->forUser(
+            $this->target->id,
+            null,
+            $date->copy()->subMicrosecond(),
+        );
+
+        $this->assertSame([], $before['data']);
     }
 
     public function test_history_supports_cursor_pagination(): void

@@ -21,7 +21,7 @@ class ListUsersRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'search' => ['sometimes', 'string', 'max:255'],
+            'search' => ['sometimes', 'string', 'max:255', 'not_regex:/\x00/'],
             'role' => [
                 'sometimes',
                 'string',
@@ -34,7 +34,7 @@ class ListUsersRequest extends FormRequest
             ],
             'sort_direction' => ['sometimes', Rule::in(['asc', 'desc'])],
             'per_page' => ['sometimes', 'integer', Rule::in([10, 25, 50])],
-            'page' => ['sometimes', 'integer', 'min:1'],
+            'page' => ['sometimes', 'integer', 'min:1', 'max:2147483647'],
         ];
     }
 }

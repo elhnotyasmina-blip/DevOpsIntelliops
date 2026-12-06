@@ -129,6 +129,7 @@ paths:
           schema:
             type: integer
             minimum: 1
+            maximum: 2147483647
             default: 1
       responses:
         '200':
@@ -2070,6 +2071,8 @@ components:
             - USER_LOGIN_SUCCEEDED
             - USER_LOGOUT
             - PASSWORD_RESET_COMPLETED
+            - PROFILE_UPDATED
+            - PASSWORD_CHANGED
             - USER_CREATED
             - USER_ACTIVATED
             - USER_INVITATION_RESENT

@@ -143,6 +143,65 @@ class UserSecurityRegressionTest extends TestCase
         );
     }
 
+    public function test_out_of_range_user_detail_identifier_is_rejected(): void
+    {
+        $admin = User::factory()->active()->role(Role::Admin)->create();
+
+        $this->actingAs($admin, 'web')
+            ->getJson('/api/v1/users/999999999999999999999999')
+            ->assertNotFound();
+    }
+
+    public function test_zero_user_detail_identifier_is_rejected(): void
+    {
+        $admin = User::factory()->active()->role(Role::Admin)->create();
+
+        $this->actingAs($admin, 'web')
+            ->getJson('/api/v1/users/0')
+            ->assertNotFound();
+    }
+
+    public function test_out_of_range_page_is_rejected(): void
+    {
+        $admin = User::factory()->active()->role(Role::Admin)->create();
+
+        $this->actingAs($admin, 'web')
+            ->getJson('/api/v1/users?page=2147483648')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['page']);
+    }
+
+    public function test_search_containing_null_byte_is_rejected(): void
+    {
+        $admin = User::factory()->active()->role(Role::Admin)->create();
+
+        $this->actingAs($admin, 'web')
+            ->getJson('/api/v1/users?search=abc%00def')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['search']);
+    }
+
+    public function test_export_search_containing_null_byte_is_rejected(): void
+    {
+        $admin = User::factory()->active()->role(Role::Admin)->create();
+
+        $this->actingAs($admin, 'web')
+            ->getJson('/api/v1/users/export?search=abc%00def')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['search']);
+    }
+
+    public function test_inactive_member_is_rejected_before_role_authorization(): void
+    {
+        $user = User::factory()->inactive()->role(Role::Backend)->create();
+
+        $this->actingAs($user, 'web')
+            ->getJson('/api/v1/users')
+            ->assertUnauthorized();
+
+        $this->assertGuest('web');
+    }
+
     public function test_out_of_range_resend_identifier_is_rejected(): void
     {
         $admin = User::factory()->active()->role(Role::Admin)->create();
