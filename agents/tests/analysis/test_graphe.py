@@ -1,9 +1,10 @@
-"""Sous-graphe de l'Agent 2 : idempotence, empreinte, filtrage, corrélation."""
+"""Sous-graphe de l'Agent 2 : idempotence, empreinte, filtrage, corrélation, criticité."""
 
 from app.agents.analysis.contexte import ContexteAgent2
 from app.agents.analysis.correlation import Action
 from app.agents.analysis.filtrage.models import Decision
 from app.agents.analysis.graphe import construire_graphe
+from app.contracts.analyse import Criticality
 from app.contracts.event import Event, Severity
 
 GRAPHE = construire_graphe()
@@ -17,6 +18,7 @@ def test_evenement_retenu_ouvre_un_incident(evenement: Event, contexte: Contexte
     assert etat["filtrage"].decision is Decision.RETENIR
     assert etat["correlation"] is Action.CREER
     assert "incident_id" in etat
+    assert etat["criticite"] is Criticality.CRITICAL  # MEDIUM + production + backend
 
 
 def test_doublon_arrete_apres_l_idempotence(evenement: Event, contexte: ContexteAgent2) -> None:
@@ -52,3 +54,17 @@ def test_evenement_lie_rattache_au_meme_incident(
 
     assert second["correlation"] is Action.RATTACHER
     assert second["incident_id"] == premier["incident_id"]
+
+
+def test_criticite_de_l_incident_ne_redescend_pas(
+    evenement: Event, contexte: ContexteAgent2
+) -> None:
+    GRAPHE.invoke({"evenement": evenement}, context=contexte)
+    moins_grave = evenement.model_copy(
+        update={"origin_id": "gitlab:pipeline:48215", "severity": Severity.LOW}
+    )
+
+    etat = GRAPHE.invoke({"evenement": moins_grave}, context=contexte)
+
+    assert etat["criticite"] is Criticality.CRITICAL
+    assert etat["raisons_criticite"][-1].factor == "maintien_incident"

@@ -8,6 +8,7 @@ from typing import Protocol
 from uuid import UUID, uuid4
 
 from ...catalogue.graphe import sont_lies
+from ...contracts.analyse import Criticality
 from ...contracts.event import Environment, Event
 
 FENETRE = timedelta(minutes=30)
@@ -35,6 +36,7 @@ class Incident:
     occurrences: dict[str, int]  # empreinte -> nombre d'événements
     first_seen: datetime
     last_seen: datetime
+    criticite: Criticality | None = None  # None tant que non calculée
 
 
 def accepte(incident: Incident, quand: datetime) -> bool:
@@ -80,6 +82,10 @@ class DepotIncidents(Protocol):
         """Crée ou met à jour l'incident."""
         ...
 
+    def obtenir(self, incident_id: UUID) -> Incident:
+        """L'incident de cet identifiant (KeyError s'il n'existe pas)."""
+        ...
+
 
 class DepotIncidentsMemoire:
     """Implémentation en mémoire (tests et développement)."""
@@ -92,6 +98,9 @@ class DepotIncidentsMemoire:
 
     def enregistrer(self, incident: Incident) -> None:
         self._incidents[incident.id] = incident
+
+    def obtenir(self, incident_id: UUID) -> Incident:
+        return self._incidents[incident_id]
 
 
 def correler(

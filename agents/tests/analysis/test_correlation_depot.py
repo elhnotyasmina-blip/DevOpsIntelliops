@@ -78,3 +78,11 @@ def test_hors_fenetre_cree_un_autre_incident(
     assert action is Action.CREER
     assert incident.id != premier.id
     assert len(depot.ouverts(evenement.environment)) == 2
+
+
+def test_obtenir_rend_l_incident_enregistre(
+    evenement: Event, depot: DepotIncidentsMemoire, voisins: dict[str, set[str]]
+) -> None:
+    _, incident = correler(evenement, EMPREINTE, depot, voisins)
+
+    assert depot.obtenir(incident.id) is incident

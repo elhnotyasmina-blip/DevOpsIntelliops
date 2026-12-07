@@ -17,3 +17,4 @@ class ContexteAgent2:
     aujourd_hui: date
     incidents: DepotIncidents
     voisins: dict[str, set[str]]  # graphe des composants du catalogue
+    critiques: frozenset[str]  # id des composants critical du catalogue

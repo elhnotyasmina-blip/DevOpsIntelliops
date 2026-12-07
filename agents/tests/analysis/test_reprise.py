@@ -12,6 +12,7 @@ from app.agents.analysis.filtrage.models import Decision
 from app.agents.analysis.filtrage.moteur import ResultatFiltrage
 from app.agents.analysis.graphe import construire_graphe
 from app.agents.analysis.serialisation import creer_serialiseur
+from app.contracts.analyse import Criticality, CriticalityReason
 from app.contracts.event import Event
 
 
@@ -39,6 +40,8 @@ def test_etat_relu_avec_ses_types(evenement: Event, contexte: ContexteAgent2) ->
     assert etat["evenement"] == evenement
     assert isinstance(etat["filtrage"], ResultatFiltrage)
     assert etat["correlation"] is Action.CREER
+    assert etat["criticite"] is Criticality.CRITICAL
+    assert all(isinstance(r, CriticalityReason) for r in etat["raisons_criticite"])
 
 
 def test_reprise_apres_panne_sans_rejouer_l_idempotence(

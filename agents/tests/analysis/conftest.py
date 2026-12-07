@@ -10,6 +10,7 @@ from app.agents.analysis.filtrage.chargement import charger_regles
 from app.agents.analysis.idempotence import DepotIdempotenceMemoire
 from app.catalogue.chargement import charger_catalogue
 from app.catalogue.graphe import construire_voisins
+from app.catalogue.models import Catalogue
 from app.contracts.event import Event
 
 
@@ -37,13 +38,19 @@ def evenement() -> Event:
 
 
 @pytest.fixture
-def voisins() -> dict[str, set[str]]:
-    """Graphe des composants du vrai catalogue du projet."""
-    return construire_voisins(charger_catalogue())
+def catalogue() -> Catalogue:
+    """Le vrai catalogue des composants du projet."""
+    return charger_catalogue()
 
 
 @pytest.fixture
-def contexte(voisins: dict[str, set[str]]) -> ContexteAgent2:
+def voisins(catalogue: Catalogue) -> dict[str, set[str]]:
+    """Graphe des composants du vrai catalogue du projet."""
+    return construire_voisins(catalogue)
+
+
+@pytest.fixture
+def contexte(catalogue: Catalogue, voisins: dict[str, set[str]]) -> ContexteAgent2:
     """Les vraies règles et le vrai catalogue, des mémoires vides, une date fixe."""
     return ContexteAgent2(
         regles=charger_regles(),
@@ -51,4 +58,5 @@ def contexte(voisins: dict[str, set[str]]) -> ContexteAgent2:
         aujourd_hui=date(2026, 12, 2),
         incidents=DepotIncidentsMemoire(),
         voisins=voisins,
+        critiques=frozenset(c.id for c in catalogue.components if c.critical),
     )

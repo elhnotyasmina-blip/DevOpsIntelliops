@@ -1,4 +1,4 @@
-"""Sous-graphe LangGraph de l'Agent 2. Idempotence, empreinte, filtrage, corrélation."""
+"""Sous-graphe LangGraph de l'Agent 2. Idempotence, empreinte, filtrage, corrélation, criticité."""
 
 from typing import Any
 
@@ -9,6 +9,7 @@ from langgraph.types import Checkpointer
 
 from .contexte import ContexteAgent2
 from .correlation import correler
+from .criticite import calculer_criticite, maintenir
 from .empreinte import calculer_empreinte
 from .etat import EtatAgent2
 from .filtrage.models import Decision
@@ -41,6 +42,22 @@ def noeud_correlation(state: EtatAgent2, *, runtime: Runtime[ContexteAgent2]) ->
     return {"correlation": action, "incident_id": incident.id}
 
 
+def noeud_criticite(state: EtatAgent2, *, runtime: Runtime[ContexteAgent2]) -> dict[str, Any]:
+    """Criticité de l'événement, jamais sous celle de son incident ouvert."""
+    contexte = runtime.context
+    evenement = state["evenement"]
+    incident = contexte.incidents.obtenir(state["incident_id"])
+    criticite, raisons = calculer_criticite(
+        evenement,
+        critique=evenement.component in contexte.critiques,
+        occurrences=incident.occurrences[state["empreinte"]],
+    )
+    criticite, raisons = maintenir(criticite, raisons, incident.criticite)
+    incident.criticite = criticite
+    contexte.incidents.enregistrer(incident)
+    return {"criticite": criticite, "raisons_criticite": raisons}
+
+
 def apres_idempotence(etat: EtatAgent2) -> str:
     """Aiguillage : un doublon s'arrête ici, sinon on calcule son empreinte."""
     return END if etat["deja_traite"] else "empreinte"
@@ -63,9 +80,11 @@ def construire_graphe(
     graphe.add_node("empreinte", noeud_empreinte)
     graphe.add_node("filtrage", noeud_filtrage)
     graphe.add_node("correlation", noeud_correlation)
+    graphe.add_node("criticite", noeud_criticite)
     graphe.add_edge(START, "idempotence")
     graphe.add_conditional_edges("idempotence", apres_idempotence, ["empreinte", END])
     graphe.add_edge("empreinte", "filtrage")
     graphe.add_conditional_edges("filtrage", apres_filtrage, ["correlation", END])
-    graphe.add_edge("correlation", END)
+    graphe.add_edge("correlation", "criticite")
+    graphe.add_edge("criticite", END)
     return graphe.compile(checkpointer=checkpointer)

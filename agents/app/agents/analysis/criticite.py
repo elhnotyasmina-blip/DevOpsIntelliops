@@ -41,3 +41,17 @@ def calculer_criticite(
         raisons.append(CriticalityReason(factor="plafond", effect=Criticality.CRITICAL.rang - rang))
         rang = Criticality.CRITICAL.rang
     return NIVEAUX[rang - 1], tuple(raisons)
+
+
+def maintenir(
+    criticite: Criticality,
+    raisons: tuple[CriticalityReason, ...],
+    precedente: Criticality | None,
+) -> tuple[Criticality, tuple[CriticalityReason, ...]]:
+    """Tant que l'incident est ouvert, sa criticité ne redescend pas (raison ajoutée)."""
+    if precedente is None or criticite.au_moins(precedente):
+        return criticite, raisons
+    maintien = CriticalityReason(
+        factor="maintien_incident", effect=precedente.rang - criticite.rang
+    )
+    return precedente, (*raisons, maintien)

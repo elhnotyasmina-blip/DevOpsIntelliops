@@ -4,7 +4,7 @@ from itertools import product
 
 import pytest
 
-from app.agents.analysis.criticite import DEPART, calculer_criticite
+from app.agents.analysis.criticite import DEPART, calculer_criticite, maintenir
 from app.contracts.analyse import Criticality, CriticalityReason
 from app.contracts.event import Environment, Event, Severity
 
@@ -103,3 +103,24 @@ def test_toujours_explicable_et_jamais_sous_l_origine(
 
     assert criticite.rang == DEPART[gravite].rang + sum(r.effect for r in raisons)
     assert criticite.au_moins(DEPART[gravite])
+
+
+PRODUCTION = (CriticalityReason(factor="production", effect=1),)
+
+
+def test_premier_evenement_rien_a_maintenir() -> None:
+    assert maintenir(Criticality.HIGH, PRODUCTION, None) == (Criticality.HIGH, PRODUCTION)
+
+
+def test_hausse_acceptee() -> None:
+    assert maintenir(Criticality.HIGH, PRODUCTION, Criticality.MEDIUM) == (
+        Criticality.HIGH,
+        PRODUCTION,
+    )
+
+
+def test_baisse_refusee_avec_sa_raison() -> None:
+    criticite, raisons = maintenir(Criticality.MEDIUM, PRODUCTION, Criticality.CRITICAL)
+
+    assert criticite is Criticality.CRITICAL
+    assert raisons[-1] == CriticalityReason(factor="maintien_incident", effect=2)
