@@ -4,7 +4,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
-from uuid import UUID
+from typing import Protocol
+from uuid import UUID, uuid4
 
 from ...catalogue.graphe import sont_lies
 from ...contracts.event import Environment, Event
@@ -66,3 +67,54 @@ def choisir(
         if any(sont_lies(voisins, evenement.component, c) for c in incident.composants):
             return Action.RATTACHER, incident
     return Action.CREER, None
+
+
+class DepotIncidents(Protocol):
+    """Mémoire des incidents. En mémoire pour les tests, PostgreSQL au bloc 08."""
+
+    def ouverts(self, environment: Environment) -> list[Incident]:
+        """Les incidents de cet environnement (la fenêtre est vérifiée par choisir)."""
+        ...
+
+    def enregistrer(self, incident: Incident) -> None:
+        """Crée ou met à jour l'incident."""
+        ...
+
+
+class DepotIncidentsMemoire:
+    """Implémentation en mémoire (tests et développement)."""
+
+    def __init__(self) -> None:
+        self._incidents: dict[UUID, Incident] = {}
+
+    def ouverts(self, environment: Environment) -> list[Incident]:
+        return [i for i in self._incidents.values() if i.environment == environment]
+
+    def enregistrer(self, incident: Incident) -> None:
+        self._incidents[incident.id] = incident
+
+
+def correler(
+    evenement: Event,
+    empreinte: str,
+    depot: DepotIncidents,
+    voisins: dict[str, set[str]],
+) -> tuple[Action, Incident]:
+    """Applique la décision de choisir, puis enregistre l'incident."""
+    action, incident = choisir(evenement, empreinte, depot.ouverts(evenement.environment), voisins)
+    quand = evenement.timestamp
+    if incident is None:
+        incident = Incident(
+            id=uuid4(),
+            environment=evenement.environment,
+            composants=set(),
+            occurrences={},
+            first_seen=quand,
+            last_seen=quand,
+        )
+    incident.composants.add(evenement.component)
+    incident.occurrences[empreinte] = incident.occurrences.get(empreinte, 0) + 1
+    incident.first_seen = min(incident.first_seen, quand)
+    incident.last_seen = max(incident.last_seen, quand)
+    depot.enregistrer(incident)
+    return action, incident

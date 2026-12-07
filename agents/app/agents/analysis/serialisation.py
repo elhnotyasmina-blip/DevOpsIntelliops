@@ -3,6 +3,7 @@
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 
 from ...contracts.event import Environment, Event, EventType, Flag, Severity, Source, SourceStatus
+from .correlation import Action
 from .filtrage.models import Decision
 from .filtrage.moteur import ResultatFiltrage
 
@@ -16,6 +17,7 @@ TYPES_DE_L_ETAT: tuple[type, ...] = (
     Flag,
     ResultatFiltrage,
     Decision,
+    Action,
 )
 """Seuls types que la relecture d'un point de reprise a le droit de recréer."""
 

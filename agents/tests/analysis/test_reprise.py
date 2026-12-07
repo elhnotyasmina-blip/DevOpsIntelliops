@@ -7,6 +7,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app.agents.analysis.contexte import ContexteAgent2
+from app.agents.analysis.correlation import Action
 from app.agents.analysis.filtrage.models import Decision
 from app.agents.analysis.filtrage.moteur import ResultatFiltrage
 from app.agents.analysis.graphe import construire_graphe
@@ -37,6 +38,7 @@ def test_etat_relu_avec_ses_types(evenement: Event, contexte: ContexteAgent2) ->
 
     assert etat["evenement"] == evenement
     assert isinstance(etat["filtrage"], ResultatFiltrage)
+    assert etat["correlation"] is Action.CREER
 
 
 def test_reprise_apres_panne_sans_rejouer_l_idempotence(

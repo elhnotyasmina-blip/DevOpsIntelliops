@@ -6,17 +6,10 @@ from uuid import uuid4
 import pytest
 
 from app.agents.analysis.correlation import Action, Incident, choisir
-from app.catalogue.chargement import charger_catalogue
-from app.catalogue.graphe import construire_voisins
 from app.contracts.event import Environment, Event
 
 EMPREINTE = "a" * 64
 AUTRE_EMPREINTE = "b" * 64
-
-
-@pytest.fixture
-def voisins() -> dict[str, set[str]]:
-    return construire_voisins(charger_catalogue())
 
 
 @pytest.fixture

@@ -5,6 +5,7 @@ from uuid import UUID
 
 from ...contracts.analyse import Analyse, Criticality, CriticalityReason
 from ...contracts.event import Event
+from .correlation import Action
 from .filtrage.moteur import ResultatFiltrage
 
 
@@ -21,6 +22,7 @@ class EtatAgent2(TypedDict):
     deja_traite: NotRequired[bool]  # idempotence
     empreinte: NotRequired[str]  # empreinte
     filtrage: NotRequired[ResultatFiltrage]  # filtrage
+    correlation: NotRequired[Action]  # corrélation
     incident_id: NotRequired[UUID]  # corrélation
     criticite: NotRequired[Criticality]  # criticité
     raisons_criticite: NotRequired[tuple[CriticalityReason, ...]]  # criticité

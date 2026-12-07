@@ -5,8 +5,11 @@ from datetime import date
 import pytest
 
 from app.agents.analysis.contexte import ContexteAgent2
+from app.agents.analysis.correlation import DepotIncidentsMemoire
 from app.agents.analysis.filtrage.chargement import charger_regles
 from app.agents.analysis.idempotence import DepotIdempotenceMemoire
+from app.catalogue.chargement import charger_catalogue
+from app.catalogue.graphe import construire_voisins
 from app.contracts.event import Event
 
 
@@ -34,10 +37,18 @@ def evenement() -> Event:
 
 
 @pytest.fixture
-def contexte() -> ContexteAgent2:
-    """Les vraies règles du projet, une mémoire vide et une date fixe."""
+def voisins() -> dict[str, set[str]]:
+    """Graphe des composants du vrai catalogue du projet."""
+    return construire_voisins(charger_catalogue())
+
+
+@pytest.fixture
+def contexte(voisins: dict[str, set[str]]) -> ContexteAgent2:
+    """Les vraies règles et le vrai catalogue, des mémoires vides, une date fixe."""
     return ContexteAgent2(
         regles=charger_regles(),
         deja_vus=DepotIdempotenceMemoire(),
         aujourd_hui=date(2026, 12, 2),
+        incidents=DepotIncidentsMemoire(),
+        voisins=voisins,
     )
