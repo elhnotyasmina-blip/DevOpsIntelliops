@@ -1,0 +1,10 @@
+{# Transforme { port, depuis } en une liste de { port, proto, source } (YAML). #}
+{% for r in base_ports %}
+{% if r.depuis == 'any' %}
+- { port: {{ r.port }}, proto: {{ r.proto | default('tcp') }}, source: any }
+{% else %}
+{% for h in groups[r.depuis] | default([]) | sort %}
+- { port: {{ r.port }}, proto: {{ r.proto | default('tcp') }}, source: "{{ hostvars[h]['ansible_host'] }}" }
+{% endfor %}
+{% endif %}
+{% endfor %}
