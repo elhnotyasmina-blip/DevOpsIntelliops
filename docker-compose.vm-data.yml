@@ -1,0 +1,29 @@
+# VM data : PostgreSQL et Qdrant.
+# Usage : docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.vm-data.yml up -d
+# Ne contient que les differences avec la base et la prod.
+
+# Services d'une autre VM : profil jamais active, donc jamais lances ici.
+# !override : remplace leurs profils (sinon "llm" + "hors-vm" s'additionnent).
+x-hors-vm: &hors-vm
+  profiles: !override [hors-vm]
+
+services:
+  frontend: *hors-vm
+  backend-migrate: *hors-vm
+  backend: *hors-vm
+  backend-internal: *hors-vm
+  backend-worker: *hors-vm
+  backend-scheduler: *hors-vm
+  agents-api: *hors-vm
+  agents-worker: *hors-vm
+  keycloak: *hors-vm
+  keycloak-db: *hors-vm
+  ollama: *hors-vm
+  prometheus: *hors-vm
+  grafana: *hors-vm
+
+  # Publies sur l'IP privee seulement (staging et prod : ports differents)
+  postgres:
+    ports: !override ["${BIND_IP:?BIND_IP manquant}:${POSTGRES_PORT:-5432}:5432"]
+  qdrant:
+    ports: !override ["${BIND_IP:?BIND_IP manquant}:${QDRANT_PORT:-6333}:6333"]
