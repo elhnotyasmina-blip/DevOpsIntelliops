@@ -43,4 +43,20 @@ variable "vms" {
     condition     = alltrue([for vm in values(var.vms) : vm.cpu >= 1 && vm.ram_mb >= 1024])
     error_message = "Chaque VM doit avoir au moins 1 CPU et 1024 Mo de RAM."
   }
+
+  validation {
+    condition     = alltrue([for vm in values(var.vms) : can(cidrnetmask("${vm.ip}/32"))])
+    error_message = "Chaque ip doit etre une adresse IPv4 (remplacer X par le sous-reseau VMnet8)."
+  }
+
+  validation {
+    condition     = length(distinct([for vm in values(var.vms) : vm.ip])) == length(var.vms)
+    error_message = "Deux VM ont la meme ip."
+  }
+
+  # A etendre des qu'un nouveau role est ajoute.
+  validation {
+    condition     = alltrue([for vm in values(var.vms) : contains(["app", "data", "llm", "monitoring"], vm.role)])
+    error_message = "Role inconnu : app, data, llm ou monitoring."
+  }
 }

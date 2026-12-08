@@ -11,3 +11,18 @@ output "inventory" {
     }
   }
 }
+
+# Inventaire Ansible (un groupe par role), derive de la meme table :
+#   ./tf.sh output ansible_inventory > inventaire.json
+output "ansible_inventory" {
+  description = "Inventaire Ansible : un groupe par role, ansible_host = IP prevue."
+  value = {
+    all = {
+      children = {
+        for role in distinct([for vm in values(var.vms) : vm.role]) : role => {
+          hosts = { for name, vm in var.vms : name => { ansible_host = vm.ip } if vm.role == role }
+        }
+      }
+    }
+  }
+}

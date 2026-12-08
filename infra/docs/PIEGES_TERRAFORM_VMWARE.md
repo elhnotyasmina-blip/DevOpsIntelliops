@@ -20,6 +20,8 @@ Le provider est maintenu par la communauté (ni VMware ni HashiCorp).
 3. **La VM modèle est une VM séparée, éteinte, jamais la VM de contrôle.**
 4. **Démarrer vmrest AVANT le portproxy Windows.**
 5. **Aucun identifiant dans le code ni dans Git** (variables d'environnement `TF_VAR_...`, ou `terraform.tfvars` ignoré par Git).
+6. **Les VM clonées restent éteintes** : Terraform crée la VM, il ne l'allume pas. Le cycle réel est : Terraform crée (éteinte) → allumer → découvrir l'IP → bootstrap Ansible (IP statique) → configuration (test T9).
+7. **Le disque vient du modèle** : la ressource n'a pas d'attribut de taille de disque. Prévoir **40 Go** pour le disque de la VM modèle (images Docker, modèles Ollama).
 
 ## 2. Tableau des pièges
 
@@ -52,10 +54,13 @@ Le provider est maintenu par la communauté (ni VMware ni HashiCorp).
 6. **Journaux détaillés** en cas d'erreur :
    ```bash
    export TF_LOG=TRACE
-   export TF_LOG_PATH="terraform-trace.log"
-   terraform apply -parallelism=1
-   grep -n "panic" terraform-trace.log
+   export TF_LOG_PATH="/tmp/terraform-trace.log"   # hors du dépôt
+   ./tf.sh plan
+   grep -n "panic" /tmp/terraform-trace.log
+   rm -f /tmp/terraform-trace.log
+   unset TF_LOG TF_LOG_PATH
    ```
+   **Ne jamais partager un journal TRACE** (ni dans un ticket, ni dans une discussion, ni à une IA) : il contient l'identifiant et le mot de passe vmrest en clair (lignes « Input values », observé sur Trusty). Recopier seulement les lignes d'erreur, après relecture.
 7. **Connaître les arguments exacts d'un provider** : `terraform providers schema -json | python3 -m json.tool`.
 
 **Remarque sur l'IP à utiliser.** Utiliser l'adresse de la carte « VMware Network Adapter VMnet8 » de Windows (`ipconfig`), comme dans la configuration qui a fonctionné. Ne pas se fier au seul résultat de `ip route` dans la VM : sur un réseau NAT VMware, la passerelle par défaut est généralement le routeur virtuel et non l'hôte (hypothèse, à confirmer au premier test).
@@ -72,13 +77,18 @@ Projet jetable de 2 VM, avec le provider `1.0.4` figé. Chaque test a un résult
 | T4 | Deux VM avec `for_each` sur une table de VM : création réussie ? | à noter |
 | T5 | **VM modèle AVEC une carte réseau** : le clonage réussit-il en 1.0.4 ? Si oui, les clones héritent-ils de la carte ? (supprimerait l'étape manuelle d'ajout de carte réseau) | à noter |
 | T6 | `terraform destroy` puis relance : pas d'erreur « already exists » ? | à noter |
-| T7 | Le provider expose-t-il l'adresse IP d'une VM allumée ? (champ `ip`, à comparer avec la table de VM) | à noter |
+| T7 | Le provider expose-t-il l'adresse IP d'une VM allumée ? | **Confirmé par le schéma (`terraform providers schema -json`) : ni IP ni état d'alimentation.** `vmworkstation_vm` n'a que `denomination`, `description`, `memory`, `path`, `processors`, `sourceid` et `id`. L'IP du contrat de sortie est donc l'IP prévue (table `vms`) |
+| T8 | Deux clones allumés ont-ils des `machine-id`, des clés d'hôte SSH et des **IP DHCP différents** ? (le modèle doit avoir été éteint après `sudo truncate -s 0 /etc/machine-id`) | à noter |
+| T9 | **Allumage et découverte d'IP** sans étape manuelle : par l'API vmrest ou par `vmrun` (`vmrun -T ws getGuestIPAddress "<chemin.vmx>" -wait`) ; nécessite `open-vm-tools` dans le modèle. Endpoints exacts à vérifier dans la documentation de vmrest | à noter |
+
+**Clés d'hôte SSH.** Le modèle garde ses clés d'hôte (sinon `ssh.service` peut refuser de démarrer) ; le rôle `bootstrap` les régénère sur chaque clone. **Le rôle `bootstrap` doit exécuter `ssh-keygen -R <ip>` après la régénération des clés d'hôte** (sur la VM de contrôle), puis enregistrer la nouvelle empreinte : sinon SSH refuse la connexion suivante (empreinte changée).
 
 ## 5. Points non résolus
 
 - **Lecture des journaux de la version 2.0.0** : des lignes de journal montrent des valeurs par défaut (`localhost`, `Admin`) alors que le fichier du provider contenait d'autres valeurs. Cette interprétation (« le provider ignore la configuration ») n'est pas confirmée : les erreurs 404 puis 409 observées avant montrent que l'API était bien jointe via l'URL configurée. Le blocage réel était le plantage P1. Sans importance tant que le provider reste en 1.0.4.
 - **Les versions 2.x sont-elles corrigées ?** L'article de référence indique un bug confirmé sans correctif à la date de rédaction (mai 2026). À vérifier avant toute montée de version, et seulement avec le test préalable ci-dessus.
 - **Carte réseau du modèle en 1.0.4** : voir test T5.
+- **Allumage des clones et IP statique sans étape manuelle** : voir tests T8 et T9.
 
 ## 6. Hygiène
 

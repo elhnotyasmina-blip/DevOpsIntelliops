@@ -9,7 +9,7 @@ Même architecture logique (4 VM : app, data, monitoring, llm) en local (VMware 
 |---|---|---|
 | `terraform/local/` | Crée les 4 VM sur VMware Workstation via vmrest | en cours |
 | `terraform/aws/` | Même contrat de sortie, autre fournisseur | à venir |
-| `ansible/` | Rôles par fonction, inventaires staging et production | à venir |
+| `ansible/` | Rôles par fonction, inventaires `staging` et `prod` | à venir |
 | `docs/` | Fiche des pièges connus Terraform + VMware | à lire avant de commencer |
 
 ## Prérequis (une seule fois, sur le PC hôte)
@@ -24,19 +24,29 @@ Même architecture logique (4 VM : app, data, monitoring, llm) en local (VMware 
 ```bash
 cd infra/terraform/local
 cp terraform.tfvars.example terraform.tfvars   # puis compléter les valeurs
-export TF_VAR_vmrest_password='...'            # jamais dans un fichier
-chmod +x tf.sh
 
 ./tf.sh init
 ./tf.sh validate
-./tf.sh plan
-./tf.sh apply
-./tf.sh output
+./tf.sh plan                                   # demande le mot de passe vmrest (saisie masquée)
+./tf.sh apply                                  # applique exactement le plan relu
+./tf.sh output                                 # contrat commun (inventory)
+./tf.sh output ansible_inventory > inventaire.json
+```
+
+**Mot de passe vmrest.** `tf.sh` le demande en **saisie masquée** : il n'apparaît ni à l'écran ni dans l'historique du shell. Ne pas écrire `export TF_VAR_vmrest_password='...'` dans le terminal (la commande resterait dans `~/.bash_history`). Si la variable existe déjà dans l'environnement, `tf.sh` l'utilise.
+
+**Plan puis apply.** `./tf.sh plan` enregistre le plan dans `local.tfplan` ; `./tf.sh apply` applique ce fichier, puis le supprime (même en cas d'échec), car il contient les valeurs des variables en clair. `-parallelism=1` est imposé et ne peut pas être remplacé.
+
+**Fichier de verrouillage.** `.terraform.lock.hcl` est versionné : il enregistre les empreintes du provider (Linux et Windows) et `terraform init` refuse un paquet différent. Il protège les téléchargements suivants, pas le premier. Pour le régénérer après un changement de version voulu :
+
+```bash
+terraform providers lock -platform=linux_amd64 -platform=windows_amd64
 ```
 
 ## Règles
 
 - Provider `elsudano/vmworkstation` figé à **1.0.4** ; `.terraform.lock.hcl` versionné.
 - Toujours `-parallelism=1` (déjà dans `tf.sh`).
-- Aucun secret dans Git : `terraform.tfvars` et `*.tfstate` sont ignorés.
+- Aucun secret dans Git : `terraform.tfvars`, `*.tfvars.json`, `*.tfplan` et `*.tfstate` sont ignorés.
+- Environnements : `staging` et `prod` (mêmes noms que `k8s/overlays/`).
 - En cas d'erreur : consulter `docs/PIEGES_TERRAFORM_VMWARE.md` avant de chercher ailleurs.
