@@ -29,8 +29,8 @@ x-backend: &backend
     LOG_CHANNEL: stderr
     LOG_LEVEL: info
     DB_CONNECTION: pgsql
-    DB_HOST: postgres
-    DB_PORT: "5432"
+    DB_HOST: ${DB_HOST:-postgres}
+    DB_PORT: "${DB_PORT:-5432}"
     DB_DATABASE: ${POSTGRES_DB}
     DB_USERNAME: backend
     DB_PASSWORD: ${BACKEND_DB_PASSWORD:?BACKEND_DB_PASSWORD manquant dans .env}
@@ -63,7 +63,7 @@ x-agents: &agents
   environment:
     APP_ENV: ${APP_ENV:-dev}
     LOG_LEVEL: ${LOG_LEVEL:-INFO}
-    DATABASE_URL: postgresql://agents:${AGENTS_DB_PASSWORD:?AGENTS_DB_PASSWORD manquant dans .env}@postgres:5432/${POSTGRES_DB}
+    DATABASE_URL: postgresql://agents:${AGENTS_DB_PASSWORD:?AGENTS_DB_PASSWORD manquant dans .env}@${DB_HOST:-postgres}:${DB_PORT:-5432}/${POSTGRES_DB}
     # Routes internes des agents : conteneur dedie, jamais le backend public
     BACKEND_API_URL: http://backend-internal:8080
     # Jeton d'acces (JWT) demande a Keycloak avant chaque appel au backend (client credentials).
