@@ -1,0 +1,67 @@
+---
+# Tests de fumee apres un deploiement : ne modifie rien.
+#   ./run.sh verify staging
+- name: Verifier chaque VM
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Lire l'etat des services
+      ansible.builtin.service_facts:
+
+    - name: Verifier que Docker tourne
+      ansible.builtin.assert:
+        that: ansible_facts['services']['docker.service']['state'] == 'running'
+        quiet: true
+
+    - name: Lire l'etat du pare-feu
+      ansible.builtin.command: ufw status
+      register: verify_ufw
+      changed_when: false
+
+    - name: Verifier que le pare-feu est actif
+      ansible.builtin.assert:
+        that: "'Status: active' in verify_ufw.stdout"
+        quiet: true
+
+    - name: Verifier que les ports attendus ecoutent
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ item }}"
+        timeout: 10
+      loop: >-
+        {{ deploy_ports_verifies | dict2items | selectattr('key', 'in', group_names)
+           | map(attribute='value') | flatten }}
+
+- name: Verifier les acces entre VM (pare-feu DOCKER-USER)
+  hosts: app
+  become: false
+  gather_facts: false
+  tasks:
+    - name: Joindre les ports prives depuis vm-app (doit reussir)
+      ansible.builtin.wait_for:
+        host: "{{ hostvars[item.0]['ansible_host'] }}"
+        port: "{{ item.1 }}"
+        timeout: 10
+      loop: >-
+        {{ (groups['data'] | product(deploy_ports_verifies['data'] | default([])) | list)
+           + (groups['llm'] | product(deploy_ports_verifies['llm'] | default([])) | list) }}
+
+- name: Verifier que le pare-feu bloque les autres VM
+  hosts: monitoring
+  become: false
+  gather_facts: false
+  tasks:
+    - name: Tenter de joindre PostgreSQL depuis vm-monitoring
+      ansible.builtin.wait_for:
+        host: "{{ hostvars[groups['data'][0]]['ansible_host'] }}"
+        port: "{{ deploy_ports_verifies['data'][0] }}"
+        timeout: 5
+      register: verify_acces_interdit
+      failed_when: false
+
+    - name: Verifier que la tentative a echoue
+      ansible.builtin.assert:
+        that: (verify_acces_interdit.msg | default('')) is search('Timeout')
+        fail_msg: "vm-monitoring joint PostgreSQL : le filtrage DOCKER-USER ne fonctionne pas."
+        quiet: true
