@@ -1,0 +1,10 @@
+---
+# VM app : point d'entree public (frontend, backend, agents). A CONFIRMER : contenu du fichier Compose.
+deploy_compose_fichiers:
+  - docker-compose.app.yml
+deploy_partage: false # un projet Compose par environnement
+
+# Seul HTTPS est public. Staging sur un autre port pour cohabiter avec prod. A CONFIRMER.
+base_ports_conteneurs:
+  - { port: 443, depuis: any } # prod
+  - { port: 8443, depuis: any } # staging

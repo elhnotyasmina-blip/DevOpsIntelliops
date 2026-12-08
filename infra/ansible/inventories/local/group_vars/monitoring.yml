@@ -1,0 +1,11 @@
+---
+# VM monitoring : une seule supervision (Prometheus, Grafana, Alertmanager) pour les deux environnements.
+deploy_compose_fichiers:
+  - docker-compose.monitoring.yml
+deploy_partage: true
+deploy_fichiers_annexes:
+  - monitoring # configuration Prometheus et Grafana du depot. A CONFIRMER
+
+# Grafana est publie (comme dans docker-compose.prod.yml). A CONFIRMER : public ou VM de controle seulement.
+base_ports_conteneurs:
+  - { port: 3000, depuis: any }

@@ -1,0 +1,8 @@
+---
+# VM llm : UN seul Ollama partage par staging et prod (deux instances ne tiennent pas en RAM).
+deploy_compose_fichiers:
+  - docker-compose.llm.yml
+deploy_partage: true # projet Compose unique : intelliops-partage
+
+base_ports_conteneurs:
+  - { port: 11434, depuis: app } # Ollama, appele par les agents
