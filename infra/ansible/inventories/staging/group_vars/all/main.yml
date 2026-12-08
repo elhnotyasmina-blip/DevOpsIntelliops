@@ -4,16 +4,10 @@ deploy_env: staging
 deploy_image_tag: dev # etiquette publiee par la CI sur dev. A CONFIRMER
 
 # Variables non secretes, ecrites dans le .env de chaque VM (noms de .env.example).
-# A CONFIRMER : DB_HOST est ecrit en dur ("postgres") dans le Compose actuel, il doit venir du .env.
+# Ports et adresses entre VM : calcules par le role deploy depuis intelliops_ports (ne pas les ecrire ici).
 deploy_variables:
   APP_ENV: staging
   IMAGE_TAG: "{{ deploy_image_tag }}"
-  FRONTEND_PORT: "8443"
-  POSTGRES_PORT: "5433"
-  QDRANT_PORT: "6335"
-  DB_HOST: vm-data
-  QDRANT_URL: http://vm-data:6335
-  LLM_BASE_URL: http://vm-llm:11434
   LOG_LEVEL: debug
 
 # Secrets : uniquement des references au coffre (vault.yml chiffre, vault-id "staging").
@@ -35,10 +29,3 @@ deploy_secrets:
 deploy_registre: registry.gitlab.com # A CONFIRMER
 deploy_registre_utilisateur: "{{ vault_registre_utilisateur }}"
 deploy_registre_jeton: "{{ vault_registre_jeton }}"
-
-# Ports verifies par verify.yml : groupe => ports qui doivent ecouter.
-deploy_ports_verifies:
-  app: [8443]
-  data: [5433, 6335]
-  llm: [11434] # partage avec prod
-  monitoring: [3000] # partage avec prod

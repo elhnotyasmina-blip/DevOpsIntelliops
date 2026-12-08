@@ -8,7 +8,8 @@ base_paquets:
   - ufw
   - unattended-upgrades
   - apt-listchanges
-# Regles reseau : { port, depuis: any | nom de groupe, proto: tcp (defaut) }.
+# Regles reseau : { port | service, depuis: any | nom de groupe, proto: tcp (defaut) }.
+# service : cle de intelliops_ports (group_vars/all.yml), un port par environnement.
 base_ports_hote: [] # services de l'hote (ufw)
 base_ports_supervision: [] # exportateurs sur l'hote (ufw)
 base_ports_conteneurs: [] # ports publies par Docker (chaine DOCKER-USER)

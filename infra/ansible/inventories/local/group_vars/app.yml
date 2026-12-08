@@ -1,10 +1,10 @@
 ---
-# VM app : point d'entree public (frontend, backend, agents). A CONFIRMER : contenu du fichier Compose.
-deploy_compose_fichiers:
-  - docker-compose.app.yml
+# VM app : frontend, backend, agents, Keycloak (provisoire, a confirmer par l'equipe).
+deploy_compose_fichiers: [docker-compose.yml, docker-compose.prod.yml, docker-compose.vm-app.yml]
 deploy_partage: false # un projet Compose par environnement
+deploy_fichiers_annexes:
+  - infra/keycloak # royaume importe au demarrage de Keycloak
 
-# Seul HTTPS est public. Staging sur un autre port pour cohabiter avec prod. A CONFIRMER.
 base_ports_conteneurs:
-  - { port: 443, depuis: any } # prod
-  - { port: 8443, depuis: any } # staging
+  - { service: frontend, depuis: any } # seul port public (HTTP en attendant Traefik et le TLS)
+  - { service: agents_api, depuis: monitoring } # metriques lues par Prometheus

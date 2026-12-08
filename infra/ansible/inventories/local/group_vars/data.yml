@@ -1,15 +1,11 @@
 ---
 # VM data : PostgreSQL et Qdrant, un jeu par environnement (bases et volumes separes).
-# A CONFIRMER : contenu du fichier Compose et ports publies par environnement.
-deploy_compose_fichiers:
-  - docker-compose.data.yml
+deploy_compose_fichiers: [docker-compose.yml, docker-compose.prod.yml, docker-compose.vm-data.yml]
 deploy_partage: false
 deploy_fichiers_annexes:
   - infra/postgres/init # roles, schemas et audit, executes au premier demarrage de PostgreSQL
 
 # Joignables seulement depuis vm-app.
 base_ports_conteneurs:
-  - { port: 5432, depuis: app } # PostgreSQL prod
-  - { port: 5433, depuis: app } # PostgreSQL staging
-  - { port: 6333, depuis: app } # Qdrant prod
-  - { port: 6335, depuis: app } # Qdrant staging
+  - { service: postgres, depuis: app }
+  - { service: qdrant, depuis: app }

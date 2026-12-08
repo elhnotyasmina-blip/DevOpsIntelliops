@@ -5,9 +5,18 @@
 - name: Verifier les variables du deploiement
   ansible.builtin.assert:
     that:
-      - deploy_env in ['staging', 'prod']
+      - deploy_env in intelliops_ports
       - deploy_compose_fichiers | length > 0
-    fail_msg: "deploy_env (staging ou prod) et deploy_compose_fichiers sont obligatoires."
+    fail_msg: "deploy_env doit etre une cle de intelliops_ports et deploy_compose_fichiers est obligatoire."
+    quiet: true
+
+# Une seule source pour les ports et adresses : les ecrire aussi a la main creerait deux valeurs.
+- name: Verifier que deploy_variables ne redefinit pas les valeurs calculees
+  ansible.builtin.assert:
+    that: deploy_variables.keys() | intersect(deploy_variables_calculees.keys()) | length == 0
+    fail_msg: >-
+      A retirer de deploy_variables (calcule depuis intelliops_ports) :
+      {{ deploy_variables.keys() | intersect(deploy_variables_calculees.keys()) | list }}
     quiet: true
 
 - name: Choisir le projet Compose
@@ -30,7 +39,7 @@
 - name: Verifier que les fichiers Compose existent
   ansible.builtin.assert:
     that: item.stat.exists
-    fail_msg: "{{ item.item }} absent du depot. A CONFIRMER : decoupage de docker-compose.prod.yml par l'equipe Docker."
+    fail_msg: "{{ item.item }} absent du depot (surcharges par VM : branche feat/compose-par-vm fusionnee ?)."
     quiet: true
   loop: "{{ deploy_fichiers_locaux.results }}"
   loop_control:
@@ -78,7 +87,7 @@
 - name: Verifier que les valeurs du .env sont ecrivables telles quelles
   ansible.builtin.assert:
     that:
-      - (deploy_variables | combine(deploy_secrets)).values() | map('string') | select('search', "['\n]") | list | length == 0
+      - (deploy_variables | combine(deploy_variables_calculees, deploy_secrets)).values() | map('string') | select('search', "['\n]") | list | length == 0
     fail_msg: "Une valeur de deploy_variables ou du coffre contient une apostrophe ou un retour a la ligne."
     quiet: true
   no_log: true

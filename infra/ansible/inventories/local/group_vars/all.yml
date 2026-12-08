@@ -13,15 +13,26 @@ base_ports_hote: []
 
 # Ports PUBLIES PAR DOCKER : Docker contourne ufw, ces regles vont dans la chaine DOCKER-USER.
 # Un port absent de cette liste n'est joignable depuis aucune autre machine.
+# { service: <cle de intelliops_ports> } ouvre le port de CHAQUE environnement (voir group_vars/<role>.yml).
 base_ports_conteneurs: []
 
 # Exportateur de metriques de la machine, lu par Prometheus (vm-monitoring). A CONFIRMER.
 base_ports_supervision:
   - { port: 9100, depuis: monitoring }
 
-# Rattachement des services aux VM : fichier Compose par role de VM (voir group_vars/<role>.yml).
-# A CONFIRMER : le decoupage de docker-compose.prod.yml en 4 fichiers (equipe Docker).
 deploy_dossier: /opt/intelliops
 
-# VM qui heberge Keycloak et sa base. A CONFIRMER (absent de la liste des VM du Livrable 1).
-deploy_keycloak_vm: vm-app
+# PORTS HOTE : SEULE SOURCE. Le pare-feu (role base), le .env (role deploy) et verify.yml en sont calcules.
+# Staging et prod partagent les VM : un port par environnement. Ajouter un environnement = une ligne.
+intelliops_ports:
+  prod: { frontend: 80, agents_api: 8000, postgres: 5432, qdrant: 6333 }
+  staging: { frontend: 8080, agents_api: 8001, postgres: 5433, qdrant: 6335 }
+# Services partages (projet intelliops-partage, deploye une seule fois par prod).
+intelliops_ports_partages: { ollama: 11434, grafana: 3000 }
+
+# Ports qui doivent ecouter sur chaque VM apres un deploiement (verify.yml).
+intelliops_services_par_groupe:
+  app: [frontend, agents_api]
+  data: [postgres, qdrant]
+  llm: [ollama]
+  monitoring: [grafana]

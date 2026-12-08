@@ -1,10 +1,14 @@
-{# Transforme { port, depuis } en une liste de { port, proto, source } (YAML). #}
+{# Transforme { port | service, depuis } en une liste de { port, proto, source } (YAML).
+   service : une cle de intelliops_ports, ouverte pour CHAQUE environnement. #}
 {% for r in base_ports %}
+{% set ports = (intelliops_ports.values() | map(attribute=r.service) | list) if r.service is defined else [r.port] %}
+{% for p in ports | unique %}
 {% if r.depuis == 'any' %}
-- { port: {{ r.port }}, proto: {{ r.proto | default('tcp') }}, source: any }
+- { port: {{ p }}, proto: {{ r.proto | default('tcp') }}, source: any }
 {% else %}
 {% for h in groups[r.depuis] | default([]) | sort %}
-- { port: {{ r.port }}, proto: {{ r.proto | default('tcp') }}, source: "{{ hostvars[h]['ansible_host'] }}" }
+- { port: {{ p }}, proto: {{ r.proto | default('tcp') }}, source: "{{ hostvars[h]['ansible_host'] }}" }
 {% endfor %}
 {% endif %}
+{% endfor %}
 {% endfor %}
