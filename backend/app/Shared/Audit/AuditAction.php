@@ -43,6 +43,9 @@ enum AuditAction: string
     case NotificationRuleUpdated = 'NOTIFICATION_RULE_UPDATED';
     case NotificationRuleDeleted = 'NOTIFICATION_RULE_DELETED';
 
+    // Validation humaine (module Incidents)
+    case ApprovalDecided = 'APPROVAL_DECIDED';
+
     // Agents (routes internes)
     case AgentScopeDenied = 'AGENT_SCOPE_DENIED';
 
