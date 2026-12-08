@@ -62,7 +62,9 @@ cd infra/ansible
 | V1 : Docker Compose sur chacune des 4 VM ; k3s en V2 (VM 1 et VM 4), VM 2 et VM 3 hors cluster | **Confirmée** (Livrable 1) |
 | Deux couches (machines, environnement), bootstrap hors de `machines.yml` | Décidée |
 | Un projet Compose par environnement, services partagés (Ollama, supervision) déployés par prod | Décidée, à valider avec l'équipe |
-| Noms d'hôte entre VM (`vm-data`, `vm-llm`) dans `/etc/hosts`, générés depuis l'inventaire | Décidée |
+| Noms d'hôte entre VM (`vm-data`, `vm-llm`) dans `/etc/hosts` : pour l'administration de la VM seulement. Un conteneur ne lit pas ce fichier : les adresses du `.env` (`DB_HOST`, `QDRANT_URL`, `LLM_BASE_URL`) sont des IP, calculées depuis l'inventaire | Décidée |
+| Ports hôte : une seule table, `intelliops_ports` (`inventories/local/group_vars/all.yml`). Le pare-feu, le `.env` et `verify.yml` en sont calculés ; `deploy` refuse un port écrit aussi dans `deploy_variables` | Décidée |
+| Compose : base + `.prod` + `docker-compose.vm-<role>.yml` (branche `feat/compose-par-vm`), ports liés à l'IP privée (`BIND_IP`) | Décidée |
 | Pare-feu : `ufw` pour l'hôte, `DOCKER-USER` pour les conteneurs | Décidée, **à tester** |
 | Collections : versions du paquet `ansible` 10.7.0 (ansible-core 2.17) | Décidée |
 
@@ -75,20 +77,19 @@ cd infra/ansible
 
 ## 8. Questions ouvertes (réponses attendues de l'équipe)
 
-1. **Découpage Compose** : `docker-compose.prod.yml` met tous les services sur une machine. Il faut 4 fichiers à la racine du dépôt (`docker-compose.app.yml`, `.data.yml`, `.llm.yml`, `.monitoring.yml`). Noms et contenu : équipe Docker. Tant qu'ils n'existent pas, `deploy` s'arrête avec un message clair.
-2. **Adresses entre VM** : `LLM_BASE_URL` et `QDRANT_URL` viennent déjà du `.env`, mais `DB_HOST: postgres` est écrit en dur dans le Compose : il doit venir du `.env` (`DB_HOST=vm-data`).
-3. **Keycloak et sa base** : sur quelle VM ? (absent de la liste des VM du Livrable 1 ; valeur provisoire `deploy_keycloak_vm: vm-app`).
-4. **Ports publiés entre VM** et ports de staging (valeurs provisoires dans `inventories/local/group_vars/` et `inventories/<env>/group_vars/all/main.yml`).
-5. **Images** : les manifestes Compose des VM doivent référencer le registre GitLab (`$CI_REGISTRY_IMAGE/<composant>:<étiquette>`) ; le projet est-il privé (jeton de déploiement `read_registry`) ?
-6. **Grafana** : public, ou VM de contrôle seulement ?
+1. **Découpage Compose** : proposé dans `feat/compose-par-vm` (surcharges par VM, `DB_HOST` et `DB_PORT` configurables). À relire par l'équipe Docker ; à fusionner avant cette branche.
+2. **Ports staging** : valeurs provisoires dans `intelliops_ports` (frontend 8080, agents 8001, PostgreSQL 5433, Qdrant 6335).
+3. **Keycloak et sa base** : sur quelle VM ? (absent de la liste des VM du Livrable 1 ; provisoirement dans `docker-compose.vm-app.yml`).
+4. **Images** : les manifestes Compose des VM doivent référencer le registre GitLab (`$CI_REGISTRY_IMAGE/<composant>:<étiquette>`) ; le projet est-il privé (jeton de déploiement `read_registry`) ?
 
 Quand l'équipe répond : on modifie des `group_vars`, pas les rôles.
 
 ## 9. Ajouter un rôle de VM
 
 1. Ajouter la VM dans `terraform.tfvars` (et le rôle dans la validation de `variables.tf`).
-2. Créer `inventories/local/group_vars/<role>.yml` : `deploy_compose_fichiers`, `deploy_partage`, `base_ports_conteneurs`.
-3. Ajouter le groupe dans `playbooks/deploy.yml` à la bonne place dans l'ordre des dépendances.
+2. Créer `inventories/local/group_vars/<role>.yml` : `deploy_compose_fichiers`, `deploy_partage`, `base_ports_conteneurs` (`{ service: <clé de intelliops_ports> }`), et le fichier `docker-compose.vm-<role>.yml`.
+3. Ajouter les ports du rôle dans `intelliops_ports` et `intelliops_services_par_groupe`.
+4. Ajouter le groupe dans `playbooks/deploy.yml` à la bonne place dans l'ordre des dépendances.
 
 ## 10. Notes pour AWS (non décidées)
 
