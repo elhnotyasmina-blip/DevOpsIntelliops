@@ -30,6 +30,10 @@ cd infra/ansible
 
 `check` = `--check --diff` : rien n'est modifié. Un premier `check` peut échouer sur des tâches qui dépendent de paquets pas encore installés : c'est normal.
 
+Options en plus : passées telles quelles à `ansible-playbook`. Exemple : `./run.sh apply machines --skip-tags mises_a_jour` (sans les mises à jour de paquets).
+
+**Ordre de déploiement : prod avant staging.** Ollama (`vm-llm`) et la supervision (`vm-monitoring`) sont partagés et seul `apply prod` les installe (`apply staging` les saute). Si staging est déployé en premier sur des VM neuves, ses agents n'ont pas de LLM et rien ne le supervise, jusqu'au premier `apply prod`. Pour la même raison, `verify staging` sur `vm-llm` et `vm-monitoring` échoue tant que prod n'a pas été déployé.
+
 **Critère d'idempotence** : un second `apply` doit finir avec `changed=0`.
 
 ## 3. Bootstrap (après le clonage)
@@ -46,6 +50,13 @@ cd infra/ansible
 - **Docker contourne `ufw`** pour les ports publiés. Ces ports sont donc filtrés dans la chaîne `DOCKER-USER` (bloc ajouté à `/etc/ufw/after.rules`) : un port n'est joignable que depuis les VM listées dans `base_ports_conteneurs` (`depuis: app`, ou `any` pour HTTPS public).
 - Les règles sont générées depuis l'inventaire : `depuis: app` devient une règle par IP des VM du groupe `app`.
 - `verify.yml` teste les deux sens : vm-app joint PostgreSQL, vm-monitoring ne le joint pas.
+- **Limite connue** : le port 9100 (`base_ports_supervision`) est ouvert depuis vm-monitoring, mais node_exporter n'est **pas encore installé**. Rien n'écoute sur ce port : Prometheus ne collecte pas encore les métriques des machines. Proposition en attente : l'installer sur chaque VM par Ansible (paquet Ubuntu), hors Compose.
+
+## 4 bis. SSH
+
+- Durcissement dans `/etc/ssh/sshd_config.d/00-intelliops.conf` : clé seulement, pas de root, compte `intelliops` seulement.
+- Pourquoi `00-` : sshd garde la **première** valeur lue, et lit les fichiers par ordre alphabétique. `50-cloud-init.conf` (présent sur Ubuntu cloud) peut contenir `PasswordAuthentication yes` : notre fichier doit passer avant.
+- `verify.yml` le prouve sur la configuration effective (`sshd -T`) : `passwordauthentication no` et `permitrootlogin no`.
 
 ## 5. Coffre (ansible-vault)
 
