@@ -7,11 +7,12 @@
 #   ./run.sh {check|apply} {staging|prod}      couche environnement : deploiement
 #   ./run.sh verify {staging|prod}             tests de fumee
 # check = --check --diff (rien n'est modifie) ; apply = --diff.
+# Options en plus : passees a ansible-playbook (ex. ./run.sh apply machines --skip-tags mises_a_jour).
 set -euo pipefail
 cd "$(dirname "$0")"
 
 usage() {
-  sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -31,6 +32,8 @@ verifier_coffre() {
 
 action="${1:-}"
 cible="${2:-}"
+# Le reste des arguments ("$@") est transmis tel quel a ansible-playbook.
+shift $(($# < 2 ? $# : 2))
 
 case "$action" in
   collections)
@@ -56,7 +59,7 @@ case "$action:$cible" in
   verify:staging | verify:prod)
     verifier_coffre "$cible"
     ansible-playbook -i inventories/local -i "inventories/$cible" \
-      --vault-id "$cible@prompt" playbooks/verify.yml
+      --vault-id "$cible@prompt" "$@" playbooks/verify.yml
     ;;
   check:bootstrap | apply:bootstrap)
     if [[ ! -f inventories/bootstrap/hosts.yml ]]; then
@@ -65,15 +68,15 @@ case "$action:$cible" in
     fi
     # Premiere connexion aux clones : on accepte une cle INCONNUE, jamais une cle CHANGEE.
     ansible-playbook -i inventories/bootstrap "${mode[@]}" \
-      --ssh-common-args='-o StrictHostKeyChecking=accept-new' playbooks/bootstrap.yml
+      --ssh-common-args='-o StrictHostKeyChecking=accept-new' "$@" playbooks/bootstrap.yml
     ;;
   check:machines | apply:machines)
-    ansible-playbook -i inventories/local "${mode[@]}" playbooks/machines.yml
+    ansible-playbook -i inventories/local "${mode[@]}" "$@" playbooks/machines.yml
     ;;
   check:staging | apply:staging | check:prod | apply:prod)
     verifier_coffre "$cible"
     ansible-playbook -i inventories/local -i "inventories/$cible" "${mode[@]}" \
-      --vault-id "$cible@prompt" playbooks/deploy.yml
+      --vault-id "$cible@prompt" "$@" playbooks/deploy.yml
     ;;
   *) usage ;;
 esac
