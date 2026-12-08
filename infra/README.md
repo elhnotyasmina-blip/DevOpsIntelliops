@@ -9,7 +9,7 @@ Même architecture logique (4 VM : app, data, monitoring, llm) en local (VMware 
 |---|---|---|
 | `terraform/local/` | Crée les 4 VM sur VMware Workstation via vmrest | en cours |
 | `terraform/aws/` | Même contrat de sortie, autre fournisseur | à venir |
-| `ansible/` | Rôles par fonction, inventaires `staging` et `prod` | à venir |
+| `ansible/` | Couche machines (`bootstrap`, `base`, `docker`) et couche environnement (`deploy`, `staging` et `prod`) : voir `docs/ANSIBLE.md` | écrit, non exécuté |
 | `docs/` | Fiche des pièges connus Terraform + VMware | à lire avant de commencer |
 
 ## Prérequis (une seule fois, sur le PC hôte)

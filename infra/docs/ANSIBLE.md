@@ -1,0 +1,91 @@
+# Ansible : configuration des VM et déploiement (V1, Docker Compose)
+
+Terraform crée les 4 VM (éteintes), Ansible les configure. Tout se lance depuis la VM de contrôle, dans `infra/ansible/`, avec `run.sh`.
+
+## 1. Deux couches
+
+| Couche | Rôle | Combien de fois | Inventaire |
+|---|---|---|---|
+| **Machines** | `bootstrap` (une fois après le clonage), `base`, `docker` | une fois par VM | `inventories/bootstrap` puis `inventories/local` |
+| **Environnement** | `deploy` : projet Compose `intelliops-<env>`, ports, `.env` et secrets | une fois par environnement | `inventories/local` + `inventories/<env>` |
+
+Pourquoi : staging et prod partagent les mêmes VM. Configurer les machines une fois par environnement ferait écraser la configuration de l'un par l'autre (pare-feu, ports).
+
+Services partagés : Ollama (`vm-llm`) et la supervision (`vm-monitoring`) existent en un seul exemplaire (projet `intelliops-partage`), car deux Ollama ne tiennent pas en RAM. Seul le déploiement **prod** les installe ; staging les utilise.
+
+## 2. Ordre d'exécution
+
+```bash
+cd infra/ansible
+./run.sh collections                 # une fois : collections épinglées dans ./collections
+# Clones allumés, IP DHCP découvertes (test T9) -> inventories/bootstrap/hosts.yml
+./run.sh check bootstrap && ./run.sh apply bootstrap
+./run.sh inventaire                  # inventories/local/hosts.json depuis Terraform
+./run.sh check machines && ./run.sh apply machines
+./run.sh check prod && ./run.sh apply prod          # prod d'abord : il installe les services partagés
+./run.sh verify prod
+./run.sh check staging && ./run.sh apply staging
+./run.sh verify staging
+```
+
+`check` = `--check --diff` : rien n'est modifié. Un premier `check` peut échouer sur des tâches qui dépendent de paquets pas encore installés : c'est normal.
+
+**Critère d'idempotence** : un second `apply` doit finir avec `changed=0`.
+
+## 3. Bootstrap (après le clonage)
+
+- Inventaire séparé (`inventories/bootstrap/hosts.yml`, ignoré par Git, modèle dans `exemples/`) : `ansible_host` = IP DHCP, `bootstrap_ip` = IP prévue.
+- Première connexion : `run.sh` accepte une clé d'hôte **inconnue** (`StrictHostKeyChecking=accept-new`), jamais une clé **changée**.
+- Le rôle régénère une fois les clés d'hôte SSH (héritées du modèle), puis retire les anciennes empreintes du `known_hosts` de la VM de contrôle (équivalent de `ssh-keygen -R <ip>`, module `known_hosts`), et enregistre la nouvelle empreinte, lue par la connexion déjà ouverte.
+- Il écrit l'IP statique (netplan), l'applique en asynchrone (la connexion SSH tombe), attend la VM sur sa nouvelle IP et vérifie l'adresse.
+- Prérequis de la VM modèle : `open-vm-tools`, compte `intelliops` avec la clé publique de la VM de contrôle et `sudo` sans mot de passe, `/etc/machine-id` vidé avant l'arrêt (sinon les clones peuvent recevoir la même IP DHCP, test T8).
+
+## 4. Pare-feu
+
+- `ufw` : trafic entrant refusé par défaut ; SSH seulement depuis la VM de contrôle (`base_controle_ip`).
+- **Docker contourne `ufw`** pour les ports publiés. Ces ports sont donc filtrés dans la chaîne `DOCKER-USER` (bloc ajouté à `/etc/ufw/after.rules`) : un port n'est joignable que depuis les VM listées dans `base_ports_conteneurs` (`depuis: app`, ou `any` pour HTTPS public).
+- Les règles sont générées depuis l'inventaire : `depuis: app` devient une règle par IP des VM du groupe `app`.
+- `verify.yml` teste les deux sens : vm-app joint PostgreSQL, vm-monitoring ne le joint pas.
+
+## 5. Coffre (ansible-vault)
+
+- Un coffre **par environnement**, avec son propre mot de passe : celui de staging n'ouvre pas les secrets de prod.
+- Création : `ansible-vault create --vault-id staging@prompt inventories/staging/group_vars/all/vault.yml` (idem prod). Clés à reprendre de `exemples/vault.example.yml`.
+- Indirection : les variables lisibles (`deploy_secrets`) pointent vers `vault_*`. On voit quelles clés existent sans déchiffrer.
+- `run.sh` refuse un `vault.yml` absent ou **non chiffré**.
+- Sur la VM, les secrets sont dans `/opt/intelliops/<projet>/.env` (droits `0600`, root). Les tâches qui les manipulent sont en `no_log`.
+
+## 6. Décisions
+
+| Décision | Statut |
+|---|---|
+| V1 : Docker Compose sur chacune des 4 VM ; k3s en V2 (VM 1 et VM 4), VM 2 et VM 3 hors cluster | **Confirmée** (Livrable 1) |
+| Deux couches (machines, environnement), bootstrap hors de `machines.yml` | Décidée |
+| Un projet Compose par environnement, services partagés (Ollama, supervision) déployés par prod | Décidée, à valider avec l'équipe |
+| Noms d'hôte entre VM (`vm-data`, `vm-llm`) dans `/etc/hosts`, générés depuis l'inventaire | Décidée |
+| Pare-feu : `ufw` pour l'hôte, `DOCKER-USER` pour les conteneurs | Décidée, **à tester** |
+| Collections : versions du paquet `ansible` 10.7.0 (ansible-core 2.17) | Décidée |
+
+## 7. Hypothèses (à vérifier sur le PC hôte)
+
+- Nom de la carte réseau : lu sur la VM (route par défaut), pas écrit en dur.
+- Passerelle et DNS du NAT VMnet8 (souvent `.2`) : à relever au test.
+- Les règles `DOCKER-USER` dans `after.rules` (méthode connue `ufw` + Docker) : à valider par `verify.yml`.
+- `-i inventories/local -i inventories/<env>` charge bien les `group_vars` de l'environnement : à confirmer avec `ansible-inventory -i inventories/local -i inventories/staging --host vm-app`.
+
+## 8. Questions ouvertes (réponses attendues de l'équipe)
+
+1. **Découpage Compose** : `docker-compose.prod.yml` met tous les services sur une machine. Il faut 4 fichiers à la racine du dépôt (`docker-compose.app.yml`, `.data.yml`, `.llm.yml`, `.monitoring.yml`). Noms et contenu : équipe Docker. Tant qu'ils n'existent pas, `deploy` s'arrête avec un message clair.
+2. **Adresses entre VM** : `LLM_BASE_URL` et `QDRANT_URL` viennent déjà du `.env`, mais `DB_HOST: postgres` est écrit en dur dans le Compose : il doit venir du `.env` (`DB_HOST=vm-data`).
+3. **Keycloak et sa base** : sur quelle VM ? (absent de la liste des VM du Livrable 1 ; valeur provisoire `deploy_keycloak_vm: vm-app`).
+4. **Ports publiés entre VM** et ports de staging (valeurs provisoires dans `inventories/local/group_vars/` et `inventories/<env>/group_vars/all/main.yml`).
+5. **Images** : les manifestes Compose des VM doivent référencer le registre GitLab (`$CI_REGISTRY_IMAGE/<composant>:<étiquette>`) ; le projet est-il privé (jeton de déploiement `read_registry`) ?
+6. **Grafana** : public, ou VM de contrôle seulement ?
+
+Quand l'équipe répond : on modifie des `group_vars`, pas les rôles.
+
+## 9. Ajouter un rôle de VM
+
+1. Ajouter la VM dans `terraform.tfvars` (et le rôle dans la validation de `variables.tf`).
+2. Créer `inventories/local/group_vars/<role>.yml` : `deploy_compose_fichiers`, `deploy_partage`, `base_ports_conteneurs`.
+3. Ajouter le groupe dans `playbooks/deploy.yml` à la bonne place dans l'ordre des dépendances.
