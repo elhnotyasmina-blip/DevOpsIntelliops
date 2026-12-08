@@ -47,7 +47,7 @@ Options en plus : passées telles quelles à `ansible-playbook`. Exemple : `./ru
 ## 4. Pare-feu
 
 - `ufw` : trafic entrant refusé par défaut ; SSH seulement depuis la VM de contrôle (`base_controle_ip`).
-- **Docker contourne `ufw`** pour les ports publiés. Ces ports sont donc filtrés dans la chaîne `DOCKER-USER` (bloc ajouté à `/etc/ufw/after.rules`) : un port n'est joignable que depuis les VM listées dans `base_ports_conteneurs` (`depuis: app`, ou `any` pour HTTPS public).
+- **Docker contourne `ufw`** pour les ports publiés. Ces ports sont donc filtrés dans la chaîne `DOCKER-USER` (bloc ajouté à `/etc/ufw/after.rules`) : un port n'est joignable que depuis les VM listées dans `base_ports_conteneurs` (`depuis: app`, ou `any` pour le frontend public, en HTTP en attendant Traefik et le TLS).
 - Les règles sont générées depuis l'inventaire : `depuis: app` devient une règle par IP des VM du groupe `app`.
 - `verify.yml` teste les deux sens : vm-app joint PostgreSQL, vm-monitoring ne le joint pas.
 - **Limite connue** : le port 9100 (`base_ports_supervision`) est ouvert depuis vm-monitoring, mais node_exporter n'est **pas encore installé**. Rien n'écoute sur ce port : Prometheus ne collecte pas encore les métriques des machines. Proposition en attente : l'installer sur chaque VM par Ansible (paquet Ubuntu), hors Compose.
