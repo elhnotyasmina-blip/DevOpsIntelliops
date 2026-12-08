@@ -89,3 +89,12 @@ Quand l'équipe répond : on modifie des `group_vars`, pas les rôles.
 1. Ajouter la VM dans `terraform.tfvars` (et le rôle dans la validation de `variables.tf`).
 2. Créer `inventories/local/group_vars/<role>.yml` : `deploy_compose_fichiers`, `deploy_partage`, `base_ports_conteneurs`.
 3. Ajouter le groupe dans `playbooks/deploy.yml` à la bonne place dans l'ordre des dépendances.
+
+## 10. Notes pour AWS (non décidées)
+
+1. **D'où lancer Ansible vers AWS : option A, depuis `vm-controle`.** Statut : **recommandation à valider**, pas une décision de l'équipe.
+   - Question ouverte : Tailscale, ou port 22 limité à l'IP publique de la box ?
+   - Risque : si `base_controle_ip` est l'IP de la box et qu'elle change, `ufw` bloque l'accès SSH à toutes les instances (seule issue : la console AWS).
+   - Alternative non retenue pour l'instant : lancer Ansible depuis la CI.
+   - À prévoir : state Terraform distant (bucket S3), car `terraform.tfstate` n'est pas dans Git et sa perte empêche un `destroy` propre ; gestion de la clé SSH vers AWS (à recréer ou à partager de façon sûre).
+2. **Variables communes et variables de plateforme.** Limite connue : les variables communes aux machines sont dans `inventories/local/group_vars/` et devraient être copiées pour AWS. À traiter quand `inventories/aws` sera créé, pas avant. Attention : les `group_vars` d'un dossier de playbook l'emportent sur ceux de l'inventaire. Vérifier la précédence obtenue avec `ansible-inventory --host <vm>`.
