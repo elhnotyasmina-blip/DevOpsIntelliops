@@ -27,6 +27,20 @@
         that: "'Status: active' in verify_ufw.stdout"
         quiet: true
 
+    # Configuration SSH EFFECTIVE (tous les fichiers fusionnes) : prouve que 00-intelliops.conf l'emporte.
+    - name: Lire la configuration SSH effective
+      ansible.builtin.command: sshd -T
+      register: verify_sshd
+      changed_when: false
+
+    - name: Verifier que SSH refuse les mots de passe et root
+      ansible.builtin.assert:
+        that:
+          - "'passwordauthentication no' in verify_sshd.stdout_lines"
+          - "'permitrootlogin no' in verify_sshd.stdout_lines"
+        fail_msg: "SSH accepte encore les mots de passe ou root : un autre fichier de sshd_config.d passe avant 00-intelliops.conf."
+        quiet: true
+
     # Les ports sont lies a l'IP privee (BIND_IP), pas a 127.0.0.1.
     - name: Verifier que les ports attendus ecoutent
       ansible.builtin.wait_for:

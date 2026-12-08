@@ -45,10 +45,12 @@
       {% endfor %}
     mode: "0644"
 
+# sshd garde la PREMIERE valeur lue, fichiers par ordre alphabetique : "00-" passe avant
+# "50-cloud-init.conf" (qui peut remettre PasswordAuthentication yes). Verifie par verify.yml (sshd -T).
 - name: Durcir SSH (cle seulement, pas de root, compte de service seulement)
   ansible.builtin.template:
     src: sshd-intelliops.conf.j2
-    dest: /etc/ssh/sshd_config.d/50-intelliops.conf
+    dest: /etc/ssh/sshd_config.d/00-intelliops.conf
     owner: root
     group: root
     mode: "0644"
