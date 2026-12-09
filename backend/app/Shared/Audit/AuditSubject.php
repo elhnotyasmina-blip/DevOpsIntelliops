@@ -15,5 +15,7 @@ enum AuditSubject: string
     case Action = 'ACTION';
     case Notification = 'NOTIFICATION';
     case Source = 'SOURCE';
+    case AiSettings = 'AI_SETTINGS';
+    // Plus ecrit (regles de notification retirees le 8 decembre 2026), garde pour les lignes deja ecrites
     case NotificationRule = 'NOTIFICATION_RULE';
 }

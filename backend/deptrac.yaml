@@ -85,6 +85,11 @@ deptrac:
             },
           ],
       }
+    # Parametres > IA : etat des agents, fournisseur du LLM, test du LLM
+    - {
+        name: Agents,
+        collectors: [{ type: directory, value: "app/Modules/Agents/.*" }],
+      }
     # Consultation du journal d'audit (lecture seule) : acces externe uniquement via Contracts/
     - {
         name: Audit,
@@ -104,3 +109,4 @@ deptrac:
     Notifications:
       [Shared, NotificationsContracts, IncidentsContracts, UsersContracts]
     Audit: [Shared, UsersContracts, AuditContracts]
+    Agents: [Shared, UsersContracts]

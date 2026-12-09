@@ -27,11 +27,14 @@ Un nouvel utilisateur n'a **aucun rôle**, donc aucun droit, tant qu'un administ
 | Voir les incidents, leurs analyses et leurs demandes de validation | ✅ tous | ✅ uniquement **son espace** | ❌ |
 | Voir l'historique des notifications | ✅ tout | ✅ uniquement **ce qui lui a été envoyé** | ❌ |
 | Voir la liste brute des événements (toutes sources) | ✅ | ❌ (il les voit à travers les incidents de son espace) | ❌ |
-| Voir les sources et les règles de notification | ✅ | ✅ (lecture) | ❌ |
+| Voir les sources et les paramètres IA (modèle, seuils, politiques verrouillées) | ✅ | ✅ (lecture) | ❌ |
 | Changer le statut d'un incident | ✅ | ✅ uniquement son espace | ❌ |
 | **Approuver ou refuser une action sensible** | ❌ | ✅ uniquement son espace, une seule fois (demande en attente) | ❌ |
 | Gérer les utilisateurs et attribuer les rôles | ✅ sauf sur son propre compte | ❌ | ❌ |
-| Gérer les sources et les règles de notification | ✅ | ❌ | ❌ |
+| Gérer les sources | ✅ | ❌ | ❌ |
+| Choisir le fournisseur du LLM, Ollama ou OpenAI (Paramètres > IA, mot de passe redemandé) | ✅ | ❌ | ❌ |
+| Tester la connexion au LLM (Paramètres > IA) | ✅ | ❌ | ❌ |
+| Modifier un autre réglage de l'IA (adresse, modèle, clé, seuils) | ❌ (`.env` ou équipe IA, par merge request) | ❌ | ❌ |
 | Consulter le journal d'audit (lecture seule, consultation elle-même tracée) | ✅ | ❌ | ❌ |
 | Modifier ou supprimer une ligne du journal d'audit | ❌ | ❌ | ❌ |
 

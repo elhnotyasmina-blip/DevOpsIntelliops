@@ -168,18 +168,18 @@ class UserAccessSecurityTest extends TestCase
         );
     }
 
-    public function test_inactive_admin_cannot_access_notification_rules(): void
+    public function test_inactive_admin_cannot_access_ai_settings(): void
     {
         $this->assertDashboardAccessDenied(
-            '/api/v1/notifications/rules',
+            '/api/v1/settings/ai',
             UserStatus::Inactive
         );
     }
 
-    public function test_pending_admin_cannot_access_notification_rules(): void
+    public function test_pending_admin_cannot_access_ai_settings(): void
     {
         $this->assertDashboardAccessDenied(
-            '/api/v1/notifications/rules',
+            '/api/v1/settings/ai',
             UserStatus::Pending
         );
     }
