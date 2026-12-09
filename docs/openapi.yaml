@@ -53,6 +53,14 @@ tags:
       Shared information for building screens. FRONTEND: fill every drop-down (roles, incident
       types, severities, channels, source types, service statuses, LLM providers) from GET /api/v1/meta/enums, never from a
       hard-coded list.
+  - name: Approvals
+    description: >
+      Human approval management for sensitive actions.
+      ADMIN can consult all approvals but cannot decide.
+      IT users can consult and decide approvals in their own incident domain.
+      Only pending, non-expired approvals can be decided.
+      Every decision is recorded in the audit log in the same transaction.
+      Fixed values are UPPERCASE and timestamps are UTC with Z.
   - name: Internal (agents)
     description: >
       Routes called by the Python agents (exchange contract, docs/contrat-echange.md).
@@ -1593,8 +1601,372 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/approvals:
+    get:
+      tags:
+        - Approvals
+      summary: List human approval requests
+      operationId: listApprovals
+      description: |
+        Returns a paginated list of approvals visible to the authenticated user.
+        ADMIN sees all approvals. IT users see only their own incident domain.
+
+        Search is case-insensitive and matches the action or incident title.
+        Evidence and decision comments are excluded from the list.
+
+        Expired pending approvals retain their PENDING status, with
+        is_expired=true and can_decide=false.
+
+        FRONTEND: use can_decide to control decision buttons.
+        Use expires_at to display the remaining time.
+        The backend always rechecks permissions and expiration.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: search
+          in: query
+          schema:
+            type: string
+            maxLength: 255
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ApprovalStatus'
+        - name: risk
+          in: query
+          schema:
+            type: string
+            enum: [INFO, LOW, MEDIUM, HIGH, CRITICAL]
+        - name: incident_type
+          in: query
+          schema:
+            type: string
+            enum: [BACKEND, FRONTEND, PIPELINE, VULNERABILITY, INFRASTRUCTURE, AI]
+        - name: sort_by
+          in: query
+          description: Risk is sorted by severity rank. Null decision dates are last.
+          schema:
+            type: string
+            enum: [created_at, decided_at, risk]
+            default: created_at
+        - name: sort_direction
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+            default: 1
+        - name: per_page
+          in: query
+          schema:
+            type: integer
+            enum: [10, 25, 50]
+            default: 25
+      responses:
+        '200':
+          description: Paginated approval requests.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalPage'
+        '401':
+          description: Unauthenticated or inactive account.
+        '403':
+          description: User has no authorized role.
+        '422':
+          description: Invalid query parameters.
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/approvals/{approval}:
+    get:
+      tags:
+        - Approvals
+      summary: Get approval details
+      operationId: getApproval
+      description: |
+        Returns the approval details, including evidence and decision comment.
+        ADMIN can consult every approval.
+        IT users can consult approvals in their own incident domain only.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: approval
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: Approval details.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalDetailResponse'
+        '401':
+          description: Unauthenticated or inactive account.
+        '403':
+          description: Approval is outside the authorized domain or user has no role.
+        '404':
+          description: Approval not found or invalid identifier.
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/approvals/{approval}/decide:
+    post:
+      tags:
+        - Approvals
+      summary: Approve or reject a sensitive action
+      operationId: decideApproval
+      description: |
+        Only the responsible IT role can decide. ADMIN cannot decide.
+
+        The approval must be pending and non-expired.
+        The expiration delay is configured on the server (30 minutes by default).
+        At the exact expiration deadline, decisions are refused.
+
+        The backend locks the account, incident and approval, then rechecks
+        authorization and expiration before saving the decision.
+
+        The actor and decision timestamp are assigned by the server.
+        The decision and APPROVAL_DECIDED audit record are saved atomically.
+
+        Decisions cannot be changed through this API.
+        This endpoint records a human decision; it does not execute the action.
+
+        FRONTEND: initialize CSRF protection and send the X-XSRF-TOKEN header.
+        On HTTP 409, reload the approval details before updating the interface.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: approval
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema:
+            type: string
+          description: CSRF token obtained from the XSRF-TOKEN cookie.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalDecisionInput'
+            examples:
+              approve:
+                value:
+                  decision: APPROVED
+                  comment: Evidence verified.
+              reject:
+                value:
+                  decision: REJECTED
+                  comment: Action considered unsafe.
+      responses:
+        '200':
+          description: Decision recorded successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalDetailResponse'
+        '401':
+          description: Unauthenticated or inactive account.
+        '403':
+          description: User is not the responsible IT role.
+        '404':
+          description: Approval not found or invalid identifier.
+        '409':
+          description: Approval already decided or expired.
+        '419':
+          description: Missing or invalid CSRF token.
+        '422':
+          description: Invalid decision, comment or protected fields.
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
 components:
   schemas:
+    ApprovalStatus:
+      type: string
+      enum: [PENDING, APPROVED, REJECTED]
+
+    ApprovalIncidentSummary:
+      type: object
+      required: [id, title, type, severity, status, component, environment]
+      properties:
+        id:
+          type: integer
+          format: int64
+        title:
+          type: string
+        type:
+          type: string
+          enum: [BACKEND, FRONTEND, PIPELINE, VULNERABILITY, INFRASTRUCTURE, AI]
+        severity:
+          type: string
+          enum: [LOW, MEDIUM, HIGH, CRITICAL]
+        status:
+          type: string
+          enum: [OPEN, ACKNOWLEDGED, RESOLVED, CLOSED]
+        component:
+          type: string
+        environment:
+          type: string
+          enum: [DEVELOPMENT, TEST, PRODUCTION]
+
+    ApprovalListItem:
+      type: object
+      required:
+        - id
+        - incident_id
+        - incident
+        - action
+        - risk
+        - status
+        - decided_by
+        - decided_at
+        - created_at
+        - updated_at
+        - expires_at
+        - is_expired
+        - can_decide
+      properties:
+        id:
+          type: integer
+          format: int64
+        incident_id:
+          type: integer
+          format: int64
+        incident:
+          $ref: '#/components/schemas/ApprovalIncidentSummary'
+        action:
+          type: string
+        risk:
+          type: string
+          enum: [INFO, LOW, MEDIUM, HIGH, CRITICAL]
+        status:
+          $ref: '#/components/schemas/ApprovalStatus'
+        decided_by:
+          type: [integer, 'null']
+          format: int64
+          description: Identifier of the human decision maker.
+        decided_at:
+          type: [string, 'null']
+          format: date-time
+        created_at:
+          type: [string, 'null']
+          format: date-time
+        updated_at:
+          type: [string, 'null']
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+          description: Server-calculated expiration deadline in UTC.
+        is_expired:
+          type: boolean
+          description: True only when a pending approval has reached its deadline.
+        can_decide:
+          type: boolean
+          description: Whether the current user may decide this approval.
+
+    ApprovalDetail:
+      allOf:
+        - $ref: '#/components/schemas/ApprovalListItem'
+        - type: object
+          required: [evidence, comment]
+          properties:
+            evidence:
+              type: string
+            comment:
+              type: [string, 'null']
+
+    ApprovalDetailResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/ApprovalDetail'
+
+    ApprovalDecisionInput:
+      type: object
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [APPROVED, REJECTED]
+        comment:
+          type: [string, 'null']
+          maxLength: 2000
+          description: Optional human decision comment.
+      description: |
+        Only decision and comment are consumed by the backend.
+        Non-empty values for decided_by, decided_at, status, incident_id,
+        action, risk and evidence are prohibited.
+
+    ApprovalPage:
+      type: object
+      required: [data, links, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApprovalListItem'
+        links:
+          type: object
+          required: [first, last, prev, next]
+          properties:
+            first:
+              type: string
+            last:
+              type: string
+            prev:
+              type: [string, 'null']
+            next:
+              type: [string, 'null']
+        meta:
+          type: object
+          required: [current_page, from, last_page, path, per_page, to, total]
+          properties:
+            current_page:
+              type: integer
+            from:
+              type: [integer, 'null']
+            last_page:
+              type: integer
+            path:
+              type: string
+            per_page:
+              type: integer
+            to:
+              type: [integer, 'null']
+            total:
+              type: integer
+            links:
+              type: array
+              items:
+                type: object
+                properties:
+                  url:
+                    type: [string, 'null']
+                  label:
+                    type: string
+                  active:
+                    type: boolean
+
     AuditAction:
       type: string
       description: >
