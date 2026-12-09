@@ -4,9 +4,9 @@ import type { ApiErrorResponse } from '../../auth/types/auth.types';
 import type { UserStatus } from '../types/user.types';
 
 export const STATUS_LABEL: Record<UserStatus, string> = {
-  active: 'Active',
-  pending: 'Pending',
-  inactive: 'Inactive',
+  ACTIVE: 'Active',
+  PENDING: 'Pending',
+  INACTIVE: 'Inactive',
 };
 
 /** Transforme une erreur axios (422 Laravel, 403, réseau...) en message lisible */
@@ -21,7 +21,7 @@ export function getErrorMessage(error: unknown): string {
   return 'Something went wrong. Please try again.';
 }
 
-export function formatDate(iso: string | null, withTime = false): string {
+export function formatDate(iso: string | null | undefined, withTime = false): string {
   if (!iso) return 'Never';
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '—';
@@ -37,7 +37,7 @@ export function initials(name: string): string {
     .toUpperCase();
 }
 
-export function isInvitationExpired(iso: string | null): boolean {
+export function isInvitationExpired(iso: string | null | undefined): boolean {
   return !!iso && Date.parse(iso) <= Date.now();
 }
 
@@ -45,7 +45,10 @@ export function isInvitationExpired(iso: string | null): boolean {
 export function getFieldErrors(error: unknown): Record<string, string> {
   if (axios.isAxiosError<ApiErrorResponse>(error)) {
     const errors = error.response?.data?.errors;
-    if (errors) return Object.fromEntries(Object.entries(errors).map(([field, messages]) => [field, messages[0]]));
+    if (errors)
+      return Object.fromEntries(
+        Object.entries(errors).map(([field, messages]) => [field, messages[0]]),
+      );
   }
   return {};
 }

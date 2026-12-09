@@ -20,9 +20,9 @@ interface UserDetailProps {
 
 const PERIODS: { value: ActivityPeriod; label: string }[] = [
   { value: 'all', label: 'All time' },
-  { value: '7', label: 'Last 7 days' },
-  { value: '30', label: 'Last 30 days' },
-  { value: '90', label: 'Last 90 days' },
+  { value: '7d', label: 'Last 7 days' },
+  { value: '30d', label: 'Last 30 days' },
+  { value: '90d', label: 'Last 90 days' },
 ];
 
 function UserDetail({ user, onBack, onUserChange, onNotice }: UserDetailProps) {
@@ -30,10 +30,14 @@ function UserDetail({ user, onBack, onUserChange, onNotice }: UserDetailProps) {
   const [dialog, setDialog] = useState<DialogKind>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
-  const [period, setPeriod] = useState<ActivityPeriod>('all');
-  const [activityResponse, setActivityResponse] = useState<{ key: string; data?: ActivityResponse; error?: string } | null>(null);
+  const [period, setPeriod] = useState<ActivityPeriod>('30d');
+  const [activityResponse, setActivityResponse] = useState<{
+    key: string;
+    data?: ActivityResponse;
+    error?: string;
+  } | null>(null);
 
-  const active = user.status === 'active';
+  const active = user.status === 'ACTIVE';
   const expired = isInvitationExpired(user.invitation_expires_at);
 
   // La réponse est rattachée à la requête qui l'a produite : si la clé ne correspond plus, on affiche "Loading…"
@@ -48,7 +52,10 @@ function UserDetail({ user, onBack, onUserChange, onNotice }: UserDetailProps) {
     userService
       .activity(user.id, period)
       .then((data) => !cancelled && setActivityResponse({ key: activityKey, data }))
-      .catch((err) => !cancelled && setActivityResponse({ key: activityKey, error: getErrorMessage(err) }));
+      .catch(
+        (err) =>
+          !cancelled && setActivityResponse({ key: activityKey, error: getErrorMessage(err) }),
+      );
     return () => {
       cancelled = true;
     };
@@ -74,7 +81,12 @@ function UserDetail({ user, onBack, onUserChange, onNotice }: UserDetailProps) {
     setActionError('');
   };
 
-  const toggleLabel = user.status === 'inactive' ? 'Reactivate account' : user.status === 'pending' ? 'Cancel invitation' : 'Deactivate account';
+  const toggleLabel =
+    user.status === 'INACTIVE'
+      ? 'Reactivate account'
+      : user.status === 'PENDING'
+        ? 'Cancel invitation'
+        : 'Deactivate account';
 
   const decisions = activity ? activity.stats.approved + activity.stats.rejected : 0;
   const approvedShare = activity && decisions ? (activity.stats.approved / decisions) * 100 : 0;
@@ -103,7 +115,14 @@ function UserDetail({ user, onBack, onUserChange, onNotice }: UserDetailProps) {
 
       <div className="users-tabs" role="tablist">
         {(['Overview', 'Activity'] as Tab[]).map((t) => (
-          <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? 'is-on' : ''} onClick={() => setTab(t)}>
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            aria-selected={tab === t}
+            className={tab === t ? 'is-on' : ''}
+            onClick={() => setTab(t)}
+          >
             {t}
           </button>
         ))}
@@ -133,10 +152,13 @@ function UserDetail({ user, onBack, onUserChange, onNotice }: UserDetailProps) {
 
           <div className="users-panel">
             <h3>Administrative security &amp; access</h3>
-            <p className="users-muted">No personal settings. Passwords and tokens are never displayed.</p>
-            {user.status === 'pending' && (
+            <p className="users-muted">
+              No personal settings. Passwords and tokens are never displayed.
+            </p>
+            {user.status === 'PENDING' && (
               <p>
-                Invitation expires: {formatDate(user.invitation_expires_at, true)} · {expired ? 'Expired' : 'Valid'}
+                Invitation expires: {formatDate(user.invitation_expires_at, true)} ·{' '}
+                {expired ? 'Expired' : 'Valid'}
               </p>
             )}
             <div className="users-menu">
@@ -145,22 +167,26 @@ function UserDetail({ user, onBack, onUserChange, onNotice }: UserDetailProps) {
                   Send password reset link
                 </Button>
               )}
-              {user.status === 'pending' && (
+              {user.status === 'PENDING' && (
                 <Button type="button" variant="primary" onClick={() => setDialog('resend')}>
                   Resend invitation
                 </Button>
               )}
               {!user.is_protected && (
                 <Button
-                  variant={user.status === 'inactive' ? 'primary' : 'secondary'}
-                  className={user.status === 'inactive' ? '' : 'users-btn--danger'}
+                  variant={user.status === 'INACTIVE' ? 'primary' : 'secondary'}
+                  className={user.status === 'INACTIVE' ? '' : 'users-btn--danger'}
                   onClick={() => setDialog('toggle')}
                 >
                   {toggleLabel}
                 </Button>
               )}
             </div>
-            {user.is_protected && <p className="users-muted">Protected administrator: role and access cannot be removed.</p>}
+            {user.is_protected && (
+              <p className="users-muted">
+                Protected administrator: role and access cannot be removed.
+              </p>
+            )}
           </div>
         </>
       )}
@@ -169,7 +195,11 @@ function UserDetail({ user, onBack, onUserChange, onNotice }: UserDetailProps) {
         <>
           <div className="users-row">
             <h3>Activity statistics</h3>
-            <select className="users-input users-input--auto" value={period} onChange={(e) => setPeriod(e.target.value as ActivityPeriod)}>
+            <select
+              className="users-input users-input--auto"
+              value={period}
+              onChange={(e) => setPeriod(e.target.value as ActivityPeriod)}
+            >
               {PERIODS.map((p) => (
                 <option key={p.value} value={p.value}>
                   {p.label}
@@ -186,7 +216,7 @@ function UserDetail({ user, onBack, onUserChange, onNotice }: UserDetailProps) {
                   ['Approved actions', activity.stats.approved],
                   ['Rejected actions', activity.stats.rejected],
                   ['Total decisions', decisions],
-                  ['Incidents updated', activity.stats.incidents_updated],
+                  ['Incidents updated', activity.stats.incidents_updated ?? '—'],
                 ].map(([label, value]) => (
                   <div className="users-stat" key={label}>
                     <span className="users-muted">{label}</span>
@@ -206,7 +236,9 @@ function UserDetail({ user, onBack, onUserChange, onNotice }: UserDetailProps) {
               <div className="users-panel">
                 <h3>Account history</h3>
                 <div className="users-timeline">
-                  {activity.history.length === 0 && <p className="users-muted">No activity in this period.</p>}
+                  {activity.history.length === 0 && (
+                    <p className="users-muted">No activity in this period.</p>
+                  )}
                   {activity.history.map((h, i) => (
                     <div key={`${h.date}-${i}`}>
                       {h.text}
@@ -236,7 +268,14 @@ function UserDetail({ user, onBack, onUserChange, onNotice }: UserDetailProps) {
       )}
 
       {dialog === 'reset' && (
-        <ConfirmDialog title="Send password reset" confirmLabel="Send email" busy={busy} error={actionError} onCancel={closeDialog} onConfirm={() => run(() => userService.sendPasswordReset(user.id))}>
+        <ConfirmDialog
+          title="Send password reset"
+          confirmLabel="Send email"
+          busy={busy}
+          error={actionError}
+          onCancel={closeDialog}
+          onConfirm={() => run(() => userService.sendPasswordReset(user.id))}
+        >
           <p>
             Send a secure reset link to <b>{user.email}</b>?
           </p>
@@ -244,7 +283,14 @@ function UserDetail({ user, onBack, onUserChange, onNotice }: UserDetailProps) {
       )}
 
       {dialog === 'resend' && (
-        <ConfirmDialog title="Resend invitation" confirmLabel="Send email" busy={busy} error={actionError} onCancel={closeDialog} onConfirm={() => run(() => userService.resendInvitation(user.id))}>
+        <ConfirmDialog
+          title="Resend invitation"
+          confirmLabel="Send email"
+          busy={busy}
+          error={actionError}
+          onCancel={closeDialog}
+          onConfirm={() => run(() => userService.resendInvitation(user.id))}
+        >
           <p>
             Send a new invitation to <b>{user.email}</b>?
           </p>
@@ -255,13 +301,23 @@ function UserDetail({ user, onBack, onUserChange, onNotice }: UserDetailProps) {
         <ConfirmDialog
           title={toggleLabel}
           confirmLabel="Confirm"
-          danger={user.status !== 'inactive'}
+          danger={user.status !== 'INACTIVE'}
           busy={busy}
           error={actionError}
           onCancel={closeDialog}
-          onConfirm={() => run(() => userService.setStatus(user.id, user.status === 'inactive' ? 'active' : 'inactive'))}
+          onConfirm={() =>
+            run(() =>
+              user.status === 'INACTIVE'
+                ? userService.reactivate(user.id)
+                : user.status === 'PENDING'
+                  ? userService.cancelInvitation(user.id)
+                  : userService.deactivate(user.id),
+            )
+          }
         >
-          <p>Change access status while preserving historical data. Active sessions are invalidated.</p>
+          <p>
+            Change access status while preserving historical data. Active sessions are invalidated.
+          </p>
         </ConfirmDialog>
       )}
     </>

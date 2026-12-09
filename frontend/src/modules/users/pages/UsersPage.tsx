@@ -6,7 +6,13 @@ import { Avatar, StatusPill } from '../components/UserBadges';
 import Button from '../../../components/ui/Button';
 import { userService } from '../services/userService';
 import { ROLES } from '../types/user.types';
-import type { ManagedUser, UserListParams, UserListResponse, UserSort, UserStatus } from '../types/user.types';
+import type {
+  ManagedUser,
+  UserListParams,
+  UserListResponse,
+  UserSort,
+  UserStatus,
+} from '../types/user.types';
 import { formatDate, getErrorMessage } from '../utils/users.utils';
 import '../users.css';
 
@@ -25,7 +31,11 @@ function UsersPage() {
   // Données
   // Une réponse est rattachée à la requête (key) qui l'a produite :
   // si key != requête actuelle, on est en train de charger (pas besoin de setLoading dans l'effet)
-  const [response, setResponse] = useState<{ key: string; data?: UserListResponse; error?: string } | null>(null);
+  const [response, setResponse] = useState<{
+    key: string;
+    data?: UserListResponse;
+    error?: string;
+  } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   // UI
@@ -33,7 +43,14 @@ function UsersPage() {
   const [showInvite, setShowInvite] = useState(false);
   const [notice, setNotice] = useState('');
 
-  const params: UserListParams = { search: debouncedSearch, role, status, sort, page, per_page: perPage };
+  const params: UserListParams = {
+    search: debouncedSearch,
+    role,
+    status,
+    sort,
+    page,
+    per_page: perPage,
+  };
 
   // Attend 300 ms après la dernière frappe avant d'appeler l'API
   useEffect(() => {
@@ -44,7 +61,15 @@ function UsersPage() {
     return () => clearTimeout(timer);
   }, [search]);
 
-  const requestKey = JSON.stringify([debouncedSearch, role, status, sort, page, perPage, reloadKey]);
+  const requestKey = JSON.stringify([
+    debouncedSearch,
+    role,
+    status,
+    sort,
+    page,
+    perPage,
+    reloadKey,
+  ]);
   const loading = response?.key !== requestKey;
   const result = response?.data ?? null;
   const error = response?.key === requestKey ? (response.error ?? '') : '';
@@ -73,6 +98,16 @@ function UsersPage() {
     } catch (err) {
       setNotice(getErrorMessage(err));
     }
+  }
+
+  // La liste ne contient pas tous les champs : on affiche la fiche tout de suite, puis on la complète avec GET /users/{id}
+  function openUser(listUser: ManagedUser) {
+    setNotice('');
+    setSelected(listUser);
+    userService
+      .get(listUser.id)
+      .then((full) => setSelected((current) => (current?.id === full.id ? full : current)))
+      .catch((err) => setNotice(getErrorMessage(err)));
   }
 
   const noticeBlock = notice && (
@@ -137,7 +172,12 @@ function UsersPage() {
 
       <div className="users-panel">
         <div className="users-filters">
-          <input className="users-input" placeholder="Search name or email..." value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input
+            className="users-input"
+            placeholder="Search name or email..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
           <select
             className="users-input users-input--auto"
             value={role}
@@ -163,9 +203,9 @@ function UsersPage() {
             }}
           >
             <option value="">All statuses</option>
-            <option value="active">Active</option>
-            <option value="pending">Pending</option>
-            <option value="inactive">Inactive</option>
+            <option value="ACTIVE">Active</option>
+            <option value="PENDING">Pending</option>
+            <option value="INACTIVE">Inactive</option>
           </select>
           <select
             className="users-input users-input--auto"
@@ -200,14 +240,7 @@ function UsersPage() {
                     <div className="users-person">
                       <Avatar name={u.name} />
                       <div>
-                        <button
-                          type="button"
-                          className="users-link"
-                          onClick={() => {
-                            setNotice('');
-                            setSelected(u);
-                          }}
-                        >
+                        <button type="button" className="users-link" onClick={() => openUser(u)}>
                           {u.name}
                         </button>
                         <div className="users-muted">{u.email}</div>
@@ -254,10 +287,22 @@ function UsersPage() {
                 </option>
               ))}
             </select>
-            <Button type="button" size="sm" variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => p - 1)}
+            >
               ‹
             </Button>
-            <Button type="button" size="sm" variant="secondary" disabled={!meta || page >= meta.last_page} onClick={() => setPage((p) => p + 1)}>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={!meta || page >= meta.last_page}
+              onClick={() => setPage((p) => p + 1)}
+            >
               ›
             </Button>
           </div>

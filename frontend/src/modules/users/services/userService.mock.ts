@@ -14,18 +14,18 @@ const wait = (ms = 250) => new Promise((resolve) => setTimeout(resolve, ms));
 
 type Seed = [string, string, Role | null, UserStatus, number | null];
 const seeds: Seed[] = [
-  ['System Administrator', 'admin', 'ADMIN', 'active', 0],
-  ['Sarah Martin', 'sarah', 'SECURITY', 'active', 0],
-  ['Adam Karim', 'adam', 'DEVOPS', 'active', 1],
-  ['Lina Bernard', 'lina', 'AI', 'pending', null],
-  ['Yassine Amrani', 'yassine', 'SYSADMIN', 'inactive', 9],
-  ['Nora Ali', 'nora', 'SECURITY', 'active', 1],
-  ['Alex Laurent', 'alex', 'DEVOPS', 'pending', null],
-  ['Maya Chen', 'maya', 'FRONTEND', 'active', 2],
-  ['Omar Idrissi', 'omar', 'BACKEND', 'active', 3],
-  ['Sam Lee', 'sam', 'AI', 'active', 1],
-  ['Noor Amine', 'noor', null, 'active', 4],
-  ['Alex Kim', 'alex.k', 'ADMIN', 'active', 2],
+  ['System Administrator', 'admin', 'ADMIN', 'ACTIVE', 0],
+  ['Sarah Martin', 'sarah', 'SECURITY', 'ACTIVE', 0],
+  ['Adam Karim', 'adam', 'DEVOPS', 'ACTIVE', 1],
+  ['Lina Bernard', 'lina', 'AI', 'PENDING', null],
+  ['Yassine Amrani', 'yassine', 'SYSADMIN', 'INACTIVE', 9],
+  ['Nora Ali', 'nora', 'SECURITY', 'ACTIVE', 1],
+  ['Alex Laurent', 'alex', 'DEVOPS', 'PENDING', null],
+  ['Maya Chen', 'maya', 'FRONTEND', 'ACTIVE', 2],
+  ['Omar Idrissi', 'omar', 'BACKEND', 'ACTIVE', 3],
+  ['Sam Lee', 'sam', 'AI', 'ACTIVE', 1],
+  ['Noor Amine', 'noor', null, 'ACTIVE', 4],
+  ['Alex Kim', 'alex.k', 'ADMIN', 'ACTIVE', 2],
 ];
 
 let db: ManagedUser[] = seeds.map(([name, local, role, status, lastLogin], i) => ({
@@ -35,9 +35,9 @@ let db: ManagedUser[] = seeds.map(([name, local, role, status, lastLogin], i) =>
   role,
   status,
   created_at: ago(40 - i),
-  activated_at: status === 'pending' ? null : ago(39 - i),
+  activated_at: status === 'PENDING' ? null : ago(39 - i),
   last_login_at: lastLogin === null ? null : ago(lastLogin),
-  invitation_expires_at: status === 'pending' ? (i === 3 ? ago(0.04) : inOneDay()) : null,
+  invitation_expires_at: status === 'PENDING' ? (i === 3 ? ago(0.04) : inOneDay()) : null,
   is_protected: false,
 }));
 
@@ -47,8 +47,11 @@ const log = (id: number, text: string) => {
 };
 
 const isProtected = (user: ManagedUser): boolean => {
-  const activeAdmins = db.filter((u) => u.role === 'ADMIN' && u.status === 'active');
-  return user.id === 1 || (user.role === 'ADMIN' && user.status === 'active' && activeAdmins.length === 1);
+  const activeAdmins = db.filter((u) => u.role === 'ADMIN' && u.status === 'ACTIVE');
+  return (
+    user.id === 1 ||
+    (user.role === 'ADMIN' && user.status === 'ACTIVE' && activeAdmins.length === 1)
+  );
 };
 const view = (user: ManagedUser): ManagedUser => ({ ...user, is_protected: isProtected(user) });
 
@@ -62,16 +65,19 @@ function filtered(params: UserListParams): ManagedUser[] {
   const q = (params.search ?? '').toLowerCase();
   return db
     .filter((u) => `${u.name} ${u.email}`.toLowerCase().includes(q))
-    .filter((u) => !params.role || (params.role === 'NONE' ? u.role === null : u.role === params.role))
+    .filter(
+      (u) => !params.role || (params.role === 'NONE' ? u.role === null : u.role === params.role),
+    )
     .filter((u) => !params.status || u.status === params.status)
     .sort((a, b) => {
       if (params.sort === 'name') return a.name.localeCompare(b.name);
-      if (params.sort === 'login') return (b.last_login_at ?? '').localeCompare(a.last_login_at ?? '');
+      if (params.sort === 'login')
+        return (b.last_login_at ?? '').localeCompare(a.last_login_at ?? '');
       return b.created_at.localeCompare(a.created_at) || b.id - a.id;
     });
 }
 
-const periodDays = (period: ActivityPeriod) => (period === 'all' ? Infinity : Number(period));
+const periodDays = (period: ActivityPeriod) => (period === 'all' ? Infinity : parseInt(period, 10));
 
 export const mockUserService: UserService = {
   async list(params) {
@@ -84,8 +90,18 @@ export const mockUserService: UserService = {
     return {
       data: rows.slice((page - 1) * perPage, page * perPage).map(view),
       meta: { current_page: page, last_page: lastPage, per_page: perPage, total: rows.length },
-      stats: { total: db.length, active: count('active'), pending: count('pending'), inactive: count('inactive') },
+      stats: {
+        total: db.length,
+        active: count('ACTIVE'),
+        pending: count('PENDING'),
+        inactive: count('INACTIVE'),
+      },
     };
+  },
+
+  async get(id) {
+    await wait(150);
+    return view(find(id));
   },
 
   async create(payload) {
@@ -94,13 +110,18 @@ export const mockUserService: UserService = {
       // Simule une erreur de validation Laravel (422)
       throw Object.assign(new Error('Email already in use.'), {
         isAxiosError: true,
-        response: { status: 422, data: { message: 'Email already in use.', errors: { email: ['Email already in use.'] } } },
+        response: {
+          status: 422,
+          data: { message: 'Email already in use.', errors: { email: ['Email already in use.'] } },
+        },
       });
     }
     const user: ManagedUser = {
       id: Math.max(...db.map((u) => u.id)) + 1,
-      ...payload,
-      status: 'pending',
+      name: payload.name,
+      email: payload.email,
+      role: payload.role ?? null,
+      status: 'PENDING',
       created_at: new Date().toISOString(),
       activated_at: null,
       last_login_at: null,
@@ -116,21 +137,44 @@ export const mockUserService: UserService = {
     await wait();
     const user = find(id);
     const locked = isProtected(user);
-    if (!locked && user.role !== payload.role) log(id, `Role changed: ${user.role ?? 'none'} → ${payload.role ?? 'none'}`);
+    if (!locked && payload.role && user.role !== payload.role)
+      log(id, `Role changed: ${user.role ?? 'none'} → ${payload.role}`);
     if (user.email !== payload.email) log(id, 'Email changed · By Administrator');
     if (user.name !== payload.name) log(id, 'Name updated · By Administrator');
-    Object.assign(user, { name: payload.name, email: payload.email, role: locked ? user.role : payload.role });
+    Object.assign(user, {
+      name: payload.name,
+      email: payload.email,
+      role: locked ? user.role : (payload.role ?? user.role),
+    });
     return { message: 'User information updated.', user: view(user) };
   },
 
-  async setStatus(id, status) {
+  async deactivate(id) {
     await wait();
     const user = find(id);
     if (isProtected(user)) throw new Error('Protected administrator');
-    user.status = status === 'active' ? (user.activated_at ? 'active' : 'pending') : 'inactive';
-    user.invitation_expires_at = user.status === 'pending' ? inOneDay() : null;
-    log(id, `Status changed to ${user.status}`);
-    return { message: 'Account status updated.', user: view(user) };
+    user.status = 'INACTIVE';
+    user.invitation_expires_at = null;
+    log(id, 'Account deactivated');
+    return { message: 'Account deactivated.', user: view(user) };
+  },
+
+  async reactivate(id) {
+    await wait();
+    const user = find(id);
+    user.status = user.activated_at ? 'ACTIVE' : 'PENDING';
+    user.invitation_expires_at = user.status === 'PENDING' ? inOneDay() : null;
+    log(id, 'Account reactivated');
+    return { message: 'Account reactivated.', user: view(user) };
+  },
+
+  async cancelInvitation(id) {
+    await wait();
+    const user = find(id);
+    user.status = 'INACTIVE';
+    user.invitation_expires_at = null;
+    log(id, 'Invitation cancelled');
+    return { message: 'Invitation cancelled.', user: view(user) };
   },
 
   async resendInvitation(id) {
@@ -154,7 +198,10 @@ export const mockUserService: UserService = {
     const factor = period === 'all' ? 1 : Math.min(1, limit / 90);
     const seed = user.role && user.role !== 'ADMIN' ? id : 0;
     const events = [
-      { text: user.status === 'pending' ? 'Invitation sent' : 'Account created', date: user.created_at },
+      {
+        text: user.status === 'PENDING' ? 'Invitation sent' : 'Account created',
+        date: user.created_at,
+      },
       ...(user.last_login_at ? [{ text: 'Successful login', date: user.last_login_at }] : []),
       ...(history[id] ?? []),
     ];
@@ -172,10 +219,30 @@ export const mockUserService: UserService = {
 
   async exportCsv(params) {
     await wait();
-    const esc = (v: string | number | null) =>
-      `"${String(v ?? '').replace(/^[\s]*[=+\-@\t\r]/, (m) => `'${m}`).replace(/"/g, '""')}"`;
-    const header = ['ID', 'Full name', 'Email', 'Role', 'Status', 'Created at', 'Activated at', 'Last login'];
-    const rows = filtered(params).map((u) => [u.id, u.name, u.email, u.role, u.status, u.created_at, u.activated_at, u.last_login_at]);
+    const esc = (v: string | number | null | undefined) =>
+      `"${String(v ?? '')
+        .replace(/^[\s]*[=+\-@\t\r]/, (m) => `'${m}`)
+        .replace(/"/g, '""')}"`;
+    const header = [
+      'ID',
+      'Full name',
+      'Email',
+      'Role',
+      'Status',
+      'Created at',
+      'Activated at',
+      'Last login',
+    ];
+    const rows = filtered(params).map((u) => [
+      u.id,
+      u.name,
+      u.email,
+      u.role,
+      u.status,
+      u.created_at,
+      u.activated_at,
+      u.last_login_at,
+    ]);
     const csv = [header, ...rows].map((r) => r.map(esc).join(',')).join('\r\n');
     return new Blob(['\ufeff', csv], { type: 'text/csv;charset=utf-8' });
   },

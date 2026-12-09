@@ -6,5 +6,7 @@ export function Avatar({ name }: { name: string }) {
 }
 
 export function StatusPill({ status }: { status: UserStatus }) {
-  return <span className={`users-pill users-pill--${status}`}>{STATUS_LABEL[status]}</span>;
+  return (
+    <span className={`users-pill users-pill--${status.toLowerCase()}`}>{STATUS_LABEL[status]}</span>
+  );
 }

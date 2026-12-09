@@ -13,6 +13,7 @@ import DashboardPage from '../modules/dashboard/pages/DashboardPage';
 import IncidentsPage from '../modules/incidents/pages/IncidentsPage';
 import ApprovalsPage from '../modules/approvals/pages/ApprovalsPage';
 import UsersPage from '../modules/users/pages/UsersPage';
+import ActivateAccountPage from '../modules/auth/pages/ActivateAccountPage';
 //import WorkflowPage from '../modules/workflow/pages/WorkflowPage';
 //import RunbooksPage from '../modules/runbooks/pages/RunbooksPage';
 //import NotificationsPage from '../modules/notifications/pages/NotificationsPage';
@@ -30,6 +31,7 @@ function AppRouter() {
       <Route path="/check-email" element={<CheckEmailPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/reset-success" element={<ResetSuccessPage />} />
+      <Route path="/activate-account" element={<ActivateAccountPage />} />
 
       {/* Protected routes */}
       <Route element={<ProtectedRoute />}>

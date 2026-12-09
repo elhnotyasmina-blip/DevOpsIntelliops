@@ -9,7 +9,7 @@ import { useAuthStore } from '../stores/auth.store';
 function AdminRoute() {
   const user = useAuthStore((state) => state.user);
 
-  if (user?.role !== 'ADMIN') {
+  if (user?.role?.toUpperCase() !== 'ADMIN') {
     return <Navigate to="/app/dashboard" replace />;
   }
 
