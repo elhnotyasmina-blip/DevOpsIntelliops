@@ -3,7 +3,7 @@
 namespace App\Shared\Enums;
 
 /**
- * Criticite commune aux evenements, incidents et regles de notification (contrat d'echange).
+ * Criticite commune aux evenements et aux incidents (contrat d'echange).
  */
 enum Severity: string
 {

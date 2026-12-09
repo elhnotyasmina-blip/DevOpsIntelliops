@@ -44,6 +44,8 @@ x-backend: &backend
     MAIL_FROM_ADDRESS: ${SMTP_FROM:-intelliops@example.local}
     MAIL_FROM_NAME: IntelliOps
     AGENTS_API_URL: http://agents-api:8080
+    # Parametres > IA : test de connexion au LLM (meme adresse que les agents, jamais saisie dans l'ecran)
+    LLM_BASE_URL: ${LLM_BASE_URL:-http://ollama:11434}
   depends_on:
     postgres:
       condition: service_healthy

@@ -70,7 +70,7 @@ class AppServiceProvider extends ServiceProvider
         // Routes internes des agents : protege contre une rafale d'evenements
         RateLimiter::for('agents', fn (Request $request) => Limit::perMinute(600)->by($request->ip()));
 
-        // Gravite : vocabulaire commun (evenements, incidents, regles de notification)
+        // Gravite : vocabulaire commun (evenements, incidents)
         $this->app->make(PublicEnums::class)->register('severities', Severity::class);
 
         // Routes communes a toute l'application (app/Shared/Routes/api.php), comme celles des

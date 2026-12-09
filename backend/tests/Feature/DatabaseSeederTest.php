@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Modules\Incidents\Models\Approval;
 use App\Modules\Incidents\Models\Incident;
-use App\Modules\Notifications\Models\NotificationRule;
 use App\Modules\Sources\Enums\SourceType;
 use App\Modules\Sources\Models\Event;
 use App\Modules\Sources\Models\Source;
@@ -25,7 +24,6 @@ class DatabaseSeederTest extends TestCase
 
         $this->assertSame(count(Role::cases()), User::count());
         $this->assertSame(count(SourceType::cases()), Source::count());
-        $this->assertSame(3, NotificationRule::count());
     }
 
     public function test_seeding_creates_no_demo_data(): void
