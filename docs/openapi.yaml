@@ -1101,7 +1101,7 @@ paths:
         '419':
           $ref: '#/components/responses/CsrfTokenMismatch'
         '422':
-          $ref: '#/components/responses/ValidationError'
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
