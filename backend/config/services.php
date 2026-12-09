@@ -62,4 +62,25 @@ return [
         'http_timeout' => 3,
     ],
 
+    /*
+    | Agents IA : etat lu par Parametres > IA (GET /api/v1/settings/ai), en lecture seule.
+    | Les reglages (modele, seuils) appartiennent a l'equipe IA, dans la configuration des
+    | agents : le backend les DEMANDE a chaque affichage, il n'en garde aucune copie.
+    | Adresses fixees au deploiement (.env) : jamais envoyees par l'ecran (pas de SSRF).
+    */
+    'agents' => [
+        // API des agents sur backend-net, par exemple http://agents-api:8080
+        'api_url' => env('AGENTS_API_URL'),
+        'status_path' => '/status',
+        'timeout' => 2,
+    ],
+
+    'llm' => [
+        // Meme adresse que celle des agents (LLM_BASE_URL du .env racine), par exemple http://ollama:11434
+        'base_url' => env('LLM_BASE_URL'),
+        // Route sans effet qui repond si le LLM est en marche (Ollama : /api/version)
+        'health_path' => env('LLM_HEALTH_PATH', '/api/version'),
+        'timeout' => 5,
+    ],
+
 ];

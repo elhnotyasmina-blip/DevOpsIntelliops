@@ -35,13 +35,25 @@ enum AuditAction: string
     case PasswordChanged = 'PASSWORD_CHANGED';
     case PasswordChangeFailed = 'PASSWORD_CHANGE_FAILED';
 
-    // Parametres de la plateforme (administrateur) : sources et regles de notification
+    // Parametres de la plateforme (administrateur) : sources
     case SourceCreated = 'SOURCE_CREATED';
     case SourceUpdated = 'SOURCE_UPDATED';
     case SourceDeleted = 'SOURCE_DELETED';
+
+    // Plus ecrites : regles de notification retirees le 8 decembre 2026 (l'agent 3 choisit
+    // lui-meme ses canaux). Gardees pour lire et filtrer les lignes deja ecrites.
     case NotificationRuleCreated = 'NOTIFICATION_RULE_CREATED';
     case NotificationRuleUpdated = 'NOTIFICATION_RULE_UPDATED';
     case NotificationRuleDeleted = 'NOTIFICATION_RULE_DELETED';
+
+    // Validation humaine (module Incidents)
+    case ApprovalDecided = 'APPROVAL_DECIDED';
+
+    // Parametres IA (module Agents) : l'administrateur choisit le fournisseur du LLM
+    // (echec : mot de passe incorrect ou fournisseur pas pret) et teste la connexion au LLM
+    case LlmProviderChanged = 'LLM_PROVIDER_CHANGED';
+    case LlmProviderChangeFailed = 'LLM_PROVIDER_CHANGE_FAILED';
+    case LlmConnectionTested = 'LLM_CONNECTION_TESTED';
 
     // Agents (routes internes)
     case AgentScopeDenied = 'AGENT_SCOPE_DENIED';

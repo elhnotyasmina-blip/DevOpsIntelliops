@@ -19,6 +19,7 @@ const publicAuthEndpoints = [
   '/v1/users/forgot-password',
   '/v1/users/reset-password',
   '/sanctum/csrf-cookie',
+  '/v1/users/activate',
 ];
 
 api.interceptors.response.use(

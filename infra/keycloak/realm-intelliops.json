@@ -40,6 +40,12 @@
       "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
     },
     {
+      "name": "settings:read",
+      "description": "Agent 2 : lire le fournisseur du LLM choisi par l'administrateur (Ollama ou OpenAI)",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+    },
+    {
       "name": "approvals:write",
       "description": "Orchestrateur : demander une validation humaine pour une action sensible",
       "protocol": "openid-connect",
@@ -96,7 +102,7 @@
       "directAccessGrantsEnabled": false,
       "frontchannelLogout": false,
       "fullScopeAllowed": false,
-      "defaultClientScopes": ["events:ignore", "incidents:write"],
+      "defaultClientScopes": ["events:ignore", "incidents:write", "settings:read"],
       "optionalClientScopes": [],
       "protocolMappers": [
         {

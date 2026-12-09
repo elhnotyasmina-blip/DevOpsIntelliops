@@ -7,7 +7,6 @@ use App\Modules\Incidents\Enums\ApprovalStatus;
 use App\Modules\Incidents\Models\Approval;
 use App\Modules\Incidents\Models\Incident;
 use App\Modules\Notifications\Models\NotificationLog;
-use App\Modules\Notifications\Models\NotificationRule;
 use App\Modules\Sources\Models\Event;
 use App\Modules\Sources\Models\Source;
 use App\Modules\Users\Enums\Role;
@@ -60,7 +59,6 @@ class RbacMatrixTest extends TestCase
         foreach (Role::cases() as $role) {
             $this->assertTrue($this->can($role, 'viewAny', Incident::class), $role->value);
             $this->assertTrue($this->can($role, 'viewAny', Source::class), $role->value);
-            $this->assertTrue($this->can($role, 'viewAny', NotificationRule::class), $role->value);
         }
     }
 
@@ -113,13 +111,11 @@ class RbacMatrixTest extends TestCase
     public function test_only_admin_manages_the_platform(): void
     {
         $this->assertTrue($this->can(Role::Admin, 'create', Source::class));
-        $this->assertTrue($this->can(Role::Admin, 'create', NotificationRule::class));
         $this->assertTrue($this->can(Role::Admin, 'viewAny', User::class));
         $this->assertTrue($this->can(Role::Admin, 'view-audit'));
 
         foreach (Role::responsibles() as $role) {
             $this->assertFalse($this->can($role, 'create', Source::class), $role->value);
-            $this->assertFalse($this->can($role, 'create', NotificationRule::class), $role->value);
             $this->assertFalse($this->can($role, 'viewAny', User::class), $role->value);
             $this->assertFalse($this->can($role, 'view-audit'), $role->value);
         }
