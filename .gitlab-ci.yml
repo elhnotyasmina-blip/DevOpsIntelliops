@@ -21,6 +21,11 @@ spec:
       default: false
       description: "Run Renovate dependency updates"
 
+    sonar_analysis:
+      type: boolean
+      default: false
+      description: "Run full SonarQube Cloud analysis"
+
 ---
 include:
   - local: ci/templates.yml
@@ -50,6 +55,9 @@ include:
   - local: ci/renovate.yml
     rules:
       - if: '$CI_PIPELINE_SOURCE == "schedule" && "$[[ inputs.renovate_run ]]" == "true"'
+
+variables:
+  SONAR_ANALYSIS: "$[[ inputs.sonar_analysis ]]"
 
 stages: [lint, test, security, quality, build, scan, publish, maintenance]
 
