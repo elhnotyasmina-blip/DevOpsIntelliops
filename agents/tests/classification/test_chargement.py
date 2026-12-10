@@ -14,6 +14,7 @@ regles:
   - id: C-010
     version: 1
     si:
+      incident_types: [BACKEND]
       event_type: SERVICE_DOWN
       component: backend
     alors:
@@ -70,3 +71,11 @@ def test_balise_python_refusee(tmp_path: Path) -> None:
 def test_fichier_vide_refuse(tmp_path: Path) -> None:
     with pytest.raises(ValidationError):
         charger_classification(ecrire(tmp_path, ""))
+
+
+def test_action_interdite_pour_un_type_refusee(tmp_path: Path) -> None:
+    """restart_service n'a pas de sens pour un échec de pipeline : refus au chargement."""
+    contenu = YAML_VALIDE.replace("[BACKEND]", "[BACKEND, PIPELINE]")
+
+    with pytest.raises(ValueError, match="action interdite pour le type d'incident : C-010"):
+        charger_classification(ecrire(tmp_path, contenu))

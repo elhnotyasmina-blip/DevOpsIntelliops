@@ -11,7 +11,10 @@ def regle_valide() -> dict[str, Any]:
     return {
         "id": "C-001",
         "version": 1,
-        "si": {"message_contient": "too many clients already"},
+        "si": {
+            "incident_types": ["INFRASTRUCTURE"],
+            "message_contient": "too many clients already",
+        },
         "alors": {
             "cause": "Connexions à la base saturées (limite max_connections atteinte).",
             "action": "get_container_logs",

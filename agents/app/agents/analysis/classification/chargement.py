@@ -42,6 +42,23 @@ def verifier_composants(regles: FichierClassification, catalogue: Catalogue) -> 
         raise ValueError(f"composant absent du catalogue : {', '.join(inconnus)}")
 
 
+def verifier_types(regles: FichierClassification, actions: CatalogueActions) -> None:
+    """Refuse une règle dont l'action est interdite pour un des types d'incident qu'elle vise."""
+    fautives = []
+    for regle in regles.regles:
+        if regle.alors.action is None or regle.si.incident_types is None:
+            continue
+        action = actions.trouver(regle.alors.action)
+        if action is None:
+            continue  # déjà refusée par verifier_actions
+        for type_incident in regle.si.incident_types:
+            if type_incident not in action.incident_types:
+                fautives.append(regle.id)
+                break
+    if fautives:
+        raise ValueError(f"action interdite pour le type d'incident : {', '.join(fautives)}")
+
+
 def charger_classification(
     chemin: Path | None = None,
     actions: CatalogueActions | None = None,
@@ -52,6 +69,8 @@ def charger_classification(
     fichier: Path | Traversable = chemin if chemin is not None else FICHIER_PAR_DEFAUT
     donnees = yaml.safe_load(fichier.read_text(encoding="utf-8"))
     regles = FichierClassification.model_validate(donnees)
-    verifier_actions(regles, actions if actions is not None else charger_actions())
+    actions = actions if actions is not None else charger_actions()
+    verifier_actions(regles, actions)
+    verifier_types(regles, actions)
     verifier_composants(regles, catalogue if catalogue is not None else charger_catalogue())
     return regles

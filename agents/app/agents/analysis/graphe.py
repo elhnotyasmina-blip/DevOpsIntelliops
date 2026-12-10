@@ -73,7 +73,9 @@ def noeud_type_incident(state: EtatAgent2, *, runtime: Runtime[ContexteAgent2]) 
 
 def noeud_classification(state: EtatAgent2, *, runtime: Runtime[ContexteAgent2]) -> dict[str, Any]:
     """Cas connu ? Diagnostic de la première règle, puis route : règle seule ou RAG + LLM."""
-    resultat = classifier(state["evenement"], runtime.context.classification)
+    resultat = classifier(
+        state["evenement"], state["type_incident"], runtime.context.classification
+    )
     return {"classification": resultat, "route": choisir_route(resultat)}
 
 

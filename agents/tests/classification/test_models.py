@@ -84,3 +84,24 @@ def test_ids_en_double_refuses(regle_valide: dict[str, Any]) -> None:
 def test_fichier_valide(regle_valide: dict[str, Any]) -> None:
     fichier = FichierClassification.model_validate({"version": 1, "regles": [regle_valide]})
     assert [r.id for r in fichier.regles] == ["C-001"]
+
+
+def test_action_sans_types_refusee(regle_valide: dict[str, Any]) -> None:
+    """Sans incident_types, on ne pourrait pas vérifier que l'action est permise."""
+    del regle_valide["si"]["incident_types"]
+    with pytest.raises(ValidationError, match="incident_types"):
+        RegleClassification.model_validate(regle_valide)
+
+
+def test_sans_action_types_facultatifs(regle_valide: dict[str, Any]) -> None:
+    """Sans action, la règle ne propose rien de risqué : incident_types peut manquer."""
+    del regle_valide["si"]["incident_types"]
+    del regle_valide["alors"]["action"]
+    assert RegleClassification.model_validate(regle_valide).si.incident_types is None
+
+
+@pytest.mark.parametrize("types", [[], ["INCONNU"]])
+def test_types_vides_ou_inconnus_refuses(regle_valide: dict[str, Any], types: list[str]) -> None:
+    regle_valide["si"]["incident_types"] = types
+    with pytest.raises(ValidationError):
+        RegleClassification.model_validate(regle_valide)

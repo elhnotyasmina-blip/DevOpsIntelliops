@@ -5,7 +5,9 @@
 #
 # id        : C- suivi de 3 chiffres, unique
 # version   : à augmenter à chaque modification de la règle
-# si        : conditions, toutes requises (mêmes champs que le filtrage)
+# si        : conditions, toutes requises (mêmes champs que le filtrage,
+#             plus incident_types : types d'incident où la cause est vraie,
+#             obligatoire si la règle propose une action)
 # alors     : cause (cause probable), action (id de actions.yaml, facultatif),
 #             confiance (0 à 1 ; sous le seuil, on demande aussi au LLM)
 # source    : d'où vient ce savoir (documentation, runbook, scénario, incident passé)
@@ -17,8 +19,9 @@ version: 1
 regles:
   # Message précis et documenté : la cause est sûre.
   - id: C-001
-    version: 1
+    version: 2
     si:
+      incident_types: [INFRASTRUCTURE]
       message_contient: too many clients already
     alors:
       cause: Connexions à la base saturées (limite max_connections de PostgreSQL atteinte).
@@ -28,8 +31,9 @@ regles:
 
   # Scénario A : la règle suffit, pas de LLM.
   - id: C-002
-    version: 1
+    version: 2
     si:
+      incident_types: [PIPELINE]
       event_type: PIPELINE_FAILURE
     alors:
       cause: Échec d'un job du pipeline ; les logs du job indiquent l'étape en cause.
@@ -39,8 +43,9 @@ regles:
 
   # Scénario B : la règle reconnaît la faille, le RAG cherche le correctif (confiance basse).
   - id: C-003
-    version: 1
+    version: 2
     si:
+      incident_types: [VULNERABILITY]
       event_type: VULNERABILITY
     alors:
       cause: Une dépendance de l'image contient une vulnérabilité connue (CVE).
