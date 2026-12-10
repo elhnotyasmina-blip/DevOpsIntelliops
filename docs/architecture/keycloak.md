@@ -37,7 +37,7 @@ Les agents Python appellent les routes internes du backend avec un **jeton d'acc
 | Identité (`client_id`) | Secret (variable) | Droits |
 |---|---|---|
 | `intelliops-agent-extraction` (agent 1) | `AGENT_EXTRACTION_SECRET` | `events:write` |
-| `intelliops-agent-analysis` (agent 2) | `AGENT_ANALYSIS_SECRET` | `events:ignore`, `incidents:write` |
+| `intelliops-agent-analysis` (agent 2) | `AGENT_ANALYSIS_SECRET` | `events:ignore`, `incidents:write`, `settings:read` |
 | `intelliops-agent-notification` (agent 3) | `AGENT_NOTIFICATION_SECRET` | `recipients:read`, `notifications:write` |
 | `intelliops-orchestrator` (orchestrateur) | `ORCHESTRATOR_SECRET` | `approvals:write`, `actions:report` |
 

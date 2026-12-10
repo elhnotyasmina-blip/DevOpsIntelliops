@@ -61,8 +61,10 @@ Fichiers :
 | `PASSWORD_CHANGE_FAILED` | Mon compte : mot de passe actuel incorrect | L'utilisateur | `reason`. Plusieurs échecs peuvent signaler une session volée |
 | `SOURCE_CREATED`, `SOURCE_DELETED` | Paramètres > Sources : source ajoutée, ou supprimée (seulement sans événement) | L'administrateur | `name`, `type` (+ `is_active` à la création) |
 | `SOURCE_UPDATED` | Source renommée, activée ou mise en pause | L'administrateur | `before`, `after` : seulement les champs modifiés |
-| `NOTIFICATION_RULE_CREATED`, `NOTIFICATION_RULE_DELETED` | Paramètres > Règles de notification : règle créée ou supprimée | L'administrateur | `incident_type`, `min_severity`, `channel`, `is_active` (le contenu d'une règle supprimée reste lisible ici) |
-| `NOTIFICATION_RULE_UPDATED` | Règle modifiée | L'administrateur | `before`, `after` : seulement les champs modifiés |
+| `NOTIFICATION_RULE_CREATED`, `_UPDATED`, `_DELETED` | **Plus écrites** depuis le 8 décembre 2026 (règles de notification retirées : l'agent 3 choisit lui-même ses canaux). Gardées pour lire les anciennes lignes | — | — |
+| `LLM_PROVIDER_CHANGED` | Paramètres > IA : l'administrateur choisit où partent les analyses (Ollama ou OpenAI) | L'administrateur | `before`, `after` (`llm_provider`) |
+| `LLM_PROVIDER_CHANGE_FAILED` | Choix refusé : mot de passe incorrect, ou fournisseur pas prêt dans les agents | L'administrateur | `reason` (`CURRENT_PASSWORD_INCORRECT` ou `PROVIDER_NOT_AVAILABLE`), et pour le second `llm_provider`, `agents_status`. Plusieurs échecs peuvent signaler une session volée |
+| `LLM_CONNECTION_TESTED` | Paramètres > IA : l'administrateur teste la connexion au LLM | L'administrateur | `status` (`ONLINE` ou `OFFLINE`), `latency_ms` |
 | `AGENT_SCOPE_DENIED` | Un agent **reconnu** appelle une route sans en avoir le droit (`403`) | L'agent | `required_scope`, `method`, `path`, `trace_id` |
 | `AUDIT_VIEWED` | L'administrateur consulte le journal | L'administrateur | `filters` (une recherche) ou `log_id` (une ligne ouverte) |
 | `HTTP_REQUEST` | Filet de sécurité : modification sans ligne propre | L'utilisateur ou l'agent | `method`, `path`, `route`, `status` (+ `trace_id` pour un agent) |

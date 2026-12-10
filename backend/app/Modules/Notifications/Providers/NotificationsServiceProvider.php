@@ -4,17 +4,20 @@ namespace App\Modules\Notifications\Providers;
 
 use App\Modules\Notifications\Enums\Channel;
 use App\Modules\Notifications\Models\NotificationLog;
-use App\Modules\Notifications\Models\NotificationRule;
 use App\Modules\Notifications\Policies\NotificationLogPolicy;
-use App\Modules\Notifications\Policies\NotificationRulePolicy;
 use App\Shared\Support\ModuleServiceProvider;
 
+/**
+ * Module Notifications : historique des envois de l'agent 3.
+ *
+ * L'agent 3 decide seul du canal et des destinataires (son routage, dans son code) : il n'y a
+ * pas de regles de notification reglables par l'administrateur (retirees le 8 decembre 2026).
+ */
 class NotificationsServiceProvider extends ModuleServiceProvider
 {
     protected function policies(): array
     {
         return [
-            NotificationRule::class => NotificationRulePolicy::class,
             NotificationLog::class => NotificationLogPolicy::class,
         ];
     }

@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Modules\Agents\Enums\LlmProvider;
+use App\Modules\Agents\Enums\ServiceStatus;
 use App\Modules\Incidents\Contracts\Enums\IncidentType;
 use App\Modules\Notifications\Enums\Channel;
 use App\Modules\Sources\Enums\SourceType;
@@ -39,7 +41,9 @@ class MetaEnumsApiTest extends TestCase
             ->assertExactJson(['data' => [
                 'channels' => $values(Channel::class),
                 'incident_types' => $values(IncidentType::class),
+                'llm_providers' => $values(LlmProvider::class),
                 'roles' => $values(Role::class),
+                'service_statuses' => $values(ServiceStatus::class),
                 'severities' => $values(Severity::class),
                 'source_types' => $values(SourceType::class),
             ]])

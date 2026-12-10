@@ -59,7 +59,7 @@ Algorithme `RS256` uniquement, signature (clés publiques de Keycloak), expirati
 | Identité (`client_id`) | Variables Compose | Droits | Pour quoi |
 |---|---|---|---|
 | `intelliops-agent-extraction` (agent 1) | `AGENT_EXTRACTION_CLIENT_ID`, `AGENT_EXTRACTION_SECRET` | `events:write` | Envoyer un événement normalisé (4) |
-| `intelliops-agent-analysis` (agent 2) | `AGENT_ANALYSIS_CLIENT_ID`, `AGENT_ANALYSIS_SECRET` | `events:ignore`, `incidents:write` | Signaler un événement écarté (7, 8) ; envoyer l'incident et son analyse, y compris l'escalade vers un humain (18, 19) |
+| `intelliops-agent-analysis` (agent 2) | `AGENT_ANALYSIS_CLIENT_ID`, `AGENT_ANALYSIS_SECRET` | `events:ignore`, `incidents:write`, `settings:read` | Signaler un événement écarté (7, 8) ; envoyer l'incident et son analyse, y compris l'escalade vers un humain (18, 19) ; lire le fournisseur du LLM choisi par l'administrateur (section 11) |
 | `intelliops-agent-notification` (agent 3) | `AGENT_NOTIFICATION_CLIENT_ID`, `AGENT_NOTIFICATION_SECRET` | `recipients:read`, `notifications:write` | Savoir qui prévenir (21) ; historiser chaque notification (24, 36-37, 41-42) |
 | `intelliops-orchestrator` (orchestrateur LangGraph) | `ORCHESTRATOR_CLIENT_ID`, `ORCHESTRATOR_SECRET` | `approvals:write`, `actions:report` | Demander une validation humaine (30) ; résultat d'une action automatique ou approuvée (28, 35) |
 
@@ -68,6 +68,7 @@ Algorithme `RS256` uniquement, signature (clés publiques de Keycloak), expirati
 | `events:write` | `POST /api/v1/internal/events` | En cours de développement |
 | `events:ignore` | `POST /api/v1/internal/events/{id}/ignored` | À venir |
 | `incidents:write` | `POST /api/v1/internal/incidents` (message A) | À venir |
+| `settings:read` | `GET /api/v1/internal/settings/llm` (section 11) | ✅ Fait |
 | `recipients:read` | `GET /api/v1/internal/incidents/{id}/recipients` (message E) | À venir |
 | `notifications:write` | `POST /api/v1/internal/notifications` (message F) | À venir |
 | `approvals:write` | `POST /api/v1/internal/approvals` (message B) | À venir |
@@ -310,7 +311,7 @@ L'orchestrateur exécute une action puis envoie le résultat, que le backend enr
 | Question | Qui décide | Pourquoi |
 |---|---|---|
 | **Qui** reçoit la notification ? | Backend | Les utilisateurs et leurs rôles sont dans sa base : un incident `BACKEND` va aux utilisateurs du rôle `BACKEND` |
-| **Par quel canal** ? | Backend | Les règles de notification sont dans sa base (par exemple `HIGH` → `EMAIL`, `CRITICAL` → `TEAMS`) |
+| **Par quel canal** ? | Agent 3 | Son routage, dans son code (décision du 8 décembre 2026). Il n'y a pas de règles de notification réglables par l'administrateur |
 | **Quel message** écrire ? | Agent 3 | Il rédige le texte à partir de l'analyse : service, incident, cause probable, action, sources |
 | **Envoyer** réellement (email, Teams…) | Agent 3 | C'est son rôle |
 | **Réessayer** si l'envoi échoue | Agent 3 | C'est lui qui envoie, donc lui qui voit l'échec |
@@ -318,14 +319,14 @@ L'orchestrateur exécute une action puis envoie le résultat, que le backend enr
 
 ### Pourquoi l'agent 3 ne choisit pas lui-même les destinataires
 
-Pour choisir, il lui faudrait les utilisateurs, leurs rôles et les règles de notification. Ces données appartiennent au backend, et les deux autres façons de les obtenir posent problème :
+Pour choisir, il lui faudrait les utilisateurs et leurs rôles. Ces données appartiennent au backend, et les deux autres façons de les obtenir posent problème :
 
 - **Lire directement la base du backend** : interdit par le dossier d'architecture (AD-02). Un changement de table casserait l'agent 3 sans prévenir, la base sera découpée en V2, et l'agent 3 aurait accès à toute la base, mots de passe compris : beaucoup trop de pouvoir pour un agent qui traite des logs potentiellement piégés.
-- **Garder sa propre copie** des utilisateurs et des règles : les deux copies finissent par diverger. Un nouveau membre d'une équipe ne recevrait pas les alertes, une personne partie continuerait de les recevoir, et une règle modifiée par l'admin serait ignorée.
+- **Garder sa propre copie** des utilisateurs : les deux copies finissent par diverger. Un nouveau membre d'une équipe ne recevrait pas les alertes, une personne partie continuerait de les recevoir.
 
 L'agent 3 **demande donc au backend**, à chaque incident :
 
-- **une seule source de vérité** : utilisateurs, rôles et règles n'existent qu'à un endroit ;
+- **une seule source de vérité** : utilisateurs et rôles n'existent qu'à un endroit ;
 - **toujours à jour** : un changement fait par l'admin s'applique dès la notification suivante ;
 - **moins de pouvoir pour l'agent 3** : il ne reçoit que les destinataires d'**un** incident.
 
@@ -333,8 +334,8 @@ L'agent 3 **demande donc au backend**, à chaque incident :
 
 ```
 1. Agent 3 → backend : « À qui j'envoie pour cet incident ? »                       (message E)
-2. Backend → agent 3 : la liste des destinataires et de leurs canaux
-3. Agent 3 rédige le message et l'envoie (en réessayant si besoin)
+2. Backend → agent 3 : la liste des destinataires et de leurs adresses
+3. Agent 3 choisit le canal, rédige le message et l'envoie (en réessayant si besoin)
 4. Agent 3 → backend : le résultat de l'envoi                                          (message F)
 5. Le backend l'enregistre dans l'historique et fait passer les événements à NOTIFIED
 ```
@@ -350,15 +351,13 @@ Réponse du backend :
   "schema_version": "1.0",
   "incident_id": "uuid de l'incident",
   "recipients": [
-    { "user_id": 12, "channel": "EMAIL", "address": "ahmed@exemple.local" },
-    { "user_id": 12, "channel": "DASHBOARD", "address": null }
+    { "user_id": 12, "email": "ahmed@exemple.local" }
   ]
 }
 ```
 
-- Le backend construit la liste à partir du **type** de l'incident (donc du rôle responsable) et des **règles de notification** actives.
-- `channel` : `DASHBOARD`, `EMAIL`, `TEAMS`, c'est-à-dire seulement les canaux que l'agent 3 sait envoyer. `SLACK` ou `SMS` seront ajoutés le jour où l'agent 3 les prendra en charge.
-- `address` : adresse email ou canal Teams ; `null` pour `DASHBOARD`.
+- Le backend construit la liste à partir du **type** de l'incident (donc du rôle responsable) : seulement les comptes actifs.
+- Le **canal** n'est pas dans la réponse : c'est l'agent 3 qui le choisit. Il renvoie celui qu'il a utilisé dans le message F : `DASHBOARD`, `EMAIL` ou `TEAMS`, c'est-à-dire seulement les canaux qu'il sait envoyer. `SLACK` ou `SMS` seront ajoutés le jour où l'agent 3 les prendra en charge.
 - `user_id` est le numéro de l'utilisateur dans la base du backend : l'agent 3 le **renvoie tel quel** dans le message F, sans l'interpréter.
 
 ### Message F : résultat d'un envoi (agent 3 → backend)
@@ -392,7 +391,58 @@ Réponse du backend :
 - `approval_id` : rempli si la notification contient un lien pour approuver une action (message B).
 - `message` et `subject` : secrets masqués.
 
-## 11. À faire
+## 11. Paramètres de l'IA
+
+Pour l'écran **Paramètres > IA**. Un seul réglage est choisi par l'administrateur : **le fournisseur du LLM** (`OLLAMA` ou `OPENAI`), c'est-à-dire où l'agent 2 envoie ses analyses. Tout le reste (adresse, modèle, clé, seuils) appartient au `.env` et à l'équipe IA : le backend **demande** leur valeur à chaque affichage et n'en garde aucune copie. Ce qui est affiché est donc ce qui tourne vraiment.
+
+### Fournisseur choisi (agent 2 → backend)
+
+`GET /api/v1/internal/settings/llm` (droit `settings:read`), **avant chaque analyse** :
+
+```json
+{
+  "schema_version": "1.0",
+  "llm_provider": "OLLAMA",
+  "updated_at": "2026-12-09T10:15:00Z"
+}
+```
+
+- `llm_provider` : `OLLAMA` (LLM local, les données ne sortent pas) ou `OPENAI` (API OpenAI, les données partent sur Internet). L'agent 2 utilise l'adresse, le modèle et la clé **de son propre `.env`** pour ce fournisseur : le backend n'en envoie jamais.
+- **Règle de sécurité de l'agent 2** : s'il ne peut pas lire ce choix (backend injoignable, `401`, `403`, réponse inattendue), il utilise **`OLLAMA`**. En cas de doute, les données ne sortent pas.
+
+### État des agents (backend → agents)
+
+`GET {AGENTS_API_URL}/status` (réseau `backend-net`, par exemple `http://agents-api:8080/status`)
+
+Réponse attendue des agents :
+
+```json
+{
+  "schema_version": "1.0",
+  "version": "0.1.0",
+  "llm": { "provider": "ollama", "model": "llama3.1:8b" },
+  "available_providers": ["OLLAMA"],
+  "thresholds": {
+    "confidence": 0.7,
+    "similarity": null,
+    "dedup_window_minutes": null
+  }
+}
+```
+
+- **Jamais de secret** dans cette réponse (ni clé API, ni adresse avec mot de passe) : le backend ne garde de toute façon que les champs ci-dessus.
+- `version` : version des agents ; lettres, chiffres, `.`, `_`, `+`, `-`, 50 caractères au plus.
+- `llm.provider` (50 caractères au plus) et `llm.model` (100 au plus, `:` et `/` permis) : ce qui est réellement utilisé (`LLM_PROVIDER`, `LLM_MODEL`).
+- `available_providers` : les fournisseurs **prêts** dans les agents, parmi `OLLAMA` et `OPENAI`. `OPENAI` seulement si sa clé est dans leur `.env`. L'administrateur ne peut choisir OpenAI que s'il est dans cette liste (sinon `409` : toutes les analyses échoueraient).
+- `thresholds.confidence` : sous ce score de confiance du LLM, l'agent 2 se replie sur ses règles (`FALLBACK`). Entre 0 et 1.
+- `thresholds.similarity` : à partir de ce score, deux événements sont considérés comme le même problème. Entre 0 et 1.
+- `thresholds.dedup_window_minutes` : durée pendant laquelle les doublons sont regroupés. De 1 à 1440.
+- Un seuil que les agents n'utilisent pas (encore) vaut **`null`**, mais la clé est **toujours présente**.
+- Réponse en moins de 2 secondes, sans redirection. Sinon le backend affiche les agents `OFFLINE` ; une réponse hors de ce format est affichée `INVALID`, sans aucune de ses valeurs.
+
+Le bouton **« Tester la connexion »** (administrateur) n'appelle pas les agents : le backend appelle directement le LLM local, `LLM_BASE_URL` + `/api/version` (route Ollama sans effet). L'adresse vient du `.env`, jamais de l'écran.
+
+## 12. À faire
 
 ### Backend
 
@@ -405,6 +455,7 @@ Réponse du backend :
 | Agent 2 : colonnes et statuts nécessaires à la section 9 (`FALLBACK`, `needs_review`, `action_type`, `target`, `expires_at`, `EXPIRED`, `EXECUTED`, `FAILED`…) | Quand l'équipe IA aura validé la section 9 |
 | Agent 2 : routes des messages A, B et D, appel du message C, passage automatique des demandes à `EXPIRED` | Après les colonnes |
 | Agent 3 : colonnes de la section 10 (`external_id`, `trace_id`, `approval_id`, `attempts`) et routes des messages E et F | Quand l'équipe IA aura validé la section 10 |
+| ~~Paramètres > IA (`GET /api/v1/settings/ai`, choix du fournisseur, test du LLM, route interne `settings/llm`)~~ ✅ Fait (section 11) | — |
 | Recréer un seeder de démo pour le tableau de bord. Il remplit **tous** les champs du contrat pour chaque type (événement, incident, analyse, approbation, notification), avec des valeurs conformes aux exemples JSON. Il ne s'exécute pas automatiquement : on le lance à la main avec `php artisan db:seed --class=DemoScenarioSeeder` | Quand les sections 9 et 10 seront validées et leurs colonnes ajoutées |
 
 ### Équipe IA
@@ -419,6 +470,8 @@ Réponse du backend :
 | Indiquer l'adresse de l'orchestrateur qui reçoit la décision humaine (message C), et y vérifier le jeton du client `intelliops-backend` (droit `decisions:write`) | Avec la section 9 |
 | Garder les étapes internes de LangGraph (nœuds, appels au LLM, tentatives) dans vos logs ou traces **avec le `trace_id`** de chaque message, pour pouvoir les relier au journal d'audit (section 4, Traçabilité) | Avec les agents |
 | **Décider les champs de l'agent 3** et les ajouter dans votre contrat (`agents/app/contracts/`). La section 10 (partage des rôles et champs) est une proposition du backend | Après l'agent 2 |
+| Ajouter la route `GET /status` à l'API des agents (section 11), avec vos valeurs réelles et `available_providers` : le backend les affiche telles quelles. Un seuil que vous n'utilisez pas encore vaut `null` | Avant l'écran Paramètres > IA |
+| Agent 2 : lire le fournisseur choisi (`GET /api/v1/internal/settings/llm`, droit `settings:read`) **avant chaque analyse**, et utiliser **Ollama** s'il ne peut pas le lire | Avant l'écran Paramètres > IA |
 
 ### Toute l'équipe
 
@@ -427,4 +480,4 @@ Réponse du backend :
 | Le catalogue des composants décrit l'application **surveillée** : décider laquelle, et en faire une configuration fournie par chaque déploiement (le fichier actuel devient un exemple) | Avec l'équipe IA |
 | **Journal d'audit** : écrire avec `AuditTrail` / `AuditRecord` (l'ancien `AuditLogger` n'existe plus), noms d'actions en MAJUSCULES déclarés dans `AuditAction`. Mettre à jour la base de développement avec `make db-init` (les agents perdent leurs droits sur le journal, nouvelles règles). Guide : `docs/architecture/audit.md` | Après la fusion |
 | **Installer la nouvelle dépendance du backend** (`firebase/php-jwt`, vérification des JWT) dans le volume Docker : `docker compose exec backend composer install`. Le volume `vendor` ne se met pas à jour tout seul : sans cette commande, `backend-internal` échoue au premier appel d'un agent. Erreur de certificat (Avast…) : voir `docs/architecture/keycloak.md` | Une fois, après la fusion de Keycloak |
-| **Supprimer les anciennes données de démo.** Le seeder de démo (`DemoScenarioSeeder`, ajouté le 25 novembre) est retiré : le seeding ne crée plus que les comptes, les sources et les règles de notification. **Pourquoi** : des données de démo servent de modèle (l'équipe frontend construit ses écrans dessus). Elles doivent donc respecter **tous** les champs du contrat. Celles-ci ne le font plus : identifiant `EVT-00125` au lieu d'un UUID, pas de `trace_id`, action d'approbation en texte libre au lieu d'un `action_type`, pas de `needs_review` ni d'`expires_at`… Et on ne peut pas encore les corriger, puisque les champs de l'incident, de l'analyse, de l'approbation et de la notification attendent la décision de l'équipe IA (sections 9 et 10). Mais l'événement `EVT-00125`, son incident, son analyse et son approbation **restent dans la base de chacun**. Pour les supprimer : `docker compose up -d postgres`, puis `cd backend` et `php artisan migrate:fresh --seed`. ⚠️ Cette commande efface toutes les données de développement : les comptes et la configuration sont recréés, le reste est perdu | Une fois, après la fusion |
+| **Supprimer les anciennes données de démo.** Le seeder de démo (`DemoScenarioSeeder`, ajouté le 25 novembre) est retiré : le seeding ne crée plus que les comptes et les sources (les règles de notification ont été retirées le 8 décembre). **Pourquoi** : des données de démo servent de modèle (l'équipe frontend construit ses écrans dessus). Elles doivent donc respecter **tous** les champs du contrat. Celles-ci ne le font plus : identifiant `EVT-00125` au lieu d'un UUID, pas de `trace_id`, action d'approbation en texte libre au lieu d'un `action_type`, pas de `needs_review` ni d'`expires_at`… Et on ne peut pas encore les corriger, puisque les champs de l'incident, de l'analyse, de l'approbation et de la notification attendent la décision de l'équipe IA (sections 9 et 10). Mais l'événement `EVT-00125`, son incident, son analyse et son approbation **restent dans la base de chacun**. Pour les supprimer : `docker compose up -d postgres`, puis `cd backend` et `php artisan migrate:fresh --seed`. ⚠️ Cette commande efface toutes les données de développement : les comptes et la configuration sont recréés, le reste est perdu | Une fois, après la fusion |
