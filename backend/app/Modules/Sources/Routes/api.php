@@ -1,6 +1,8 @@
 <?php
 
+use App\Modules\Sources\Http\Controllers\Api\EventController;
 use App\Modules\Sources\Http\Controllers\Api\SourceController;
+use App\Modules\Sources\Models\Event;
 use App\Modules\Sources\Models\Source;
 use Illuminate\Support\Facades\Route;
 
@@ -33,4 +35,19 @@ Route::prefix('sources')
             ->whereNumber('source')
             ->can('delete', 'source')
             ->name('destroy');
+    });
+
+// Consultation des evenements : espace administrateur (EventPolicy).
+Route::prefix('events')
+    ->name('events.')
+    ->middleware(['auth:sanctum', 'user.active'])
+    ->group(function (): void {
+        Route::get('/', [EventController::class, 'index'])
+            ->can('viewAny', Event::class)
+            ->name('index');
+
+        Route::get('{event}', [EventController::class, 'show'])
+            ->whereNumber('event')
+            ->can('view', Event::class)
+            ->name('show');
     });
