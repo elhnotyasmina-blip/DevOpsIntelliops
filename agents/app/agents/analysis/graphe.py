@@ -1,4 +1,7 @@
-"""Sous-graphe LangGraph de l'Agent 2. Idempotence, empreinte, filtrage, corrélation, criticité."""
+"""Sous-graphe LangGraph de l'Agent 2.
+
+Idempotence, empreinte, filtrage, corrélation, criticité, type d'incident, classification.
+"""
 
 from typing import Any
 
@@ -7,6 +10,8 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
 from langgraph.types import Checkpointer
 
+from .classification.moteur import classifier
+from .classification.routage import choisir_route
 from .contexte import ContexteAgent2
 from .correlation import correler
 from .criticite import calculer_criticite, maintenir
@@ -14,6 +19,7 @@ from .empreinte import calculer_empreinte
 from .etat import EtatAgent2
 from .filtrage.models import Decision
 from .filtrage.moteur import filtrer
+from .type_incident import determiner_type
 
 
 def noeud_idempotence(state: EtatAgent2, *, runtime: Runtime[ContexteAgent2]) -> dict[str, Any]:
@@ -58,6 +64,19 @@ def noeud_criticite(state: EtatAgent2, *, runtime: Runtime[ContexteAgent2]) -> d
     return {"criticite": criticite, "raisons_criticite": raisons}
 
 
+def noeud_type_incident(state: EtatAgent2, *, runtime: Runtime[ContexteAgent2]) -> dict[str, Any]:
+    """Domaine de l'incident : type d'événement, sinon composant, sinon INFRASTRUCTURE."""
+    evenement = state["evenement"]
+    composant = runtime.context.composants.get(evenement.component)
+    return {"type_incident": determiner_type(evenement.event_type, composant)}
+
+
+def noeud_classification(state: EtatAgent2, *, runtime: Runtime[ContexteAgent2]) -> dict[str, Any]:
+    """Cas connu ? Diagnostic de la première règle, puis route : règle seule ou RAG + LLM."""
+    resultat = classifier(state["evenement"], runtime.context.classification)
+    return {"classification": resultat, "route": choisir_route(resultat)}
+
+
 def apres_idempotence(etat: EtatAgent2) -> str:
     """Aiguillage : un doublon s'arrête ici, sinon on calcule son empreinte."""
     return END if etat["deja_traite"] else "empreinte"
@@ -81,10 +100,14 @@ def construire_graphe(
     graphe.add_node("filtrage", noeud_filtrage)
     graphe.add_node("correlation", noeud_correlation)
     graphe.add_node("criticite", noeud_criticite)
+    graphe.add_node("type_incident", noeud_type_incident)
+    graphe.add_node("classification", noeud_classification)
     graphe.add_edge(START, "idempotence")
     graphe.add_conditional_edges("idempotence", apres_idempotence, ["empreinte", END])
     graphe.add_edge("empreinte", "filtrage")
     graphe.add_conditional_edges("filtrage", apres_filtrage, ["correlation", END])
     graphe.add_edge("correlation", "criticite")
-    graphe.add_edge("criticite", END)
+    graphe.add_edge("criticite", "type_incident")
+    graphe.add_edge("type_incident", "classification")
+    graphe.add_edge("classification", END)
     return graphe.compile(checkpointer=checkpointer)

@@ -4,6 +4,7 @@ from datetime import date
 
 import pytest
 
+from app.agents.analysis.classification.chargement import charger_classification
 from app.agents.analysis.contexte import ContexteAgent2
 from app.agents.analysis.correlation import DepotIncidentsMemoire
 from app.agents.analysis.filtrage.chargement import charger_regles
@@ -59,4 +60,6 @@ def contexte(catalogue: Catalogue, voisins: dict[str, set[str]]) -> ContexteAgen
         incidents=DepotIncidentsMemoire(),
         voisins=voisins,
         critiques=frozenset(c.id for c in catalogue.components if c.critical),
+        composants={c.id: c for c in catalogue.components},
+        classification=charger_classification(),
     )

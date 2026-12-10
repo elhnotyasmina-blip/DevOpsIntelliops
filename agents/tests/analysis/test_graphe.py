@@ -1,11 +1,13 @@
-"""Sous-graphe de l'Agent 2 : idempotence, empreinte, filtrage, corrélation, criticité."""
+"""Sous-graphe de l'Agent 2, de bout en bout : de l'idempotence à la classification."""
 
+from app.agents.analysis.classification.routage import Route
 from app.agents.analysis.contexte import ContexteAgent2
 from app.agents.analysis.correlation import Action
 from app.agents.analysis.filtrage.models import Decision
 from app.agents.analysis.graphe import construire_graphe
+from app.catalogue.models import IncidentType
 from app.contracts.analyse import Criticality
-from app.contracts.event import Event, Severity
+from app.contracts.event import Event, EventType, Severity
 
 GRAPHE = construire_graphe()
 
@@ -68,3 +70,38 @@ def test_criticite_de_l_incident_ne_redescend_pas(
 
     assert etat["criticite"] is Criticality.CRITICAL
     assert etat["raisons_criticite"][-1].factor == "maintien_incident"
+
+
+def test_scenario_a_type_pipeline_et_regle_suffisante(
+    evenement: Event, contexte: ContexteAgent2
+) -> None:
+    """Pipeline en échec : type PIPELINE, règle C-002 (0,8), pas besoin du LLM."""
+    etat = GRAPHE.invoke({"evenement": evenement}, context=contexte)
+
+    assert etat["type_incident"] is IncidentType.PIPELINE
+    assert etat["classification"] is not None
+    assert etat["classification"].regle_id == "C-002"
+    assert etat["route"] is Route.REGLE
+
+
+def test_cas_inconnu_va_au_llm(evenement: Event, contexte: ContexteAgent2) -> None:
+    """Aucune règle : classification None, route LLM ; le type vient du composant."""
+    panne = evenement.model_copy(
+        update={"event_type": EventType.SERVICE_DOWN, "message": "Health check failed"}
+    )
+
+    etat = GRAPHE.invoke({"evenement": panne}, context=contexte)
+
+    assert etat["type_incident"] is IncidentType.BACKEND
+    assert etat["classification"] is None
+    assert etat["route"] is Route.LLM
+
+
+def test_composant_inconnu_type_infrastructure(evenement: Event, contexte: ContexteAgent2) -> None:
+    inconnu = evenement.model_copy(
+        update={"event_type": EventType.SERVICE_DOWN, "component": "UNKNOWN"}
+    )
+
+    etat = GRAPHE.invoke({"evenement": inconnu}, context=contexte)
+
+    assert etat["type_incident"] is IncidentType.INFRASTRUCTURE

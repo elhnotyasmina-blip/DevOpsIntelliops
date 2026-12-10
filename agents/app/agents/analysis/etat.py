@@ -3,8 +3,11 @@
 from typing import NotRequired, TypedDict
 from uuid import UUID
 
+from ...catalogue.models import IncidentType
 from ...contracts.analyse import Analyse, Criticality, CriticalityReason
 from ...contracts.event import Event
+from .classification.moteur import ResultatClassification
+from .classification.routage import Route
 from .correlation import Action
 from .filtrage.moteur import ResultatFiltrage
 
@@ -26,4 +29,7 @@ class EtatAgent2(TypedDict):
     incident_id: NotRequired[UUID]  # corrélation
     criticite: NotRequired[Criticality]  # criticité
     raisons_criticite: NotRequired[tuple[CriticalityReason, ...]]  # criticité
+    type_incident: NotRequired[IncidentType]  # type d'incident
+    classification: NotRequired[ResultatClassification | None]  # classification (None : inconnu)
+    route: NotRequired[Route]  # classification (routage)
     analyse: NotRequired[Analyse]  # analyse
