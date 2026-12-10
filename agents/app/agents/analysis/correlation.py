@@ -1,7 +1,7 @@
 """Corrélation : compter, rattacher à un incident ouvert, ou créer un incident."""
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Protocol
@@ -16,6 +16,9 @@ FENETRE = timedelta(minutes=30)
 
 DUREE_MAX = timedelta(hours=24)
 """Au-delà, l'incident n'accepte plus d'événement : on en ouvre un nouveau."""
+
+MAX_EVENT_IDS = 10
+"""Événements gardés par incident (les plus récents) : limite du champ event_ids de l'Analyse."""
 
 
 class Action(StrEnum):
@@ -37,6 +40,7 @@ class Incident:
     first_seen: datetime
     last_seen: datetime
     criticite: Criticality | None = None  # None tant que non calculée
+    event_ids: list[UUID] = field(default_factory=list)  # les derniers, du plus ancien au récent
 
 
 def accepte(incident: Incident, quand: datetime) -> bool:
@@ -123,6 +127,7 @@ def correler(
         )
     incident.composants.add(evenement.component)
     incident.occurrences[empreinte] = incident.occurrences.get(empreinte, 0) + 1
+    incident.event_ids = (incident.event_ids + [evenement.id])[-MAX_EVENT_IDS:]
     incident.first_seen = min(incident.first_seen, quand)
     incident.last_seen = max(incident.last_seen, quand)
     depot.enregistrer(incident)
