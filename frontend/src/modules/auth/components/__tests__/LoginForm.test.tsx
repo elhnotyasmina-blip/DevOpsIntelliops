@@ -40,10 +40,10 @@ describe('LoginForm', () => {
     vi.clearAllMocks();
 
     vi.mocked(useAuth).mockReturnValue({
-        user: null,
-        isAuthenticated: false,
-        login: mockedLogin,
-        logout: vi.fn(),
+      user: null,
+      isAuthenticated: false,
+      login: mockedLogin,
+      logout: vi.fn(),
     });
 
     vi.mocked(useNavigate).mockReturnValue(mockedNavigate);
@@ -63,9 +63,7 @@ describe('LoginForm', () => {
 
     expect(screen.getByLabelText(/email address/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/password/i)).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: /sign in/i }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /sign in/i })).toBeInTheDocument();
   });
 
   // Test 2: Champs obligatoires
@@ -83,19 +81,11 @@ describe('LoginForm', () => {
 
     renderLogin();
 
-    await user.type(
-      screen.getByLabelText(/email address/i),
-      'test@example.com',
-    );
+    await user.type(screen.getByLabelText(/email address/i), 'test@example.com');
 
-    await user.type(
-      screen.getByLabelText(/password/i),
-      'Password123!',
-    );
+    await user.type(screen.getByLabelText(/password/i), 'Password123!');
 
-    await user.click(
-      screen.getByRole('button', { name: /sign in/i }),
-    );
+    await user.click(screen.getByRole('button', { name: /sign in/i }));
 
     await waitFor(() => {
       expect(mockedLogin).toHaveBeenCalledWith({
@@ -103,10 +93,7 @@ describe('LoginForm', () => {
         password: 'Password123!',
       });
 
-      expect(mockedNavigate).toHaveBeenCalledWith(
-        '/app/dashboard',
-        { replace: true },
-      );
+      expect(mockedNavigate).toHaveBeenCalledWith('/app/dashboard', { replace: true });
     });
   });
 
@@ -122,23 +109,13 @@ describe('LoginForm', () => {
 
     renderLogin();
 
-    await user.type(
-      screen.getByLabelText(/email address/i),
-      'wrong@example.com',
-    );
+    await user.type(screen.getByLabelText(/email address/i), 'wrong@example.com');
 
-    await user.type(
-      screen.getByLabelText(/password/i),
-      'wrongpassword',
-    );
+    await user.type(screen.getByLabelText(/password/i), 'wrongpassword');
 
-    await user.click(
-      screen.getByRole('button', { name: /sign in/i }),
-    );
+    await user.click(screen.getByRole('button', { name: /sign in/i }));
 
-    expect(
-      await screen.findByText('Invalid email or password.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Invalid email or password.')).toBeInTheDocument();
 
     expect(mockedNavigate).not.toHaveBeenCalled();
   });
@@ -155,25 +132,13 @@ describe('LoginForm', () => {
 
     renderLogin();
 
-    await user.type(
-      screen.getByLabelText(/email address/i),
-      'test@example.com',
-    );
+    await user.type(screen.getByLabelText(/email address/i), 'test@example.com');
 
-    await user.type(
-      screen.getByLabelText(/password/i),
-      'password',
-    );
+    await user.type(screen.getByLabelText(/password/i), 'password');
 
-    await user.click(
-      screen.getByRole('button', { name: /sign in/i }),
-    );
+    await user.click(screen.getByRole('button', { name: /sign in/i }));
 
-    expect(
-      await screen.findByText(
-        'Please check your email and password.',
-      ),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Please check your email and password.')).toBeInTheDocument();
   });
 
   // Test 6: Erreur de session (403)
@@ -188,24 +153,14 @@ describe('LoginForm', () => {
 
     renderLogin();
 
-    await user.type(
-      screen.getByLabelText(/email address/i),
-      'test@example.com',
-    );
+    await user.type(screen.getByLabelText(/email address/i), 'test@example.com');
 
-    await user.type(
-      screen.getByLabelText(/password/i),
-      'password',
-    );
+    await user.type(screen.getByLabelText(/password/i), 'password');
 
-    await user.click(
-      screen.getByRole('button', { name: /sign in/i }),
-    );
+    await user.click(screen.getByRole('button', { name: /sign in/i }));
 
     expect(
-      await screen.findByText(
-        'Session initialization failed. Please try again.',
-      ),
+      await screen.findByText('Session initialization failed. Please try again.'),
     ).toBeInTheDocument();
   });
 
@@ -221,24 +176,14 @@ describe('LoginForm', () => {
 
     renderLogin();
 
-    await user.type(
-      screen.getByLabelText(/email address/i),
-      'test@example.com',
-    );
+    await user.type(screen.getByLabelText(/email address/i), 'test@example.com');
 
-    await user.type(
-      screen.getByLabelText(/password/i),
-      'password',
-    );
+    await user.type(screen.getByLabelText(/password/i), 'password');
 
-    await user.click(
-      screen.getByRole('button', { name: /sign in/i }),
-    );
+    await user.click(screen.getByRole('button', { name: /sign in/i }));
 
     expect(
-      await screen.findByText(
-        'Session initialization failed. Please try again.',
-      ),
+      await screen.findByText('Session initialization failed. Please try again.'),
     ).toBeInTheDocument();
   });
 
@@ -254,24 +199,14 @@ describe('LoginForm', () => {
 
     renderLogin();
 
-    await user.type(
-      screen.getByLabelText(/email address/i),
-      'test@example.com',
-    );
+    await user.type(screen.getByLabelText(/email address/i), 'test@example.com');
 
-    await user.type(
-      screen.getByLabelText(/password/i),
-      'password',
-    );
+    await user.type(screen.getByLabelText(/password/i), 'password');
 
-    await user.click(
-      screen.getByRole('button', { name: /sign in/i }),
-    );
+    await user.click(screen.getByRole('button', { name: /sign in/i }));
 
     expect(
-      await screen.findByText(
-        'Too many attempts. Please try again later.',
-      ),
+      await screen.findByText('Too many attempts. Please try again later.'),
     ).toBeInTheDocument();
   });
 
@@ -287,25 +222,13 @@ describe('LoginForm', () => {
 
     renderLogin();
 
-    await user.type(
-      screen.getByLabelText(/email address/i),
-      'test@example.com',
-    );
+    await user.type(screen.getByLabelText(/email address/i), 'test@example.com');
 
-    await user.type(
-      screen.getByLabelText(/password/i),
-      'password',
-    );
+    await user.type(screen.getByLabelText(/password/i), 'password');
 
-    await user.click(
-      screen.getByRole('button', { name: /sign in/i }),
-    );
+    await user.click(screen.getByRole('button', { name: /sign in/i }));
 
-    expect(
-      await screen.findByText(
-        'Unable to sign in. Please try again.',
-      ),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Unable to sign in. Please try again.')).toBeInTheDocument();
   });
 
   // Test 10: Erreur inattendue
@@ -318,25 +241,13 @@ describe('LoginForm', () => {
 
     renderLogin();
 
-    await user.type(
-      screen.getByLabelText(/email address/i),
-      'test@example.com',
-    );
+    await user.type(screen.getByLabelText(/email address/i), 'test@example.com');
 
-    await user.type(
-      screen.getByLabelText(/password/i),
-      'password',
-    );
+    await user.type(screen.getByLabelText(/password/i), 'password');
 
-    await user.click(
-      screen.getByRole('button', { name: /sign in/i }),
-    );
+    await user.click(screen.getByRole('button', { name: /sign in/i }));
 
-    expect(
-      await screen.findByText(
-        'An unexpected error occurred.',
-      ),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('An unexpected error occurred.')).toBeInTheDocument();
   });
 
   // Test 11: Affichage et masquage du mot de passe
@@ -370,8 +281,9 @@ describe('LoginForm', () => {
   it('should display the forgot password link', () => {
     renderLogin();
 
-    expect(
-      screen.getByRole('link', { name: /forgot password/i }),
-    ).toHaveAttribute('href', '/forgot-password');
+    expect(screen.getByRole('link', { name: /forgot password/i })).toHaveAttribute(
+      'href',
+      '/forgot-password',
+    );
   });
 });
