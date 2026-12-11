@@ -1,9 +1,10 @@
 """Fixtures partagées par les tests du sous-graphe de l'Agent 2."""
 
-from datetime import date
+from datetime import UTC, date, datetime
 
 import pytest
 
+from app.actions.chargement import charger_actions
 from app.agents.analysis.classification.chargement import charger_classification
 from app.agents.analysis.contexte import ContexteAgent2
 from app.agents.analysis.correlation import DepotIncidentsMemoire
@@ -62,4 +63,6 @@ def contexte(catalogue: Catalogue, voisins: dict[str, set[str]]) -> ContexteAgen
         critiques=frozenset(c.id for c in catalogue.components if c.critical),
         composants={c.id: c for c in catalogue.components},
         classification=charger_classification(),
+        actions=charger_actions(),
+        maintenant=datetime(2026, 12, 2, 9, 0, tzinfo=UTC),
     )

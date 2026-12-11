@@ -1,6 +1,7 @@
 """Sous-graphe LangGraph de l'Agent 2.
 
-Idempotence, empreinte, filtrage, corrélation, criticité, type d'incident, classification.
+Idempotence, empreinte, filtrage, corrélation, criticité, type d'incident, classification,
+analyse par la règle.
 """
 
 from typing import Any
@@ -10,10 +11,11 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
 from langgraph.types import Checkpointer
 
+from .analyse_regle import construire_analyse_regle
 from .classification.moteur import classifier
 from .classification.routage import choisir_route
 from .contexte import ContexteAgent2
-from .correlation import correler
+from .correlation import Action, correler
 from .criticite import calculer_criticite, maintenir
 from .empreinte import calculer_empreinte
 from .etat import EtatAgent2
@@ -79,6 +81,25 @@ def noeud_classification(state: EtatAgent2, *, runtime: Runtime[ContexteAgent2])
     return {"classification": resultat, "route": choisir_route(resultat)}
 
 
+def noeud_analyse_regle(state: EtatAgent2, *, runtime: Runtime[ContexteAgent2]) -> dict[str, Any]:
+    """Version 1 par la règle (COMPLETE ou PRELIMINARY), sinon rien : on attend le LLM."""
+    contexte = runtime.context
+    analyse = construire_analyse_regle(
+        evenement=state["evenement"],
+        incident=contexte.incidents.obtenir(state["incident_id"]),
+        criticite=state["criticite"],
+        raisons=state["raisons_criticite"],
+        type_incident=state["type_incident"],
+        resultat=state["classification"],
+        route=state["route"],
+        actions=contexte.actions,
+        cibles_connues=frozenset(contexte.composants),
+        config_version=contexte.classification.version,
+        maintenant=contexte.maintenant,
+    )
+    return {} if analyse is None else {"analyse": analyse}
+
+
 def apres_idempotence(etat: EtatAgent2) -> str:
     """Aiguillage : un doublon s'arrête ici, sinon on calcule son empreinte."""
     return END if etat["deja_traite"] else "empreinte"
@@ -87,6 +108,11 @@ def apres_idempotence(etat: EtatAgent2) -> str:
 def apres_filtrage(etat: EtatAgent2) -> str:
     """Aiguillage : un événement écarté s'arrête ici, sinon on le corrèle."""
     return END if etat["filtrage"].decision is Decision.ECARTER else "correlation"
+
+
+def apres_classification(etat: EtatAgent2) -> str:
+    """Aiguillage : un nouvel incident reçoit sa version 1 ; une mise à jour attend (v2 à venir)."""
+    return "analyse_regle" if etat["correlation"] is Action.CREER else END
 
 
 def construire_graphe(
@@ -104,6 +130,7 @@ def construire_graphe(
     graphe.add_node("criticite", noeud_criticite)
     graphe.add_node("type_incident", noeud_type_incident)
     graphe.add_node("classification", noeud_classification)
+    graphe.add_node("analyse_regle", noeud_analyse_regle)
     graphe.add_edge(START, "idempotence")
     graphe.add_conditional_edges("idempotence", apres_idempotence, ["empreinte", END])
     graphe.add_edge("empreinte", "filtrage")
@@ -111,5 +138,6 @@ def construire_graphe(
     graphe.add_edge("correlation", "criticite")
     graphe.add_edge("criticite", "type_incident")
     graphe.add_edge("type_incident", "classification")
-    graphe.add_edge("classification", END)
+    graphe.add_conditional_edges("classification", apres_classification, ["analyse_regle", END])
+    graphe.add_edge("analyse_regle", END)
     return graphe.compile(checkpointer=checkpointer)

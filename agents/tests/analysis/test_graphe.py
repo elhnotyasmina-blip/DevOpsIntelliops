@@ -1,4 +1,4 @@
-"""Sous-graphe de l'Agent 2, de bout en bout : de l'idempotence à la classification."""
+"""Sous-graphe de l'Agent 2, de bout en bout : de l'idempotence à l'analyse par la règle."""
 
 from app.agents.analysis.classification.routage import Route
 from app.agents.analysis.contexte import ContexteAgent2
@@ -6,7 +6,7 @@ from app.agents.analysis.correlation import Action
 from app.agents.analysis.filtrage.models import Decision
 from app.agents.analysis.graphe import construire_graphe
 from app.catalogue.models import IncidentType
-from app.contracts.analyse import Criticality
+from app.contracts.analyse import AnalysisStatus, Criticality, Method
 from app.contracts.event import Event, EventType, Severity
 
 GRAPHE = construire_graphe()
@@ -56,6 +56,7 @@ def test_evenement_lie_rattache_au_meme_incident(
 
     assert second["correlation"] is Action.RATTACHER
     assert second["incident_id"] == premier["incident_id"]
+    assert "analyse" not in second  # mise à jour d'un incident : version 2 pas encore faite
 
 
 def test_criticite_de_l_incident_ne_redescend_pas(
@@ -105,3 +106,34 @@ def test_composant_inconnu_type_infrastructure(evenement: Event, contexte: Conte
     etat = GRAPHE.invoke({"evenement": inconnu}, context=contexte)
 
     assert etat["type_incident"] is IncidentType.INFRASTRUCTURE
+
+
+def test_scenario_a_analyse_complete_par_la_regle(
+    evenement: Event, contexte: ContexteAgent2
+) -> None:
+    """Règle suffisante : version 1 COMPLETE, action de lecture sur le composant."""
+    etat = GRAPHE.invoke({"evenement": evenement}, context=contexte)
+
+    analyse = etat["analyse"]
+    assert analyse.incident_id == etat["incident_id"]
+    assert (analyse.version, analyse.analysis_status, analyse.method) == (
+        1,
+        AnalysisStatus.COMPLETE,
+        Method.RULE,
+    )
+    assert analyse.recommended_action is not None
+    assert analyse.recommended_action.action_id == "get_job_logs"
+    assert analyse.event_ids == (evenement.id,)
+
+
+def test_cas_inconnu_grave_analyse_preliminaire(evenement: Event, contexte: ContexteAgent2) -> None:
+    """Aucune règle, incident CRITICAL : la préliminaire part tout de suite, sans cause."""
+    panne = evenement.model_copy(
+        update={"event_type": EventType.SERVICE_DOWN, "message": "Health check failed"}
+    )
+
+    etat = GRAPHE.invoke({"evenement": panne}, context=contexte)
+
+    assert etat["criticite"] is Criticality.CRITICAL
+    assert etat["analyse"].analysis_status is AnalysisStatus.PRELIMINARY
+    assert etat["analyse"].probable_cause is None
