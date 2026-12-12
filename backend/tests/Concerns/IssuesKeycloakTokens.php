@@ -26,6 +26,7 @@ trait IssuesKeycloakTokens
         'intelliops-agent-analysis' => ['events:ignore', 'incidents:write', 'settings:read'],
         'intelliops-agent-notification' => ['recipients:read', 'notifications:write'],
         'intelliops-orchestrator' => ['approvals:write', 'actions:report'],
+        'intelliops-prometheus' => ['metrics:read'],
     ];
 
     /**

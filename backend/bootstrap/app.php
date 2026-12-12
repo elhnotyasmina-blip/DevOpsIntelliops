@@ -1,6 +1,8 @@
 <?php
 
 use App\Modules\Users\Http\Middleware\EnsureUserIsActive;
+use App\Shared\Http\Middleware\EnsureMetricsPort;
+use App\Shared\Http\Middleware\RecordHttpMetrics;
 use App\Shared\Http\Middleware\RecordUnauditedRequests;
 use App\Shared\Http\Middleware\VerifyAgentJwt;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
@@ -27,8 +29,12 @@ return Application::configure(basePath: dirname(__DIR__))
         // Authentification des agents sur les routes internes (Routes/internal.php)
         $middleware->alias([
             'agent.jwt' => VerifyAgentJwt::class,
+            'metrics.port' => EnsureMetricsPort::class,
             'user.active' => EnsureUserIsActive::class,
         ]);
+
+        // Mesures des requetes HTTP (nombre, duree, statut) : en premier, pour mesurer toute la requete
+        $middleware->prepend(RecordHttpMetrics::class);
 
         // Journal d'audit : toute modification sans ligne d'audit propre est tracee (HTTP_REQUEST)
         $middleware->appendToGroup('api', RecordUnauditedRequests::class);

@@ -13,6 +13,7 @@ make init        # cree .env depuis .env.example
 make key         # genere une cle Laravel -> coller dans BACKEND_APP_KEY du .env
 make up          # demarre toute la stack (dev) ; migrations Laravel automatiques
 make up-llm      # + Ollama (LLM local)
+make up-monitoring # + monitoring : Prometheus, Grafana, Alertmanager, exporters
 make help        # toutes les commandes
 ```
 
@@ -22,8 +23,9 @@ make help        # toutes les commandes
 | Backend API | http://localhost:8080/api/v1 (sante : `/up`) |
 | Agents API | http://localhost:8000/health |
 | Qdrant | http://localhost:6333/dashboard |
-| Prometheus | http://localhost:9090 |
-| Grafana | http://localhost:3000 |
+| Prometheus (`make up-monitoring`) | http://localhost:9090 |
+| Grafana (`make up-monitoring`) | http://localhost:3000 (voir `docs/architecture/monitoring.md`) |
+| Alertes du monitoring (dev) | Mailpit, http://localhost:8025 |
 | Mailpit | http://localhost:8025 |
 
 Les ports se changent dans `.env` (`FRONTEND_PORT`, `BACKEND_PORT`, ...).
@@ -33,7 +35,7 @@ Les ports se changent dans `.env` (`FRONTEND_PORT`, `BACKEND_PORT`, ...).
 |---|---|
 | `docker-compose.yml` | Base commune : services, reseaux segmentes, volumes. Aucun port publie. |
 | `docker-compose.override.yml` | Dev (charge automatiquement) : code monte, rechargement a chaud, ports publies. |
-| `docker-compose.prod.yml` | Prod (`make prod`) : images `production`, durcissement, seuls frontend et Grafana publies. |
+| `docker-compose.prod.yml` | Prod (`make prod`) : images `production`, durcissement, seul le frontend est publie (Grafana sur 127.0.0.1 : tunnel SSH ou VPN). |
 
 En production le frontend (Nginx) est le seul point d'entree : il sert l'application et relaie `/api` vers le backend (meme origine, pas de CORS). En dev, Vite fait le meme relais.
 
@@ -43,10 +45,10 @@ Chaque service ne voit que ceux dont il a besoin : un conteneur compromis n'atte
 | Reseau | Services | Pourquoi |
 |---|---|---|
 | `frontend-net` | frontend, backend | Relais `/api` : le frontend ne joint **que** le backend |
-| `backend-net` | backend, backend-internal, backend-migrate, backend-worker, agents-api, agents-worker, postgres, qdrant, ollama, mailpit, prometheus | Donnees, RAG, LLM, emails, collecte des metriques. `backend-internal` (routes internes des agents) n'est **que** sur ce reseau : ni le frontend ni Internet ne le joignent |
-| `monitoring-net` | prometheus, grafana | Grafana (expose en prod) ne joint que Prometheus |
+| `backend-net` | backend, backend-internal, backend-migrate, backend-worker, agents-api, agents-worker, postgres, qdrant, ollama, mailpit, prometheus, postgres-exporter | Donnees, RAG, LLM, emails, collecte des metriques. `backend-internal` (routes internes des agents) n'est **que** sur ce reseau : ni le frontend ni Internet ne le joignent |
+| `monitoring-net` | prometheus, grafana, alertmanager, cadvisor, node-exporter, mailpit (dev) | Grafana ne joint que Prometheus ; Alertmanager envoie les alertes (Mailpit en dev) |
 
-`backend` et `prometheus` sont les seuls services sur deux reseaux (ce sont les ponts). Un nouveau service doit etre rattache au(x) reseau(x) des services qu'il appelle.
+`backend`, `prometheus` et `mailpit` (dev) sont les seuls services sur deux reseaux (ce sont les ponts). Un nouveau service doit etre rattache au(x) reseau(x) des services qu'il appelle.
 
 ## Base de donnees
 Une seule instance PostgreSQL et une seule base (`POSTGRES_DB`), avec **un role et un schema par service** :
@@ -55,6 +57,7 @@ Une seule instance PostgreSQL et une seule base (`POSTGRES_DB`), avec **un role 
 |---|---|---|
 | Backend | `backend` | `backend` |
 | Agents | `agents` | `agents` |
+| Monitoring (postgres-exporter) | `monitoring` | aucun : statistiques seulement (`pg_monitor`) |
 
 Chaque role ne voit que son schema : pas de collision de tables, pas d'acces croise. Les services echangent leurs donnees par API (`BACKEND_API_URL`, `AGENTS_API_URL`), jamais par la base.
 Roles et schemas sont crees par `infra/postgres/init/` a la premiere initialisation du volume ; sur un volume existant : `make db-init`.

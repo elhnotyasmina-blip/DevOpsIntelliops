@@ -1,0 +1,94 @@
+# Alertes de PRODUCTION seulement : dossier monte par docker-compose.prod.yml.
+# En dev, on ne demarre pas tous les services et le poste est eteint la nuit : elles
+# sonneraient sans arret. Tests : monitoring/prometheus/tests/production.test.yml.
+groups:
+  - name: conteneurs-attendus
+    rules:
+      # Nombre de conteneurs attendus par image. A CHANGER si le nombre de copies d'un service
+      # change. Ollama absent expres : il est optionnel.
+      - record: intelliops:containers_expected
+        expr: vector(1)
+        labels: { composant: intelliops/frontend }
+      # backend, backend-internal, backend-worker, backend-scheduler
+      - record: intelliops:containers_expected
+        expr: vector(4)
+        labels: { composant: intelliops/backend }
+      # agents-api, agents-worker
+      - record: intelliops:containers_expected
+        expr: vector(2)
+        labels: { composant: intelliops/agents }
+      - record: intelliops:containers_expected
+        expr: vector(1)
+        labels: { composant: qdrant/qdrant }
+      - record: intelliops:containers_expected
+        expr: vector(1)
+        labels: { composant: keycloak/keycloak }
+      # postgres (application) et keycloak-db
+      - record: intelliops:containers_expected
+        expr: vector(2)
+        labels: { composant: library/postgres }
+
+      # Conteneurs vus depuis moins de 90 s. Le filtre est necessaire : cAdvisor date lui-meme
+      # ses mesures, Prometheus garderait un conteneur arrete pendant 5 minutes.
+      - record: intelliops:containers_running
+        expr: |
+          count by (composant) (
+            label_replace(
+              container_last_seen{image=~"(.*/)?(intelliops/(frontend|backend|agents)|qdrant/qdrant|keycloak/keycloak|library/postgres)[:@].*"}
+                > time() - 90,
+              "composant", "$2", "image",
+              "(.*/)?(intelliops/(?:frontend|backend|agents)|qdrant/qdrant|keycloak/keycloak|library/postgres)[:@].*"
+            )
+          )
+
+  - name: production
+    rules:
+      # 90 s sans nouvelle + 1 min + les delais de collecte = environ 3 minutes (mesure). Si cAdvisor lui-meme est en
+      # panne, on ne sait rien des conteneurs : TargetDown previent, pas cette alerte.
+      - alert: ContainerMissing
+        expr: |
+          (
+            intelliops:containers_expected
+              - on (composant) (intelliops:containers_running or on (composant) intelliops:containers_expected * 0)
+          ) > 0
+          and on () (up{job="cadvisor"} == 1)
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Conteneur arrete ({{ $labels.composant }})"
+          description: "Il manque {{ $value }} conteneur(s) {{ $labels.composant }} depuis environ 3 minutes. Pour savoir lequel : docker compose ps -a."
+
+      # Docker relance un conteneur qui plante : il semble present, mais ne travaille pas
+      - alert: ContainerRestartLoop
+        expr: changes(container_start_time_seconds{image!=""}[15m]) > 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "Conteneur qui redemarre en boucle ({{ $labels.image }})"
+          description: "{{ $value }} redemarrages en 15 minutes (conteneur {{ $labels.name | printf \"%.12s\" }}). La raison est dans ses logs."
+
+      # Verification chaque nuit a 2 h + 2 h de marge. Jamais verifie (0) : 26 h apres l'installation.
+      # Voit aussi un planificateur (backend-scheduler) allume mais bloque.
+      - alert: AuditNotVerified
+        expr: |
+          (intelliops_audit_last_verification_timestamp_seconds > 0
+            and time() - intelliops_audit_last_verification_timestamp_seconds > 26 * 3600)
+          or
+          (intelliops_audit_last_verification_timestamp_seconds == 0
+            and intelliops_audit_last_verification_timestamp_seconds offset 26h == 0)
+        labels:
+          severity: warning
+        annotations:
+          summary: Journal d'audit non verifie
+          description: "Aucune verification du journal d'audit depuis plus de 26 heures. Verifier que backend-scheduler tourne, puis lancer audit:verify."
+
+      # Toutes sources confondues : une seule source silencieuse n'est pas forcement en panne.
+      # Aucune mesure avant le premier evenement recu : l'alerte ne peut pas sonner avant.
+      - alert: NoEventsReceived
+        expr: time() - max(intelliops_last_event_timestamp_seconds) > 3 * 86400
+        labels:
+          severity: warning
+        annotations:
+          summary: Plus aucun evenement recu
+          description: "Aucune source n'a envoye d'evenement depuis plus de 3 jours : la collecte (agent 1) est sans doute en panne."

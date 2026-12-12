@@ -1,6 +1,8 @@
 # =============================================================================
 # Production : docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
-# Seuls le frontend (point d'entree, proxy /api) et Grafana sont publies.
+# Seul le frontend (point d'entree, proxy /api) est publie. Grafana ecoute sur 127.0.0.1
+# par defaut (GRAFANA_BIND) : acces par tunnel SSH, VPN ou proxy HTTPS de l'entreprise.
+# Secrets du monitoring : fichiers dans secrets/ (jamais dans Git, voir secrets/README.md).
 # =============================================================================
 x-hardening: &hardening
   restart: unless-stopped
@@ -74,6 +76,9 @@ services:
 
   postgres:
     restart: unless-stopped
+    environment:
+      # Role "monitoring" de postgres-exporter : obligatoire en production
+      MONITORING_DB_PASSWORD: ${MONITORING_DB_PASSWORD:?MONITORING_DB_PASSWORD manquant dans .env (make agent-secret)}
 
   # Base PostgreSQL dediee a Keycloak (ADR 0004) : separee de la base de l'application,
   # sur un reseau a elle, joignable par Keycloak seulement.
@@ -108,6 +113,7 @@ services:
       KC_DB_USERNAME: keycloak
       KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?KEYCLOAK_DB_PASSWORD manquant dans .env (make agent-secret)}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD manquant dans .env}
+      PROMETHEUS_CLIENT_SECRET: ${PROMETHEUS_CLIENT_SECRET:?PROMETHEUS_CLIENT_SECRET manquant dans .env (make agent-secret)}
       <<: *agents-prod-secrets
     depends_on:
       keycloak-db:
@@ -124,12 +130,110 @@ services:
   ollama:
     restart: unless-stopped
 
+  # ================================================================ monitoring
+  # Guide des responsables de production : docs/architecture/monitoring.md
   prometheus:
-    restart: unless-stopped
+    <<: *hardening
+    read_only: true
+    # Secret du client Keycloak intelliops-prometheus, remis en FICHIER (/run/secrets/...) :
+    # absent de "docker inspect". Meme controle que Grafana : fichier absent = dossier vide.
+    secrets: [prometheus_client_secret]
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        if [ ! -f /run/secrets/prometheus_client_secret ] || [ ! -s /run/secrets/prometheus_client_secret ];
+        then echo "secrets/prometheus_client_secret absent ou vide : Prometheus ne demarre pas (secrets/README.md)" >&2; exit 1;
+        fi; exec /bin/prometheus "$$@"
+      - prometheus
+    volumes:
+      # Alertes qui n'ont de sens qu'en production (conteneur arrete, audit non verifie...)
+      - ./monitoring/prometheus/rules-prod:/etc/prometheus/rules-prod:ro
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1g }
 
   grafana:
-    restart: unless-stopped
-    ports: ["${GRAFANA_PORT:-3000}:3000"]
+    <<: *hardening
+    read_only: true
+    tmpfs: [/tmp]
+    # Sans fichier secret, Docker cree un dossier vide a sa place et Grafana demarrerait avec
+    # admin / admin (verifie) : on refuse de demarrer.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        if [ ! -f /run/secrets/grafana_admin_password ] || [ ! -s /run/secrets/grafana_admin_password ];
+        then echo "secrets/grafana_admin_password absent ou vide : Grafana ne demarre pas (secrets/README.md)" >&2; exit 1;
+        fi; exec /run.sh
+    environment:
+      # Mot de passe admin lu dans un fichier : invisible dans "docker inspect".
+      # Lu au PREMIER demarrage seulement (ensuite : grafana cli admin reset-admin-password)
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      # Derriere le proxy HTTPS de l'entreprise : adresse publique et cookies HTTPS seulement
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:3000/}
+      GF_SECURITY_COOKIE_SECURE: ${GRAFANA_COOKIE_SECURE:-false}
+      # SSO de l'entreprise (Keycloak, Azure AD...), desactive par defaut. Les roles viennent
+      # des groupes de l'annuaire ; mode strict : hors de ces groupes, l'acces est refuse.
+      GF_AUTH_GENERIC_OAUTH_ENABLED: ${GRAFANA_OAUTH_ENABLED:-false}
+      GF_AUTH_GENERIC_OAUTH_NAME: ${GRAFANA_OAUTH_NAME:-SSO}
+      GF_AUTH_GENERIC_OAUTH_CLIENT_ID: ${GRAFANA_OAUTH_CLIENT_ID:-}
+      GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET: ${GRAFANA_OAUTH_CLIENT_SECRET:-}
+      GF_AUTH_GENERIC_OAUTH_SCOPES: ${GRAFANA_OAUTH_SCOPES:-openid email profile}
+      GF_AUTH_GENERIC_OAUTH_AUTH_URL: ${GRAFANA_OAUTH_AUTH_URL:-}
+      GF_AUTH_GENERIC_OAUTH_TOKEN_URL: ${GRAFANA_OAUTH_TOKEN_URL:-}
+      GF_AUTH_GENERIC_OAUTH_API_URL: ${GRAFANA_OAUTH_API_URL:-}
+      GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH: "${GRAFANA_OAUTH_ROLE_ATTRIBUTE_PATH:-contains(groups[*], 'monitoring-admins') && 'Admin' || contains(groups[*], 'monitoring-editors') && 'Editor' || contains(groups[*], 'monitoring-viewers') && 'Viewer'}"
+      GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT: "true"
+      GF_AUTH_GENERIC_OAUTH_ALLOW_ASSIGN_GRAFANA_ADMIN: "false"
+      GF_AUTH_GENERIC_OAUTH_USE_PKCE: "true"
+      GF_AUTH_GENERIC_OAUTH_ALLOW_SIGN_UP: "true"
+    secrets: [grafana_admin_password]
+    # 127.0.0.1 par defaut : invisible depuis le reseau. GRAFANA_BIND = adresse du VPN ou du
+    # reseau interne. Jamais 0.0.0.0 sans proxy HTTPS devant.
+    ports: ["${GRAFANA_BIND:-127.0.0.1}:${GRAFANA_PORT:-3000}:3000"]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 512m }
+
+  alertmanager:
+    <<: *hardening
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      ALERT_SMTP_SMARTHOST: ${ALERT_SMTP_SMARTHOST:?ALERT_SMTP_SMARTHOST manquant dans .env (serveur email des alertes)}
+      ALERT_EMAIL_FROM: ${ALERT_EMAIL_FROM:?ALERT_EMAIL_FROM manquant dans .env}
+      ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:?ALERT_EMAIL_TO manquant dans .env (destinataires des alertes)}
+    volumes:
+      # smtp_password, teams_webhook_url, watchdog_url : chacun optionnel (render.sh)
+      - ./secrets/alertmanager:/run/secrets/alertmanager:ro
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 128m }
+
+  cadvisor:
+    <<: *hardening
+    read_only: true
+    tmpfs: [/tmp]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256m }
+
+  postgres-exporter:
+    <<: *hardening
+    read_only: true
+    environment:
+      DATA_SOURCE_PASS: ${MONITORING_DB_PASSWORD:?MONITORING_DB_PASSWORD manquant dans .env (make agent-secret)}
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 128m }
+
+  node-exporter:
+    <<: *hardening
+    read_only: true
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 128m }
 
 networks:
   # Keycloak <-> sa base uniquement, sans sortie vers l'exterieur
@@ -138,3 +242,12 @@ networks:
 
 volumes:
   keycloak_pgdata:
+
+secrets:
+  # Cree par les responsables de production (secrets/README.md)
+  grafana_admin_password:
+    file: ./secrets/grafana_admin_password
+  # Meme valeur que celle donnee a Keycloak (PROMETHEUS_CLIENT_SECRET dans .env). Un fichier, pas
+  # "environment:" : Compose le refuse pour un service en lecture seule (verifie).
+  prometheus_client_secret:
+    file: ./secrets/prometheus_client_secret

@@ -72,7 +72,11 @@ class KeycloakAgentAuthenticator implements AgentAuthenticator
         }
 
         $clientId = $claims->azp ?? null;
-        if (! is_string($clientId) || ! in_array($clientId, (array) config('services.keycloak.allowed_clients'), true)) {
+        // Conteneur public : seulement Prometheus ; backend-internal : agents et Prometheus
+        $allowed = config('app.internal_api')
+            ? config('services.keycloak.allowed_clients')
+            : config('services.keycloak.public_allowed_clients');
+        if (! is_string($clientId) || ! in_array($clientId, (array) $allowed, true)) {
             return $this->refuse('client inattendu');
         }
 

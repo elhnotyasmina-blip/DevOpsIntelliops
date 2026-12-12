@@ -8,6 +8,11 @@ use App\Shared\Audit\DatabaseAuditTrail;
 use App\Shared\Audit\PostgresAuditChain;
 use App\Shared\Console\VerifyAuditChainCommand;
 use App\Shared\Enums\Severity;
+use App\Shared\Http\Controllers\Api\HttpMetricsController;
+use App\Shared\Metrics\Http\ApcuHttpMetricsStore;
+use App\Shared\Metrics\Http\HttpMetricsCollector;
+use App\Shared\Metrics\Http\HttpMetricsStore;
+use App\Shared\Metrics\MetricsRegistry;
 use App\Shared\Security\AgentAuthenticator;
 use App\Shared\Security\DenyAllAgentAuthenticator;
 use App\Shared\Security\KeycloakAgentAuthenticator;
@@ -40,6 +45,12 @@ class AppServiceProvider extends ServiceProvider
         // Listes de valeurs fixes publiees au frontend (GET /api/v1/meta/enums), remplies par les modules
         $this->app->singleton(PublicEnums::class);
 
+        // Mesures metier lues par Prometheus (GET /api/v1/internal/metrics), declarees par les modules
+        $this->app->singleton(MetricsRegistry::class);
+
+        // Compteurs des requetes HTTP, partages par les processus Apache du conteneur (APCu)
+        $this->app->singleton(HttpMetricsStore::class, ApcuHttpMetricsStore::class);
+
         // Conteneur backend-internal : aucun navigateur ne peut le joindre,
         // la route de Sanctum (/sanctum/csrf-cookie, connexion des utilisateurs) n'y sert a rien
         if (config('app.internal_api')) {
@@ -70,6 +81,9 @@ class AppServiceProvider extends ServiceProvider
         // Routes internes des agents : protege contre une rafale d'evenements
         RateLimiter::for('agents', fn (Request $request) => Limit::perMinute(600)->by($request->ip()));
 
+        // Requetes HTTP de ce conteneur : avec les mesures metier sur backend-internal
+        $this->app->make(MetricsRegistry::class)->register(HttpMetricsCollector::class);
+
         // Gravite : vocabulaire commun (evenements, incidents)
         $this->app->make(PublicEnums::class)->register('severities', Severity::class);
 
@@ -79,6 +93,23 @@ class AppServiceProvider extends ServiceProvider
             Route::middleware('api')
                 ->prefix('api/v1')
                 ->group(app_path('Shared/Routes/api.php'));
+        }
+
+        // Backend public : ses requetes HTTP pour Prometheus, sur la porte dediee 9102 seulement
+        // (Apache, docker/apache.conf) et avec le jeton Keycloak de Prometheus. Sans "api" :
+        // ni session ni cookie. Jamais servi sur le port 8080 (metrics.port : 404).
+        if (! config('app.internal_api') && ! $this->app->routesAreCached()) {
+            Route::middleware(['metrics.port', 'agent.jwt:metrics:read', 'throttle:agents'])
+                ->get('metrics', HttpMetricsController::class)
+                ->name('metrics.http');
+        }
+
+        // Routes internes communes (app/Shared/Routes/internal.php) : seulement sur backend-internal,
+        // avec la meme protection que les routes internes des modules (ModuleServiceProvider)
+        if (config('app.internal_api') && ! $this->app->routesAreCached()) {
+            Route::middleware(['api', 'agent.jwt', 'throttle:agents'])
+                ->prefix('api/v1/internal')
+                ->group(app_path('Shared/Routes/internal.php'));
         }
     }
 }

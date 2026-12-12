@@ -4,6 +4,7 @@ namespace App\Modules\Incidents\Providers;
 
 use App\Modules\Incidents\Contracts\ApprovalStatistics;
 use App\Modules\Incidents\Contracts\Enums\IncidentType;
+use App\Modules\Incidents\Metrics\IncidentMetrics;
 use App\Modules\Incidents\Models\Approval;
 use App\Modules\Incidents\Models\Incident;
 use App\Modules\Incidents\Policies\ApprovalPolicy;
@@ -26,6 +27,11 @@ class IncidentsServiceProvider extends ModuleServiceProvider
         return [
             'incident_types' => IncidentType::class,
         ];
+    }
+
+    protected function metricsCollectors(): array
+    {
+        return [IncidentMetrics::class];
     }
 
     public function register(): void

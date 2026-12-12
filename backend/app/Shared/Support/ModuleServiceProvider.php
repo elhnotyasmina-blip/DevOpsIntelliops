@@ -2,6 +2,8 @@
 
 namespace App\Shared\Support;
 
+use App\Shared\Metrics\MetricsCollector;
+use App\Shared\Metrics\MetricsRegistry;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
@@ -19,6 +21,7 @@ use ReflectionClass;
  *  - policies()    : regles d'acces par modele (RBAC)
  *  - gates()       : regles d'acces generales, nommees (RBAC)
  *  - publicEnums() : listes de valeurs fixes publiees au frontend (GET /api/v1/meta/enums)
+ *  - metricsCollectors() : mesures metier lues par Prometheus (GET /api/v1/internal/metrics)
  *
  * Un module surcharge register()/boot() pour ses bindings et listeners,
  * en appelant parent::boot().
@@ -48,6 +51,11 @@ abstract class ModuleServiceProvider extends ServiceProvider
         $publicEnums = $this->app->make(PublicEnums::class);
         foreach ($this->publicEnums() as $name => $enum) {
             $publicEnums->register($name, $enum);
+        }
+
+        $metrics = $this->app->make(MetricsRegistry::class);
+        foreach ($this->metricsCollectors() as $collector) {
+            $metrics->register($collector);
         }
     }
 
@@ -102,6 +110,17 @@ abstract class ModuleServiceProvider extends ServiceProvider
      * @return array<string, class-string<\BackedEnum>>
      */
     protected function publicEnums(): array
+    {
+        return [];
+    }
+
+    /**
+     * Fournisseurs de mesures metier du module (comptages, sans donnee personnelle).
+     * Voir MetricsCollector.
+     *
+     * @return list<class-string<MetricsCollector>>
+     */
+    protected function metricsCollectors(): array
     {
         return [];
     }

@@ -1,6 +1,17 @@
 apiVersion: 1
+
+# Supprime puis recree la source a chaque demarrage : un Grafana deja installe (volume
+# grafana_data) avait enregistre "Prometheus" avec un identifiant aleatoire, et refuse de
+# demarrer si on lui impose un autre uid pour le meme nom.
+deleteDatasources:
+  - name: Prometheus
+    orgId: 1
+
 datasources:
   - name: Prometheus
+    # Identifiant fixe : les tableaux de bord exportes (dans Git) designent cette source
+    # par son uid. Sans lui, chaque Grafana en invente un et les graphiques sont vides ailleurs.
+    uid: prometheus
     type: prometheus
     access: proxy
     url: http://prometheus:9090
