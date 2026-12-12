@@ -1,0 +1,27 @@
+{
+  "taskId": "AVh21JS2JepAEhwQ-b3u",
+  "status": "SUCCESS",
+  "analysedAt": "2026-12-12T10:00:00+0000",
+  "project": {
+    "key": "shop-api",
+    "name": "shop-api"
+  },
+  "branch": {
+    "name": "main",
+    "type": "BRANCH",
+    "isMain": true
+  },
+  "qualityGate": {
+    "name": "Sonar way",
+    "status": "ERROR",
+    "conditions": [
+      {
+        "metric": "new_coverage",
+        "operator": "LESS_THAN",
+        "value": "42.0",
+        "status": "ERROR",
+        "errorThreshold": "80"
+      }
+    ]
+  }
+}

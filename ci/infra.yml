@@ -107,6 +107,38 @@ test-db:
       when: never
     - changes: *db-changes
 
+# Entree des webhooks : nginx et agent 1 reels. Une erreur ici ouvrirait les agents a Internet.
+test-webhooks:
+  stage: test
+  needs: []
+  image: $DOCKER_CLI_IMAGE
+  services:
+    - $DOCKER_DIND_IMAGE
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  script:
+    - docker build --target test -t intelliops/agents:test agents
+    - sh scripts/test-webhooks.sh intelliops/agents:test
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: *feature-push
+      changes:
+        paths: &webhooks-changes
+          - infra/webhooks/**/*
+          - scripts/test-webhooks.sh
+          - scripts/send_webhook.py
+          - scripts/check_webhooks.py
+          - scripts/samples/webhooks/**/*
+          - agents/app/security/**/*
+          - agents/app/api/**/*
+          - docker-compose.yml
+          - ci/infra.yml
+        compare_to: refs/heads/dev
+    - if: *feature-push
+      when: never
+    - changes: *webhooks-changes
+
 # Monitoring : une regle d'alerte cassee ne sonne jamais, et rien ne le signale.
 # Memes verifications que "make test-monitoring" (scripts/test-monitoring.sh).
 lint-monitoring:

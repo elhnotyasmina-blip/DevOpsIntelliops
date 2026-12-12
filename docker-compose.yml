@@ -170,6 +170,30 @@ services:
 
   agents-api:
     <<: *agents
+    # Un secret par source, lu a chaque message (secrets/README.md). Pas dans agents-worker :
+    # seule l'API recoit les webhooks. Dossier vide = toutes les sources refusees.
+    volumes:
+      - ./secrets/webhooks:/run/secrets/webhooks:ro
+    networks: [backend-net, webhooks-net]
+
+  # Entree publique des webhooks des sources : FERMEE par defaut (profil "webhooks").
+  # Son propre reseau : elle ne voit que agents-api, ni la base, ni Keycloak, ni le backend.
+  webhook-gateway:
+    image: nginx/nginx-unprivileged:1.30.7-alpine-slim@sha256:8432c57ac86f178741af2b89948bd9087cb9df1c415bc1ab4d23735c4f0e3e61
+    profiles: ["webhooks"]
+    command: ["/bin/sh", "/etc/nginx/webhooks/render.sh"]
+    environment:
+      # Sources ouvertes et leurs adresses (infra/webhooks/render.sh)
+      WEBHOOK_SOURCES: ${WEBHOOK_SOURCES:-gitlab}
+    volumes:
+      - ./infra/webhooks/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./infra/webhooks:/etc/nginx/webhooks:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8081/"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    networks: [webhooks-net]
 
   agents-worker:
     <<: *agents
@@ -375,6 +399,7 @@ networks:
   frontend-net:
   backend-net:
   monitoring-net:
+  webhooks-net:
 
 volumes:
   pgdata:

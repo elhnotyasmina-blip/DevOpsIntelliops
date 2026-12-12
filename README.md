@@ -35,7 +35,7 @@ Les ports se changent dans `.env` (`FRONTEND_PORT`, `BACKEND_PORT`, ...).
 |---|---|
 | `docker-compose.yml` | Base commune : services, reseaux segmentes, volumes. Aucun port publie. |
 | `docker-compose.override.yml` | Dev (charge automatiquement) : code monte, rechargement a chaud, ports publies. |
-| `docker-compose.prod.yml` | Prod (`make prod`) : images `production`, durcissement, seul le frontend est publie (Grafana sur 127.0.0.1 : tunnel SSH ou VPN). |
+| `docker-compose.prod.yml` | Prod (`make prod`) : images `production`, durcissement, seul le frontend est publie (Grafana sur 127.0.0.1 : tunnel SSH ou VPN ; entree des webhooks sur 127.0.0.1, fermee par defaut). |
 
 En production le frontend (Nginx) est le seul point d'entree : il sert l'application et relaie `/api` vers le backend (meme origine, pas de CORS). En dev, Vite fait le meme relais.
 
@@ -47,8 +47,9 @@ Chaque service ne voit que ceux dont il a besoin : un conteneur compromis n'atte
 | `frontend-net` | frontend, backend | Relais `/api` : le frontend ne joint **que** le backend |
 | `backend-net` | backend, backend-internal, backend-migrate, backend-worker, agents-api, agents-worker, postgres, qdrant, ollama, mailpit, prometheus, postgres-exporter | Donnees, RAG, LLM, emails, collecte des metriques. `backend-internal` (routes internes des agents) n'est **que** sur ce reseau : ni le frontend ni Internet ne le joignent |
 | `monitoring-net` | prometheus, grafana, alertmanager, cadvisor, node-exporter, mailpit (dev) | Grafana ne joint que Prometheus ; Alertmanager envoie les alertes (Mailpit en dev) |
+| `webhooks-net` | webhook-gateway, agents-api | Entree des webhooks des sources (fermee par defaut, `docs/architecture/sources.md`) : elle ne joint **que** les agents |
 
-`backend`, `prometheus` et `mailpit` (dev) sont les seuls services sur deux reseaux (ce sont les ponts). Un nouveau service doit etre rattache au(x) reseau(x) des services qu'il appelle.
+`backend`, `agents-api`, `prometheus` et `mailpit` (dev) sont les seuls services sur deux reseaux (ce sont les ponts). Un nouveau service doit etre rattache au(x) reseau(x) des services qu'il appelle.
 
 ## Base de donnees
 Une seule instance PostgreSQL et une seule base (`POSTGRES_DB`), avec **un role et un schema par service** :
@@ -87,6 +88,7 @@ Contrat d'echange entre agents et backend : [docs/contrat-echange.md](docs/contr
 make test            # les 3 composants via leur cible Docker "test", + la base
 make test-backend    # ou un seul
 make test-db         # base PostgreSQL (journal d'audit) sur un PostgreSQL jetable
+make test-webhooks   # entree des webhooks : signature, adresses, limites (9 sources)
 ```
 **Tests Backend** : `make test-backend` cree automatiquement un PostgreSQL
 jetable sur un reseau Docker isole, initialise avec les scripts
