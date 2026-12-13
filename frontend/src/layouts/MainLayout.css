@@ -6,8 +6,15 @@
   width: 100%;
   min-height: 100vh;
   background:
-    radial-gradient(circle at 80% 0%, rgba(109, 40, 217, 0.12), transparent 50%),
+    radial-gradient(
+      circle at 80% 0%,
+      rgba(109, 40, 217, 0.12),
+      transparent 50%
+    ),
     var(--color-background);
+
+  background-size: 100% 100vh;
+  background-repeat: no-repeat;
   color: var(--color-text);
   font-family: var(--font-primary);
 }
