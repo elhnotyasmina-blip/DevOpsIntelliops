@@ -1,9 +1,0 @@
----
-# Collections epinglees : les versions livrees avec le paquet "ansible" 10.7.0,
-# celui qui accompagne ansible-core 2.17 (version de la VM de controle).
-# Installation : ansible-galaxy collection install -r requirements.yml -p collections
-collections:
-  - name: community.docker
-    version: 3.13.3
-  - name: community.general
-    version: 9.5.2
