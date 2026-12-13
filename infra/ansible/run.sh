@@ -24,7 +24,7 @@ verifier_coffre() {
     echo "(modele des cles : exemples/vault.example.yml)" >&2
     exit 1
   fi
-  if ! head -n 1 "$coffre" | grep -q '^\$ANSIBLE_VAULT;'; then
+  if ! head -n 1 "$coffre" | grep -q '^[$]ANSIBLE_VAULT;'; then
     echo "Erreur : $coffre n'est pas chiffre. Chiffre-le : ansible-vault encrypt --vault-id $1@prompt $coffre" >&2
     exit 1
   fi
