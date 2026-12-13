@@ -10,6 +10,7 @@ import CheckEmailPage from '../modules/auth/pages/CheckEmailPage';
 import ResetSuccessPage from '../modules/auth/pages/ResetSuccessPage';
 import DashboardPage from '../modules/dashboard/pages/DashboardPage';
 import IncidentsPage from '../modules/incidents/pages/IncidentsPage';
+import IncidentDetailsPage from '../modules/incidents/pages/IncidentDetailsPage';
 import ApprovalsPage from '../modules/approvals/pages/ApprovalsPage';
 //import WorkflowPage from '../modules/workflow/pages/WorkflowPage';
 //import RunbooksPage from '../modules/runbooks/pages/RunbooksPage';
@@ -37,6 +38,7 @@ function AppRouter() {
 
           <Route path="dashboard" element={<DashboardPage />} />
           <Route path="incidents" element={<IncidentsPage />} />
+          <Route path="incidents/:incidentId" element={<IncidentDetailsPage />} />
           <Route path="approvals" element={<ApprovalsPage />} />
           <Route path="notifications" element={<NotificationsPage />} />
 

@@ -1,5 +1,5 @@
-
 import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Bell,
   CheckCheck,
@@ -10,7 +10,6 @@ import {
   AlertCircle,
   Filter,
   ArrowUpRight,
-  X,
 } from 'lucide-react';
 import './NotificationsPage.css';
 
@@ -92,13 +91,13 @@ const initialNotifications: Notification[] = [
 const tabs: Tab[] = ['All', 'Unread', 'Critical', 'Approvals'];
 
 function NotificationsPage() {
+  const navigate = useNavigate();
+
   const [notifications, setNotifications] = useState(initialNotifications);
   const [activeTab, setActiveTab] = useState<Tab>('All');
   const [search, setSearch] = useState('');
   const [showFilters, setShowFilters] = useState(false);
   const [channelFilter, setChannelFilter] = useState<Channel>('All');
-  const [selectedNotification, setSelectedNotification] =
-    useState<Notification | null>(null);
 
   const unreadCount = notifications.filter((item) => !item.read).length;
 
@@ -111,6 +110,7 @@ function NotificationsPage() {
         (activeTab === 'Approvals' && item.category === 'Approval');
 
       const query = search.toLowerCase();
+
       const matchesSearch =
         item.title.toLowerCase().includes(query) ||
         item.message.toLowerCase().includes(query) ||
@@ -137,9 +137,10 @@ function NotificationsPage() {
     );
   };
 
+  // Redirect directly to the associated incident details page.
   const openDetails = (notification: Notification) => {
-    setSelectedNotification(notification);
     markAsRead(notification.id);
+    navigate(`/app/incidents/${notification.incident}`);
   };
 
   const categoryIcon = (category: NotificationCategory) => {
@@ -235,10 +236,9 @@ function NotificationsPage() {
       <div className="notifications-list-header">
         <div>
           <h2>Recent activity</h2>
-          <span>
-            {filteredNotifications.length} notifications
-          </span>
+          <span>{filteredNotifications.length} notifications</span>
         </div>
+
         <span className="unread-counter">
           {unreadCount} unread
         </span>
@@ -257,13 +257,16 @@ function NotificationsPage() {
               key={notification.id}
               className={`notification-row ${!notification.read ? 'unread' : ''}`}
             >
-              <div className={`notification-category-icon ${notification.category.toLowerCase()}`}>
+              <div
+                className={`notification-category-icon ${notification.category.toLowerCase()}`}
+              >
                 {categoryIcon(notification.category)}
               </div>
 
               <div className="notification-content">
                 <div className="notification-title-row">
                   <h3>{notification.title}</h3>
+
                   {!notification.read && (
                     <span className="unread-dot" title="Unread" />
                   )}
@@ -274,6 +277,7 @@ function NotificationsPage() {
                 <div className="notification-meta">
                   <span>{notification.date}</span>
                   <span className="meta-separator">·</span>
+
                   <button
                     className="notification-incident-link"
                     onClick={() => openDetails(notification)}
@@ -284,7 +288,9 @@ function NotificationsPage() {
               </div>
 
               <div className="notification-row-actions">
-                <span className={`criticality-badge ${notification.criticality.toLowerCase()}`}>
+                <span
+                  className={`criticality-badge ${notification.criticality.toLowerCase()}`}
+                >
                   {notification.criticality}
                 </span>
 
@@ -299,7 +305,8 @@ function NotificationsPage() {
 
                 <button
                   className="notification-details-button"
-                  aria-label={`Open ${notification.title}`}
+                  aria-label={`Open incident ${notification.incident}`}
+                  title={`Open incident ${notification.incident}`}
                   onClick={() => openDetails(notification)}
                 >
                   <ArrowUpRight size={18} />
@@ -309,59 +316,6 @@ function NotificationsPage() {
           ))
         )}
       </div>
-
-      {selectedNotification && (
-        <div
-          className="notification-modal-overlay"
-          onClick={() => setSelectedNotification(null)}
-        >
-          <section
-            className="notification-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="notification-modal-title"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="notification-modal-header">
-              <div>
-                <span>NOTIFICATION DETAILS</span>
-                <h2 id="notification-modal-title">
-                  {selectedNotification.title}
-                </h2>
-              </div>
-              <button
-                className="notification-modal-close"
-                aria-label="Close details"
-                onClick={() => setSelectedNotification(null)}
-              >
-                <X />
-              </button>
-            </div>
-
-            <p className="notification-modal-message">
-              {selectedNotification.message}
-            </p>
-
-            <div className="notification-details-grid">
-              <div><span>Notification ID</span><strong>{selectedNotification.id}</strong></div>
-              <div><span>Incident</span><strong>{selectedNotification.incident}</strong></div>
-              <div><span>Category</span><strong>{selectedNotification.category}</strong></div>
-              <div><span>Criticality</span><strong>{selectedNotification.criticality}</strong></div>
-              <div><span>Channel</span><strong>{selectedNotification.channel}</strong></div>
-              <div><span>Date</span><strong>{selectedNotification.date}</strong></div>
-            </div>
-
-            <div className="notification-modal-footer">
-              <span className="read-confirmation">
-                <CheckCheck size={16} /> Notification marked as read
-              </span>
-              <button onClick={() => setSelectedNotification(null)}>
-                Close
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
     </section>
   );
 }

@@ -1,0 +1,260 @@
+.incident-details-page {
+  width: 100%;
+  min-height: 100%;
+  padding: 32px;
+  color: #f4f4f5;
+}
+
+.incident-back-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 28px;
+  padding: 9px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 9px;
+  background: #1a1a24;
+  color: #d4d4d8;
+  font-size: 13px;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.incident-back-button:hover {
+  border-color: #8b5cf6;
+  color: #c4b5fd;
+}
+
+.incident-details-header {
+  margin-bottom: 28px;
+}
+
+.incident-details-id {
+  margin-top: 18px;
+  color: #a78bfa;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+
+.incident-details-header h1 {
+  margin: 9px 0;
+  color: #fafafa;
+  font-size: 27px;
+  font-weight: 700;
+}
+
+.incident-details-header p,
+.incident-details-card-heading p {
+  margin: 0;
+  color: #a1a1aa;
+  font-size: 13px;
+}
+
+.incident-details-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 20px;
+  align-items: start;
+}
+
+.incident-details-main-card,
+.incident-details-side-card {
+  padding: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 14px;
+  background: #1a1a24;
+}
+
+.incident-details-card-heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.incident-details-card-heading h2,
+.incident-details-side-card h2 {
+  margin: 0 0 6px;
+  color: #f4f4f5;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.incident-severity-icon {
+  display: flex;
+  width: 42px;
+  height: 42px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 11px;
+}
+
+.incident-severity-icon.critical {
+  background: rgba(239, 68, 68, 0.13);
+  color: #f87171;
+}
+
+.incident-severity-icon.high {
+  background: rgba(249, 115, 22, 0.13);
+  color: #fb923c;
+}
+
+.incident-severity-icon.medium {
+  background: rgba(234, 179, 8, 0.13);
+  color: #facc15;
+}
+
+.incident-severity-icon.low {
+  background: rgba(34, 197, 94, 0.13);
+  color: #4ade80;
+}
+
+.incident-details-description {
+  padding: 22px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.incident-details-description span,
+.incident-details-grid span,
+.incident-detail-info-item span {
+  display: block;
+  margin-bottom: 8px;
+  color: #a1a1aa;
+  font-size: 12px;
+}
+
+.incident-details-description p {
+  margin: 0;
+  color: #e4e4e7;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.incident-details-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  padding-top: 24px;
+}
+
+.incident-details-grid strong,
+.incident-detail-info-item strong {
+  color: #e4e4e7;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.incident-severity-badge {
+  display: inline-flex;
+  width: fit-content;
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 12px !important;
+}
+
+.incident-severity-badge.critical {
+  background: rgba(239, 68, 68, 0.13);
+  color: #f87171;
+}
+
+.incident-severity-badge.high {
+  background: rgba(249, 115, 22, 0.13);
+  color: #fb923c;
+}
+
+.incident-severity-badge.medium {
+  background: rgba(234, 179, 8, 0.13);
+  color: #facc15;
+}
+
+.incident-severity-badge.low {
+  background: rgba(34, 197, 94, 0.13);
+  color: #4ade80;
+}
+
+.incident-details-side-card h2 {
+  margin-bottom: 24px;
+}
+
+.incident-detail-info-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 22px;
+  color: #a78bfa;
+}
+
+.incident-detail-info-item div {
+  min-width: 0;
+}
+
+.incident-detail-info-item span {
+  margin-bottom: 5px;
+}
+
+.incident-details-agent-button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  margin-top: 8px;
+  padding: 12px;
+  border: 0;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #6d28d9, #8b5cf6);
+  color: white;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.incident-details-agent-button:hover {
+  filter: brightness(1.15);
+  transform: translateY(-1px);
+}
+
+.incident-details-not-found {
+  padding: 40px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 14px;
+  background: #1a1a24;
+}
+
+.incident-details-not-found h2 {
+  margin-top: 0;
+  color: #f4f4f5;
+}
+
+.incident-details-not-found p {
+  color: #a1a1aa;
+}
+
+@media (max-width: 900px) {
+  .incident-details-overview {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .incident-details-page {
+    padding: 20px 14px;
+  }
+
+  .incident-details-header h1 {
+    font-size: 21px;
+  }
+
+  .incident-details-main-card,
+  .incident-details-side-card {
+    padding: 18px;
+  }
+
+  .incident-details-grid {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+}
