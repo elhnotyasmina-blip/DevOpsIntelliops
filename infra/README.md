@@ -9,7 +9,7 @@ Même architecture logique (4 VM : app, data, monitoring, llm) en local (VMware 
 |---|---|---|
 | `terraform/local/` | Crée les 4 VM sur VMware Workstation via vmrest | en cours |
 | `terraform/aws/` | Même contrat de sortie, autre fournisseur | à venir |
-| `ansible/` | Couche machines (`bootstrap`, `base`, `docker`) et couche environnement (`deploy`, `staging` et `prod`) : voir `docs/ANSIBLE.md` | écrit, non exécuté |
+| `ansible/` | Rôles par fonction, inventaires `staging` et `prod` | à venir |
 | `docs/` | Fiche des pièges connus Terraform + VMware | à lire avant de commencer |
 
 ## Prérequis (une seule fois, sur le PC hôte)
@@ -42,31 +42,6 @@ cp terraform.tfvars.example terraform.tfvars   # puis compléter les valeurs
 ```bash
 terraform providers lock -platform=linux_amd64 -platform=windows_amd64
 ```
-
-## Après l'apply : allumer les VM et relever leur IP DHCP
-
-Le provider crée les VM **éteintes** et ne sait pas les allumer (aucun attribut d'alimentation, voir la fiche des pièges, règle 6 et T7). Avant le bootstrap Ansible, sur le **PC hôte Windows** :
-
-1. **Allumer** les 4 VM : dans Workstation, ou en ligne de commande (`vmrun` est installé avec Workstation) :
-   ```powershell
-   vmrun -T ws start "C:\...\Virtual Machines\vm-app\vm-app.vmx" nogui
-   ```
-2. **Relever l'IP DHCP** de chaque VM (nécessite `open-vm-tools` dans la VM modèle) :
-   ```powershell
-   vmrun -T ws getGuestIPAddress "C:\...\Virtual Machines\vm-app\vm-app.vmx" -wait
-   ```
-3. Reporter ces IP dans `ansible/inventories/bootstrap/hosts.yml` (modèle : `ansible/exemples/hosts.bootstrap.example.yml`), puis suivre `docs/ANSIBLE.md`.
-
-Ces deux commandes sont **à valider au test T9**. Si l'API vmrest permet aussi d'allumer et de lire l'IP (endpoints à vérifier dans sa documentation), cette étape pourra être automatisée depuis la VM de contrôle.
-
-## Détruire puis recréer
-
-Les VM gardent des **noms fixes** (`vm-app`, `vm-data`…), car Ansible s'en sert (groupes, `/etc/hosts`). Contrepartie : après un `./tf.sh destroy`, vmrest peut garder une **entrée fantôme**, et le nouvel `apply` échoue avec « The virtual machine already exists » (pièges P7 et P14).
-
-1. `./tf.sh destroy`
-2. **Redémarrer vmrest** sur le PC hôte, puis recréer le portproxy (dans cet ordre, piège P5).
-3. Vérifier que la liste est propre : `curl -u UTILISATEUR http://IP_HOTE_VMNET8:8697/api/vms`.
-4. `./tf.sh plan`, puis `./tf.sh apply`.
 
 ## Règles
 
