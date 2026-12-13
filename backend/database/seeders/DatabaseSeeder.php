@@ -2,7 +2,6 @@
 
 namespace Database\Seeders;
 
-use App\Modules\Notifications\Database\Seeders\NotificationRulesSeeder;
 use App\Modules\Sources\Database\Seeders\SourcesSeeder;
 use App\Modules\Users\Database\Seeders\UsersSeeder;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
@@ -27,7 +26,6 @@ class DatabaseSeeder extends Seeder
         $this->call([
             UsersSeeder::class,
             SourcesSeeder::class,
-            NotificationRulesSeeder::class,
         ]);
     }
 }

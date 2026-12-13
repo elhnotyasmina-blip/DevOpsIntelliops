@@ -43,6 +43,12 @@ deptrac:
           ],
       }
 
+    - {
+        name: AuditContracts,
+        collectors:
+          [{ type: directory, value: "app/Modules/Audit/Contracts/.*" }],
+      }
+
     # --- reste de chaque module (privé)
     - {
         name: Sources,
@@ -79,10 +85,15 @@ deptrac:
             },
           ],
       }
-    # Consultation du journal d'audit (lecture seule) : aucun autre module ne l'utilise
+    # Parametres > IA : etat des agents, fournisseur du LLM, test du LLM
+    - {
+        name: Agents,
+        collectors: [{ type: directory, value: "app/Modules/Agents/.*" }],
+      }
+    # Consultation du journal d'audit (lecture seule) : acces externe uniquement via Contracts/
     - {
         name: Audit,
-        collectors: [{ type: directory, value: "app/Modules/Audit/.*" }],
+        collectors: [{ type: directory, value: "app/Modules/Audit/(?!Contracts/).*" }],
       }
 
   ruleset:
@@ -91,9 +102,11 @@ deptrac:
     IncidentsContracts: [Shared, UsersContracts]
     NotificationsContracts: [Shared]
     UsersContracts: [Shared]
-    Users: [Shared, UsersContracts]
+    AuditContracts: [Shared]
+    Users: [Shared, UsersContracts, IncidentsContracts, AuditContracts]
     Sources: [Shared, SourcesContracts, UsersContracts]
     Incidents: [Shared, IncidentsContracts, SourcesContracts, UsersContracts]
     Notifications:
       [Shared, NotificationsContracts, IncidentsContracts, UsersContracts]
-    Audit: [Shared, UsersContracts]
+    Audit: [Shared, UsersContracts, AuditContracts]
+    Agents: [Shared, UsersContracts]

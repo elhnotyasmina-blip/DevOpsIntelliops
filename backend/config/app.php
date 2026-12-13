@@ -88,6 +88,7 @@ return [
     'url' => env('APP_URL', 'http://localhost'),
     'frontend_url' => env('FRONTEND_URL', 'http://localhost:5173'),
     'frontend_reset_path' => env('FRONTEND_RESET_PATH', '/reset-password'),
+    'frontend_activation_path' => env('FRONTEND_ACTIVATION_PATH', '/activate-account'),
 
     /*
     |--------------------------------------------------------------------------

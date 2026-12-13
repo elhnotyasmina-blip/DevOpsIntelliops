@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\Agents\Providers\AgentsServiceProvider;
 use App\Modules\Audit\Providers\AuditServiceProvider;
 use App\Modules\Incidents\Providers\IncidentsServiceProvider;
 use App\Modules\Notifications\Providers\NotificationsServiceProvider;
@@ -16,4 +17,5 @@ return [
     IncidentsServiceProvider::class,
     NotificationsServiceProvider::class,
     AuditServiceProvider::class,
+    AgentsServiceProvider::class,
 ];

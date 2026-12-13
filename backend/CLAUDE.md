@@ -6,7 +6,7 @@ dépendance non choisie) et **ne jamais exécuter de script téléchargé** (`cu
 
 ## Architecture
 
-- Un module par domaine : `app/Modules/{Users,Sources,Incidents,Notifications,Audit}`.
+- Un module par domaine : `app/Modules/{Users,Sources,Incidents,Notifications,Audit,Agents}`.
   Un module n'utilise d'un autre module que son dossier `Contracts/` (et `Users/Enums`) :
   vérifié par Deptrac (`deptrac.yaml`).
 - Noyau partagé : `app/Shared` (sécurité des agents, journal d'audit, enums communs).

@@ -12,7 +12,7 @@ def composant_valide() -> dict[str, Any]:
         "id": "backend",
         "name": "API de l'application",
         "critical": True,
-        "incident_type": "backend",
+        "incident_type": "BACKEND",
         "depends_on": ["postgres"],
         "aliases": ["api"],
     }
@@ -24,7 +24,7 @@ def catalogue_valide(composant_valide: dict[str, Any]) -> dict[str, Any]:
         "id": "postgres",
         "name": "Base de données",
         "critical": True,
-        "incident_type": "infrastructure",
+        "incident_type": "INFRASTRUCTURE",
         "aliases": ["db"],
     }
     return {"version": 1, "components": [composant_valide, postgres]}

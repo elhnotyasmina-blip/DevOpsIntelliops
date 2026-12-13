@@ -1,4 +1,4 @@
-"""Contrat Event : listes fermées de valeurs """
+"""Contrat Event : listes fermées de valeurs"""
 
 import pytest
 
@@ -42,11 +42,11 @@ def test_gravites_autorisees() -> None:
         "HIGH",
         "CRITICAL",
         "UNKNOWN",
-}
+    }
 
 
 def test_environnements_autorises() -> None:
-        assert {e.value for e in Environment} == {
+    assert {e.value for e in Environment} == {
         "DEVELOPMENT",
         "TEST",
         "STAGING",

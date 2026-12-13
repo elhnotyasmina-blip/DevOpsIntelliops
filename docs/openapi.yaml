@@ -1,4 +1,4 @@
-﻿openapi: 3.1.0
+openapi: 3.1.0
 
 info:
   title: IntelliOps API
@@ -20,6 +20,8 @@ servers:
 tags:
   - name: Authentication
     description: User authentication and password management
+  - name: Users
+    description: User account management. ADMIN only.
   - name: Audit
     description: >
       Audit log consultation. ADMIN only (gate view-audit), READ ONLY: there is no
@@ -38,8 +40,10 @@ tags:
   - name: Settings
     description: >
       Settings screen. "My account" (/users/me): every logged-in user, even without a role,
-      changes only their own name and password. Sources and notification rules: readable by
-      every user with a role, managed by ADMIN only (403 otherwise). User management is NOT
+      changes only their own name and password. Sources: readable by every user with a role,
+      managed by ADMIN only (403 otherwise). AI (/settings/ai): read-only for every user with a
+      role; ADMIN chooses only the LLM provider (OLLAMA or OPENAI, password asked again).
+      No notification rules: agent 3 chooses channels itself. User management is NOT
       here (separate page, separate API). Secrets, security rules and fixed lists are never
       settings: they live in the server .env or in the code. Every change is recorded in the
       audit log, in the same transaction (no change without its audit line). All fixed values
@@ -47,8 +51,23 @@ tags:
   - name: Meta
     description: >
       Shared information for building screens. FRONTEND: fill every drop-down (roles, incident
-      types, severities, channels, source types) from GET /api/v1/meta/enums, never from a
+      types, severities, channels, source types, service statuses, LLM providers) from GET /api/v1/meta/enums, never from a
       hard-coded list.
+  - name: Events
+    description: >
+      Read-only consultation of collected events. Active ADMIN accounts only.
+      IT members access relevant events through incidents in their own space.
+      Raw payloads and storage references are not exposed.
+      Fixed values are UPPERCASE; dates are UTC with Z.
+
+  - name: Approvals
+    description: >
+      Human approval management for sensitive actions.
+      ADMIN can consult all approvals but cannot decide.
+      IT users can consult and decide approvals in their own incident domain.
+      Only pending, non-expired approvals can be decided.
+      Every decision is recorded in the audit log in the same transaction.
+      Fixed values are UPPERCASE and timestamps are UTC with Z.
   - name: Internal (agents)
     description: >
       Routes called by the Python agents (exchange contract, docs/contrat-echange.md).
@@ -73,6 +92,567 @@ paths:
           description: CSRF cookies initialized successfully.
         '500':
           $ref: '#/components/responses/InternalServerError'
+  /api/v1/users:
+    get:
+      tags:
+        - Users
+      summary: List users
+      operationId: listUsers
+      description: >
+        Returns a paginated list of users. ADMIN only.
+        Supports case-insensitive search by name or email,
+        filtering by role and status, and sorting.
+        Global counts are independent of the applied filters.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: search
+          in: query
+          description: Case-insensitive search by name or email.
+          schema:
+            type: string
+            maxLength: 255
+        - name: role
+          in: query
+          description: Filter by role. NONE selects users without a role.
+          schema:
+            type: string
+            enum: [ADMIN, BACKEND, FRONTEND, DEVOPS, SECURITY, SYSADMIN, AI, NONE]
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/UserStatus'
+        - name: sort_by
+          in: query
+          description: Users who have never logged in appear last when sorting by last_login_at.
+          schema:
+            type: string
+            enum: [name, created_at, last_login_at]
+            default: created_at
+        - name: sort_direction
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - name: per_page
+          in: query
+          schema:
+            type: integer
+            enum: [10, 25, 50]
+            default: 10
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+            default: 1
+      responses:
+        '200':
+          description: Users retrieved successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      tags:
+        - Users
+      summary: Invite a new user
+      operationId: inviteUser
+      description: >
+        ADMIN only. Creates a PENDING account and generates
+        a single-use invitation token valid for 24 hours.
+        Only the token hash is stored in the database.
+        The invitation email is sent after the transaction.
+        If email delivery fails with a transport error,
+        the account remains PENDING and invitation_sent is false.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserInvitationRequest'
+      responses:
+        '201':
+          description: User created, with invitation delivery status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserInvitationResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/users/export:
+    get:
+      tags: [Users]
+      summary: Export users as CSV
+      operationId: exportUsers
+      description: |
+        Restricted to active administrators.
+
+        Exports all users matching the supplied search and filters,
+        using the same sorting rules as the users list.
+        Pagination parameters are ignored.
+
+        The CSV contains eight columns: ID, Full name, Email, Role,
+        Status, Created at, Activated at and Last login.
+
+        The file uses UTF-8 with BOM, comma-separated fields and
+        CRLF line endings. Dates use UTC ISO 8601 format.
+        Missing roles and dates are represented by empty cells.
+
+        User-controlled text is protected against spreadsheet
+        formula injection. Passwords and authentication tokens
+        are never exported.
+
+        The export request is audited before streaming begins.
+        If audit recording fails, the download is refused.
+
+        Rate limited to 10 requests per minute.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: search
+          in: query
+          description: Case-insensitive search by name or email.
+          schema:
+            type: string
+            maxLength: 255
+        - name: role
+          in: query
+          description: Filter by role. NONE selects users without a role.
+          schema:
+            type: string
+            enum:
+              - ADMIN
+              - BACKEND
+              - FRONTEND
+              - DEVOPS
+              - SECURITY
+              - SYSADMIN
+              - AI
+              - NONE
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/UserStatus'
+        - name: sort_by
+          in: query
+          schema:
+            type: string
+            enum: [name, created_at, last_login_at]
+            default: created_at
+        - name: sort_direction
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+      responses:
+        '200':
+          description: |
+            CSV download. If no users match the filters,
+            the file contains only the header row.
+          headers:
+            Content-Disposition:
+              description: Attachment with a timestamped CSV filename.
+              schema:
+                type: string
+              example: 'attachment; filename=intelliops-users-2026-12-06_17-00-00.csv'
+            Cache-Control:
+              schema:
+                type: string
+              example: 'no-store, private'
+            X-Content-Type-Options:
+              schema:
+                type: string
+              example: nosniff
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                ID,Full name,Email,Role,Status,Created at,Activated at,Last login
+                1,Example User,user@example.com,BACKEND,ACTIVE,2026-12-01T10:00:00Z,2026-12-01T11:00:00Z,
+        '401':
+          description: Authentication required or account not active.
+        '403':
+          description: Administrator privileges required.
+        '422':
+          description: Invalid search, filter or sorting parameters.
+        '429':
+          description: Export rate limit exceeded.
+        '500':
+          description: Internal server error, including audit failure before streaming.
+
+  /api/v1/users/{user}:
+    get:
+      tags:
+        - Users
+      summary: Get user details
+      operationId: showUser
+      description: >
+        Returns detailed account information for a specific user.
+        ADMIN only, including when accessing one's own account.
+        Personal profile access is provided separately by /api/v1/users/me.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: user
+          in: path
+          required: true
+          description: User identifier.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: User details retrieved successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDetailResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/UserNotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    patch:
+      tags:
+        - Users
+      summary: Update a user
+      operationId: updateUser
+      description: >
+        ADMIN only. Updates the name, email or role of a user.
+        All editable fields are optional.
+        Administrators cannot change their own role.
+        Email changes are allowed only for accounts that have never
+        been activated.
+        Changing a PENDING account email invalidates the previous
+        invitation and generates a new one.
+        Role changes invalidate stored sessions.
+        Actual changes are recorded in the audit journal.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: user
+          in: path
+          required: true
+          description: User identifier.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserUpdateRequest'
+      responses:
+        '200':
+          description: User updated successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserUpdateResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/UserNotFound'
+        '409':
+          description: Email change is not allowed for an activated account.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '419':
+          description: CSRF token mismatch.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '422':
+          description: Invalid input or duplicate email.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, errors]
+                properties:
+                  message:
+                    type: string
+                  errors:
+                    type: object
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/users/{user}/deactivate:
+    post:
+      tags:
+        - Users
+      summary: Deactivate a user account
+      operationId: deactivateUser
+      description: >
+        Administrator only. Deactivates an active account,
+        invalidates existing sessions and password reset tokens,
+        and preserves account information.
+        Administrators cannot deactivate their own account.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: user
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: User deactivated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDeactivationResponse'
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Forbidden or self-deactivation attempted
+        '404':
+          description: User not found
+        '409':
+          description: Only active accounts can be deactivated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '419':
+          description: CSRF token mismatch
+        '500':
+          description: Internal server error
+
+  /api/v1/users/{user}/reactivate:
+    post:
+      tags:
+        - Users
+      summary: Reactivate a user account
+      operationId: reactivateUser
+      description: >
+        Administrator only. Previously activated accounts become ACTIVE.
+        Never activated accounts become PENDING and receive a new
+        invitation valid for 24 hours. If email delivery fails,
+        the account remains PENDING.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: user
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: User reactivated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserReactivationResponse'
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Forbidden
+        '404':
+          description: User not found
+        '409':
+          description: Only inactive accounts can be reactivated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '419':
+          description: CSRF token mismatch
+        '429':
+          description: Too many requests
+        '500':
+          description: Internal server error
+
+  /api/v1/users/{user}/activity:
+    get:
+      tags: [Users]
+      operationId: getUserActivity
+      summary: Get user activity statistics and account history
+      description: |
+        Restricted to active administrators.
+        Returns approval decision statistics and a paginated account history
+        for an existing user, regardless of the target account status.
+
+        Periods are rolling UTC date ranges. The all period has no lower
+        date boundary and covers available retained records.
+
+        Account history includes attributable authentication and account
+        lifecycle actions. Administrative actions are attributed to the
+        target account rather than the administrator's own account.
+
+        Every successful consultation is audited, including subsequent pages.
+        If audit recording fails, the activity data is not disclosed.
+
+        Incident update statistics are currently unavailable and returned
+        as null, not zero.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: user
+          in: path
+          required: true
+          description: User identifier.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: period
+          in: query
+          description: Rolling activity period.
+          schema:
+            type: string
+            enum: [7d, 30d, 90d, all]
+            default: 30d
+        - name: per_page
+          in: query
+          description: Maximum number of account history entries per page.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: cursor
+          in: query
+          description: |
+            Opaque pagination cursor returned by the previous response.
+            Keep the same user, period and page size when navigating.
+          schema:
+            type: string
+            maxLength: 512
+      responses:
+        '200':
+          description: User activity retrieved successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserActivityResponse'
+        '401':
+          description: Authentication required or account is not active.
+        '403':
+          description: Administrator privileges required.
+        '404':
+          description: User not found.
+        '422':
+          description: Invalid period, page size or pagination cursor.
+        '500':
+          description: Internal server error, including audit recording failure.
+
+  /api/v1/users/{user}/send-password-reset:
+    post:
+      tags:
+        - Users
+      summary: Send a password reset link to a user
+      operationId: sendUserPasswordReset
+      description: >
+        Administrator only. Sends a password reset link to an active
+        account using the existing password broker.
+        The current password and sessions remain unchanged until
+        the password is successfully reset.
+        The token is single-use and expires after 60 minutes
+        with the default configuration.
+        Repeated requests are rate limited.
+        If email transport fails, the token remains subject
+        to the configured password reset throttle.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: user
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: Password reset link sent successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPasswordResetResponse'
+              example:
+                message: Password reset link sent successfully.
+                reset_link_sent: true
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Forbidden
+        '404':
+          description: User not found
+        '409':
+          description: Only active accounts can receive password reset links
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '419':
+          description: CSRF token mismatch
+        '429':
+          description: Too many requests or password reset throttle reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '503':
+          description: Password reset email transport unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPasswordResetResponse'
+              example:
+                message: The password reset email could not be sent.
+                reset_link_sent: false
+        '500':
+          $ref: '#/components/responses/InternalServerError'
 
   /api/v1/users/login:
     post:
@@ -81,7 +661,10 @@ paths:
       summary: Authenticate a user
       operationId: login
       description: >
-        Authenticates a user using email and password.
+        Authenticates an ACTIVE user using email and password.
+        PENDING and INACTIVE accounts cannot log in.
+        Successful login updates last_login_at and records an audit entry.
+        The session identifier is regenerated and the previous one is destroyed.
         Requires an initialized stateful session.
         Rate limit: 5 requests per minute.
       security:
@@ -100,7 +683,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/LoginResponse'
         '401':
-          description: Invalid credentials.
+          description: Invalid credentials or account not ACTIVE.
           content:
             application/json:
               schema:
@@ -126,7 +709,7 @@ paths:
       operationId: logout
       description: >
         Invalidates the current session and regenerates
-        the CSRF token.
+        the CSRF token. Requires an ACTIVE account.
       security:
         - sessionCookie: []
           csrfToken: []
@@ -154,6 +737,10 @@ paths:
         - Authentication
       summary: Get the authenticated user
       operationId: getCurrentUser
+      description: >
+        Returns the authenticated ACTIVE user's profile.
+        PENDING and INACTIVE accounts are refused with HTTP 401.
+        Administrative account fields are not exposed.
       security:
         - sessionCookie: []
       responses:
@@ -173,7 +760,7 @@ paths:
       summary: Change my name (My account)
       operationId: updateMyProfile
       description: >
-        Any logged-in user, even without a role. Only the name can change: sending email or
+        Any authenticated ACTIVE user, even without a role. Only the name can change: sending email or
         role is refused (422), they are managed by the administrator. Leading and trailing
         spaces are removed. Recorded as PROFILE_UPDATED (before / after).
       security:
@@ -209,8 +796,11 @@ paths:
       operationId: updateMyPassword
       description: >
         The current password is required (a stolen session is not enough to take the account).
+        Requires an ACTIVE account.
         On success, the user's OTHER sessions are closed; the current one stays open with a new
-        session id. Recorded as PASSWORD_CHANGED; a wrong current password is recorded as
+        session id, and the previous session identifier is destroyed.
+        Existing password reset tokens are invalidated.
+        Recorded as PASSWORD_CHANGED; a wrong current password is recorded as
         PASSWORD_CHANGE_FAILED (never with any password). Rate limit: 5 requests per minute.
       security:
         - sessionCookie: []
@@ -451,157 +1041,295 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
-  /api/v1/notifications/rules:
+  /api/v1/events:
     get:
       tags:
-        - Settings
-      summary: List the notification rules
-      operationId: listNotificationRules
+        - Events
+      summary: List collected events
+      operationId: listEvents
       description: >
-        Who is notified, on which channel, from which severity. The administrator decides for
-        everyone (no personal preferences). Any user with a role (403 without a role): members
-        see why and how they are notified. Rules for all types (incident_type null) come first.
-        Filter incident_type=PIPELINE returns the rules that apply to PIPELINE incidents,
-        including the rules for all types.
+        Returns a paginated list of collected events from all sources.
+        Active ADMIN accounts only. Filters can be combined.
+        Search is case-insensitive and treats SQL wildcard characters as literal text.
+        Date filters apply to occurred_at and both boundaries are inclusive.
+        By default, events are sorted by collected_at descending.
+        Equal sort values are ordered by id in the same direction.
+        Severity sorting uses INFO, LOW, MEDIUM, HIGH, CRITICAL.
+        Historical events remain visible when their source is inactive.
+        FRONTEND: render event messages as untrusted text, never as HTML.
       security:
         - sessionCookie: []
       parameters:
-        - name: incident_type
+        - name: search
+          in: query
+          description: Search by message, component or external_id.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 255
+        - name: source_type
           in: query
           schema:
-            $ref: '#/components/schemas/IncidentType'
-        - name: channel
+            $ref: '#/components/schemas/SourceType'
+        - name: severity
           in: query
           schema:
-            $ref: '#/components/schemas/Channel'
-        - name: is_active
+            $ref: '#/components/schemas/Severity'
+        - name: status
           in: query
           schema:
-            type: boolean
+            $ref: '#/components/schemas/EventProcessingStatus'
+        - name: source_status
+          in: query
+          schema:
+            $ref: '#/components/schemas/EventSourceStatus'
+        - name: event_type
+          in: query
+          schema:
+            $ref: '#/components/schemas/CollectedEventType'
+        - name: environment
+          in: query
+          schema:
+            $ref: '#/components/schemas/EventEnvironment'
+        - name: from
+          in: query
+          description: Inclusive lower occurrence date in UTC, with second precision.
+          schema:
+            type: string
+            format: date-time
+            pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+          example: '2026-12-01T00:00:00Z'
+        - name: to
+          in: query
+          description: Inclusive upper occurrence date. Must not precede from.
+          schema:
+            type: string
+            format: date-time
+            pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+          example: '2026-12-08T23:59:59Z'
+        - name: sort_by
+          in: query
+          schema:
+            type: string
+            enum: [occurred_at, collected_at, severity]
+            default: collected_at
+        - name: sort_direction
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+            default: 1
+        - name: per_page
+          in: query
+          schema:
+            type: integer
+            enum: [10, 25, 50]
+            default: 25
       responses:
         '200':
-          description: The rules.
+          description: Paginated events, including an empty list when no event matches.
           content:
             application/json:
               schema:
-                type: object
-                required: [data]
-                properties:
-                  data:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/NotificationRule'
+                $ref: '#/components/schemas/EventListResponse'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '422':
-          $ref: '#/components/responses/ValidationFailed'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-    post:
-      tags:
-        - Settings
-      summary: Create a notification rule (ADMIN)
-      operationId: createNotificationRule
-      description: >
-        "Incidents of this type (or of all types), from this severity, sent on this channel".
-        One rule per incident type (all types counts as one) and channel: a duplicate is
-        refused (422 on channel), update the existing rule instead. Active by default.
-        Recorded as NOTIFICATION_RULE_CREATED.
-      security:
-        - sessionCookie: []
-          csrfToken: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/NotificationRuleCreateRequest'
-      responses:
-        '201':
-          description: Rule created.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/NotificationRuleResponse'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '419':
-          $ref: '#/components/responses/CsrfTokenMismatch'
         '422':
           $ref: '#/components/responses/ValidationFailed'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
-  /api/v1/notifications/rules/{id}:
-    parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: integer
-          format: int64
-    patch:
+  /api/v1/events/{event}:
+    get:
       tags:
-        - Settings
-      summary: Update a notification rule (ADMIN)
-      operationId: updateNotificationRule
+        - Events
+      summary: Get event details
+      operationId: getEvent
       description: >
-        Only the fields sent change; the result must not duplicate another rule (422).
-        Recorded as NOTIFICATION_RULE_UPDATED with only the changed fields (before / after).
+        Returns one collected event with additional technical information.
+        Active ADMIN accounts only. The identifier is the internal numeric id,
+        not external_id or origin_id.
+        Raw payloads and raw_ref are never returned by this endpoint.
       security:
         - sessionCookie: []
-          csrfToken: []
+      parameters:
+        - name: event
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: Event details.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventDetailResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/settings/ai:
+    get:
+      tags:
+        - Settings
+      summary: AI settings (read-only)
+      operationId: getAiSettings
+      description: >
+        What the AI really runs, asked to the agents at each call (the backend keeps no copy):
+        model, thresholds, agents version, plus the locked policies of the backend, and the LLM
+        provider chosen by ADMIN (llm.selected_provider, the only editable AI setting:
+        PUT /api/v1/settings/ai/llm-provider). The LLM address, model and key are in the
+        server .env; the thresholds are in the agents' configuration (changed by the AI team
+        through a merge request). Any user with a role (403 otherwise). Not audited (read only).
+        If the agents do not answer, agents.status is OFFLINE and their fields are null; if
+        their answer breaks the contract, INVALID and nothing of it is shown.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Current AI settings.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiSettingsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/settings/ai/llm-provider:
+    put:
+      tags:
+        - Settings
+      summary: Choose where the analyses go, OLLAMA or OPENAI (ADMIN)
+      operationId: updateLlmProvider
+      description: >
+        OPENAI sends the logs and incidents to the Internet: the change is controlled.
+        The admin's current password is asked again (422 and LLM_PROVIDER_CHANGE_FAILED if wrong).
+        OPENAI is accepted only if the agents report it ready in available_providers
+        (409 otherwise, also recorded): every analysis would fail. Going back to OLLAMA is
+        always possible. Closed list, no address. 5 attempts per minute. Recorded as
+        LLM_PROVIDER_CHANGED with before / after. Agent 2 reads the choice before each
+        analysis (GET /api/v1/internal/settings/llm).
+      security:
+        - sessionCookie: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/NotificationRuleUpdateRequest'
+              $ref: '#/components/schemas/LlmProviderUpdateRequest'
       responses:
         '200':
-          description: Rule updated.
+          description: The provider now used for the next analyses.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/NotificationRuleResponse'
+                $ref: '#/components/schemas/LlmProviderResponse'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The agents do not have this provider ready (or do not answer).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                message: 'This provider is not configured in the agents: analyses would fail.'
         '419':
           $ref: '#/components/responses/CsrfTokenMismatch'
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
-    delete:
+
+  /api/v1/internal/settings/llm:
+    get:
       tags:
-        - Settings
-      summary: Delete a notification rule (ADMIN)
-      operationId: deleteNotificationRule
+        - Internal (agents)
+      summary: LLM provider chosen by the admin (agent 2)
+      operationId: internalGetLlmProvider
       description: >
-        Real deletion; the audit log keeps the content of the deleted rule
-        (NOTIFICATION_RULE_DELETED). To stop a rule for a while, set is_active=false instead.
+        Agent 2 reads it before each analysis. Never an address nor a key (they stay in the
+        agents' .env). If agent 2 cannot read it, it must use OLLAMA (data stays inside).
+        Scope settings:read. Not audited (read only).
       security:
-        - sessionCookie: []
-          csrfToken: []
+        - agentToken: [settings:read]
       responses:
-        '204':
-          description: Rule deleted.
+        '200':
+          description: The chosen provider.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [schema_version, llm_provider, updated_at]
+                properties:
+                  schema_version:
+                    type: string
+                    example: '1.0'
+                  llm_provider:
+                    $ref: '#/components/schemas/LlmProvider'
+                  updated_at:
+                    type: [string, "null"]
+                    format: date-time
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/settings/llm/test:
+    post:
+      tags:
+        - Settings
+      summary: Test the connection to the LLM (ADMIN)
+      operationId: testLlmConnection
+      description: >
+        Calls a harmless route of the local LLM (Ollama) set in the server .env and returns whether it answered
+        and how fast. NO body: the address is never taken from the screen (no SSRF). An
+        unreachable LLM is a normal answer (200, status OFFLINE). 5 tests per minute.
+        Recorded as LLM_CONNECTION_TESTED with the result.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Result of the test.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LlmTestResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '419':
           $ref: '#/components/responses/CsrfTokenMismatch'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -612,9 +1340,12 @@ paths:
       summary: Request a password reset link
       operationId: forgotPassword
       description: >
-        Requests a password reset email.
-        Returns the same response whether the email exists or not
+        Requests a password reset email for an ACTIVE account only.
+        PENDING and INACTIVE accounts do not receive a reset link.
+        Returns the same response regardless of account existence or status
         to reduce user enumeration risks.
+        Recently generated reset tokens prevent repeated email requests.
+        Mail transport failures are reported internally without changing the generic response.
         Rate limit: 3 requests per minute.
       security:
         - csrfToken: []
@@ -649,8 +1380,12 @@ paths:
       summary: Reset the user password
       operationId: resetPassword
       description: >
-        Resets the password using a valid password reset token.
+        Resets the password of an ACTIVE account using a valid,
+        single-use password reset token.
+        PENDING and INACTIVE accounts cannot reset their password.
         Invalidates existing sessions belonging to the user.
+        Password modification, session deletion, token consumption
+        and audit recording are performed in the same transaction.
         Rate limit: 5 requests per minute.
       security:
         - csrfToken: []
@@ -672,7 +1407,7 @@ paths:
         '419':
           $ref: '#/components/responses/CsrfTokenMismatch'
         '422':
-          description: Validation failed or invalid password reset token.
+          description: Validation failed, invalid or expired password reset token, or account not ACTIVE.
           content:
             application/json:
               schema:
@@ -691,6 +1426,162 @@ paths:
                         - The email field is required.
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/users/activate:
+    post:
+      tags:
+        - Authentication
+      summary: Activate an invited account
+      operationId: activateUser
+      description: >
+        Activates a PENDING account using a valid invitation token
+        and a new password. The token is consumed and the account
+        becomes ACTIVE. Activation does not authenticate the user.
+        Rate limit: 5 requests per minute.
+      security:
+        - csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserActivationRequest'
+      responses:
+        '200':
+          description: Account activated successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                message: Account activated successfully.
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
+        '422':
+          description: Validation failed or invitation token is invalid or expired.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/ValidationError'
+                  - $ref: '#/components/schemas/MessageResponse'
+              examples:
+                invalidToken:
+                  value:
+                    message: Invalid or expired invitation token.
+                validationError:
+                  value:
+                    message: The token field is required.
+                    errors:
+                      token:
+                        - The token field is required.
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/users/{user}/resend-invitation:
+    post:
+      tags:
+        - Users
+      summary: Resend a user invitation
+      operationId: resendUserInvitation
+      description: >
+        ADMIN only. Generates a new invitation for a PENDING
+        account that has never been activated.
+        Invalidates the previous token and renews the 24-hour
+        expiration period. Expired invitations can be resent.
+        If email delivery fails with a transport error,
+        the renewed invitation remains valid and invitation_sent is false.
+        Rate limit: 5 requests per minute.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: user
+          in: path
+          required: true
+          description: User identifier.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: Invitation renewed, with email delivery status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserInvitationResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/UserNotFound'
+        '409':
+          description: The account is not eligible for invitation renewal.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                message: Only pending invitations can be resent.
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/users/{user}/cancel-invitation:
+    post:
+      tags:
+        - Users
+      summary: Cancel a user invitation
+      operationId: cancelUserInvitation
+      description: >
+        ADMIN only. Cancels the invitation of a PENDING account
+        that has never been activated.
+        The account becomes INACTIVE and its invitation token
+        is deleted. The user record is preserved.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: user
+          in: path
+          required: true
+          description: User identifier.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: Invitation cancelled successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserInvitationCancelledResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/UserNotFound'
+        '409':
+          description: The account is not eligible for invitation cancellation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                message: Only pending invitations can be cancelled.
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -861,14 +1752,379 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/approvals:
+    get:
+      tags:
+        - Approvals
+      summary: List human approval requests
+      operationId: listApprovals
+      description: |
+        Returns a paginated list of approvals visible to the authenticated user.
+        ADMIN sees all approvals. IT users see only their own incident domain.
+
+        Search is case-insensitive and matches the action or incident title.
+        Evidence and decision comments are excluded from the list.
+
+        Expired pending approvals retain their PENDING status, with
+        is_expired=true and can_decide=false.
+
+        FRONTEND: use can_decide to control decision buttons.
+        Use expires_at to display the remaining time.
+        The backend always rechecks permissions and expiration.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: search
+          in: query
+          schema:
+            type: string
+            maxLength: 255
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ApprovalStatus'
+        - name: risk
+          in: query
+          schema:
+            type: string
+            enum: [INFO, LOW, MEDIUM, HIGH, CRITICAL]
+        - name: incident_type
+          in: query
+          schema:
+            type: string
+            enum: [BACKEND, FRONTEND, PIPELINE, VULNERABILITY, INFRASTRUCTURE, AI]
+        - name: sort_by
+          in: query
+          description: Risk is sorted by severity rank. Null decision dates are last.
+          schema:
+            type: string
+            enum: [created_at, decided_at, risk]
+            default: created_at
+        - name: sort_direction
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+            default: 1
+        - name: per_page
+          in: query
+          schema:
+            type: integer
+            enum: [10, 25, 50]
+            default: 25
+      responses:
+        '200':
+          description: Paginated approval requests.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalPage'
+        '401':
+          description: Unauthenticated or inactive account.
+        '403':
+          description: User has no authorized role.
+        '422':
+          description: Invalid query parameters.
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/approvals/{approval}:
+    get:
+      tags:
+        - Approvals
+      summary: Get approval details
+      operationId: getApproval
+      description: |
+        Returns the approval details, including evidence and decision comment.
+        ADMIN can consult every approval.
+        IT users can consult approvals in their own incident domain only.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: approval
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: Approval details.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalDetailResponse'
+        '401':
+          description: Unauthenticated or inactive account.
+        '403':
+          description: Approval is outside the authorized domain or user has no role.
+        '404':
+          description: Approval not found or invalid identifier.
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/approvals/{approval}/decide:
+    post:
+      tags:
+        - Approvals
+      summary: Approve or reject a sensitive action
+      operationId: decideApproval
+      description: |
+        Only the responsible IT role can decide. ADMIN cannot decide.
+
+        The approval must be pending and non-expired.
+        The expiration delay is configured on the server (30 minutes by default).
+        At the exact expiration deadline, decisions are refused.
+
+        The backend locks the account, incident and approval, then rechecks
+        authorization and expiration before saving the decision.
+
+        The actor and decision timestamp are assigned by the server.
+        The decision and APPROVAL_DECIDED audit record are saved atomically.
+
+        Decisions cannot be changed through this API.
+        This endpoint records a human decision; it does not execute the action.
+
+        FRONTEND: initialize CSRF protection and send the X-XSRF-TOKEN header.
+        On HTTP 409, reload the approval details before updating the interface.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: approval
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema:
+            type: string
+          description: CSRF token obtained from the XSRF-TOKEN cookie.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalDecisionInput'
+            examples:
+              approve:
+                value:
+                  decision: APPROVED
+                  comment: Evidence verified.
+              reject:
+                value:
+                  decision: REJECTED
+                  comment: Action considered unsafe.
+      responses:
+        '200':
+          description: Decision recorded successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalDetailResponse'
+        '401':
+          description: Unauthenticated or inactive account.
+        '403':
+          description: User is not the responsible IT role.
+        '404':
+          description: Approval not found or invalid identifier.
+        '409':
+          description: Approval already decided or expired.
+        '419':
+          description: Missing or invalid CSRF token.
+        '422':
+          description: Invalid decision, comment or protected fields.
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
 components:
   schemas:
+    ApprovalStatus:
+      type: string
+      enum: [PENDING, APPROVED, REJECTED]
+
+    ApprovalIncidentSummary:
+      type: object
+      required: [id, title, type, severity, status, component, environment]
+      properties:
+        id:
+          type: integer
+          format: int64
+        title:
+          type: string
+        type:
+          type: string
+          enum: [BACKEND, FRONTEND, PIPELINE, VULNERABILITY, INFRASTRUCTURE, AI]
+        severity:
+          type: string
+          enum: [LOW, MEDIUM, HIGH, CRITICAL]
+        status:
+          type: string
+          enum: [OPEN, ACKNOWLEDGED, RESOLVED, CLOSED]
+        component:
+          type: string
+        environment:
+          type: string
+          enum: [DEVELOPMENT, TEST, PRODUCTION]
+
+    ApprovalListItem:
+      type: object
+      required:
+        - id
+        - incident_id
+        - incident
+        - action
+        - risk
+        - status
+        - decided_by
+        - decided_at
+        - created_at
+        - updated_at
+        - expires_at
+        - is_expired
+        - can_decide
+      properties:
+        id:
+          type: integer
+          format: int64
+        incident_id:
+          type: integer
+          format: int64
+        incident:
+          $ref: '#/components/schemas/ApprovalIncidentSummary'
+        action:
+          type: string
+        risk:
+          type: string
+          enum: [INFO, LOW, MEDIUM, HIGH, CRITICAL]
+        status:
+          $ref: '#/components/schemas/ApprovalStatus'
+        decided_by:
+          type: [integer, 'null']
+          format: int64
+          description: Identifier of the human decision maker.
+        decided_at:
+          type: [string, 'null']
+          format: date-time
+        created_at:
+          type: [string, 'null']
+          format: date-time
+        updated_at:
+          type: [string, 'null']
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+          description: Server-calculated expiration deadline in UTC.
+        is_expired:
+          type: boolean
+          description: True only when a pending approval has reached its deadline.
+        can_decide:
+          type: boolean
+          description: Whether the current user may decide this approval.
+
+    ApprovalDetail:
+      allOf:
+        - $ref: '#/components/schemas/ApprovalListItem'
+        - type: object
+          required: [evidence, comment]
+          properties:
+            evidence:
+              type: string
+            comment:
+              type: [string, 'null']
+
+    ApprovalDetailResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/ApprovalDetail'
+
+    ApprovalDecisionInput:
+      type: object
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [APPROVED, REJECTED]
+        comment:
+          type: [string, 'null']
+          maxLength: 2000
+          description: Optional human decision comment.
+      description: |
+        Only decision and comment are consumed by the backend.
+        Non-empty values for decided_by, decided_at, status, incident_id,
+        action, risk and evidence are prohibited.
+
+    ApprovalPage:
+      type: object
+      required: [data, links, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApprovalListItem'
+        links:
+          type: object
+          required: [first, last, prev, next]
+          properties:
+            first:
+              type: string
+            last:
+              type: string
+            prev:
+              type: [string, 'null']
+            next:
+              type: [string, 'null']
+        meta:
+          type: object
+          required: [current_page, from, last_page, path, per_page, to, total]
+          properties:
+            current_page:
+              type: integer
+            from:
+              type: [integer, 'null']
+            last_page:
+              type: integer
+            path:
+              type: string
+            per_page:
+              type: integer
+            to:
+              type: [integer, 'null']
+            total:
+              type: integer
+            links:
+              type: array
+              items:
+                type: object
+                properties:
+                  url:
+                    type: [string, 'null']
+                  label:
+                    type: string
+                  active:
+                    type: boolean
+
     AuditAction:
       type: string
       description: >
         What happened. UPPERCASE (exchange contract, section 3). New values are added
         with each feature (docs/architecture/audit.md); a value never changes once written.
         HTTP_REQUEST = safety net: a change by a route that did not write its own line.
+        NOTIFICATION_RULE_* are no longer written (rules removed on 2026-12-08), kept for older lines.
       enum:
         - USER_LOGIN_SUCCEEDED
         - USER_LOGIN_FAILED
@@ -885,6 +2141,9 @@ components:
         - NOTIFICATION_RULE_CREATED
         - NOTIFICATION_RULE_UPDATED
         - NOTIFICATION_RULE_DELETED
+        - LLM_PROVIDER_CHANGED
+        - LLM_PROVIDER_CHANGE_FAILED
+        - LLM_CONNECTION_TESTED
         - AGENT_SCOPE_DENIED
         - AUDIT_VIEWED
         - HTTP_REQUEST
@@ -896,7 +2155,7 @@ components:
 
     AuditSubjectType:
       type: string
-      enum: [USER, EVENT, INCIDENT, APPROVAL, ACTION, NOTIFICATION, SOURCE, NOTIFICATION_RULE]
+      enum: [USER, EVENT, INCIDENT, APPROVAL, ACTION, NOTIFICATION, SOURCE, AI_SETTINGS, NOTIFICATION_RULE]
 
     AuditLog:
       type: object
@@ -1000,6 +2259,7 @@ components:
         - id
         - name
         - email
+        - role
         - email_verified_at
         - created_at
         - updated_at
@@ -1031,6 +2291,419 @@ components:
         updated_at:
           type: [string, "null"]
           format: date-time
+    UserRole:
+      type: string
+      enum: [ADMIN, BACKEND, FRONTEND, DEVOPS, SECURITY, SYSADMIN, AI]
+
+    UserStatus:
+      type: string
+      enum: [ACTIVE, PENDING, INACTIVE]
+
+    UserListItem:
+      type: object
+      required: [id, name, email, role, status, created_at, last_login_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 12
+        name:
+          type: string
+          maxLength: 255
+          example: Ahmed Amine
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          example: ahmed@example.com
+        role:
+          oneOf:
+            - $ref: '#/components/schemas/UserRole'
+            - type: "null"
+        status:
+          $ref: '#/components/schemas/UserStatus'
+        created_at:
+          type: [string, "null"]
+          format: date-time
+          description: Account creation date in UTC.
+        last_login_at:
+          type: [string, "null"]
+          format: date-time
+          description: Last successful login in UTC, when recorded.
+
+    UserListResponse:
+      type: object
+      required: [data, meta, counts]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserListItem'
+        meta:
+          type: object
+          required: [current_page, per_page, total, last_page]
+          properties:
+            current_page:
+              type: integer
+              minimum: 1
+              example: 1
+            per_page:
+              type: integer
+              enum: [10, 25, 50]
+              example: 10
+            total:
+              type: integer
+              minimum: 0
+              description: Total number of users matching the filters.
+              example: 15
+            last_page:
+              type: integer
+              minimum: 1
+              example: 2
+        counts:
+          type: object
+          description: Global user counts, independent of search and filters.
+          required: [total, active, pending, inactive]
+          properties:
+            total:
+              type: integer
+              minimum: 0
+              example: 20
+            active:
+              type: integer
+              minimum: 0
+              example: 15
+            pending:
+              type: integer
+              minimum: 0
+              example: 3
+            inactive:
+              type: integer
+              minimum: 0
+              example: 2
+    UserDetail:
+      allOf:
+        - $ref: '#/components/schemas/UserListItem'
+        - type: object
+          required: [has_activated, activated_at, created_by]
+          properties:
+            has_activated:
+              type: boolean
+              description: Whether the account has ever been activated.
+            activated_at:
+              type: [string, "null"]
+              format: date-time
+              description: Account activation date in UTC, when recorded.
+            created_by:
+              type: [object, "null"]
+              description: Administrator who created the account, when available.
+              required: [id, name]
+              properties:
+                id:
+                  type: integer
+                  format: int64
+                  example: 1
+                name:
+                  type: string
+                  example: Administrator
+
+    UserDetailResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/UserDetail'
+    UserUpdateRequest:
+      type: object
+      description: >
+        Partial account update. Only name, email and role are editable.
+        Administrative and authentication fields must not be supplied.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: Ahmed Amine
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          description: >
+            Must be unique. A different email is allowed only when
+            the account has never been activated.
+          example: ahmed@example.com
+        role:
+          $ref: '#/components/schemas/UserRole'
+
+    UserUpdateResponse:
+      type: object
+      required: [message, data, invitation_sent]
+      properties:
+        message:
+          type: string
+          example: User updated successfully.
+        data:
+          $ref: '#/components/schemas/UserDetail'
+        invitation_sent:
+          type: [boolean, "null"]
+          description: >
+            Null when no new invitation is required.
+            True when the invitation was sent without a transport error.
+            False when the update succeeded but email sending failed.
+            Does not guarantee final delivery.
+          example: null
+
+    UserDeactivationResponse:
+      type: object
+      required:
+        - message
+        - data
+      properties:
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/UserDetail'
+
+    UserReactivationResponse:
+      type: object
+      required:
+        - message
+        - data
+        - invitation_sent
+      properties:
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/UserDetail'
+        invitation_sent:
+          type: [boolean, "null"]
+          description: >
+            Null when no invitation is required, true when the
+            invitation was sent, false when email delivery failed.
+
+    UserActivityResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/UserActivity'
+
+    UserActivity:
+      type: object
+      required:
+        - period
+        - from
+        - to
+        - statistics
+        - decision_distribution
+        - history
+      properties:
+        period:
+          type: string
+          enum: [7d, 30d, 90d, all]
+          example: 30d
+        from:
+          type: [string, 'null']
+          format: date-time
+          description: Inclusive UTC lower boundary. Null for all periods.
+        to:
+          type: string
+          format: date-time
+          description: Inclusive UTC upper boundary.
+        statistics:
+          $ref: '#/components/schemas/UserActivityStatistics'
+        decision_distribution:
+          $ref: '#/components/schemas/UserDecisionDistribution'
+        history:
+          $ref: '#/components/schemas/UserAccountHistoryPage'
+
+    UserActivityStatistics:
+      type: object
+      required:
+        - approved_actions
+        - rejected_actions
+        - total_decisions
+        - incidents_updated
+      properties:
+        approved_actions:
+          type: integer
+          minimum: 0
+          example: 18
+        rejected_actions:
+          type: integer
+          minimum: 0
+          example: 6
+        total_decisions:
+          type: integer
+          minimum: 0
+          description: Sum of approved and rejected actions.
+          example: 24
+        incidents_updated:
+          type: [integer, 'null']
+          minimum: 0
+          description: |
+            Currently unavailable. Null indicates that the required
+            incident update attribution is not yet implemented.
+
+    UserDecisionDistribution:
+      type: object
+      required: [approved_percentage, rejected_percentage]
+      description: |
+        Percentages rounded to two decimal places.
+        Both values are zero when no decisions exist.
+      properties:
+        approved_percentage:
+          type: number
+          minimum: 0
+          maximum: 100
+          example: 75
+        rejected_percentage:
+          type: number
+          minimum: 0
+          maximum: 100
+          example: 25
+
+    UserAccountHistoryPage:
+      type: object
+      required: [data, next_cursor, prev_cursor]
+      properties:
+        data:
+          type: array
+          description: Account history entries ordered by descending audit ID.
+          items:
+            $ref: '#/components/schemas/UserAccountHistoryEntry'
+        next_cursor:
+          type: [string, 'null']
+        prev_cursor:
+          type: [string, 'null']
+
+    UserAccountHistoryEntry:
+      type: object
+      required: [id, occurred_at, action, actor]
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        occurred_at:
+          type: string
+          format: date-time
+        action:
+          type: string
+          enum:
+            - USER_LOGIN_SUCCEEDED
+            - USER_LOGOUT
+            - PASSWORD_RESET_COMPLETED
+            - PROFILE_UPDATED
+            - PASSWORD_CHANGED
+            - USER_CREATED
+            - USER_ACTIVATED
+            - USER_INVITATION_RESENT
+            - USER_INVITATION_CANCELLED
+            - USER_UPDATED
+            - USER_ROLE_CHANGED
+            - USER_DEACTIVATED
+            - USER_REACTIVATED
+            - USER_PASSWORD_RESET_REQUESTED
+        actor:
+          $ref: '#/components/schemas/UserAccountHistoryActor'
+
+    UserAccountHistoryActor:
+      type: object
+      required: [type, id, name]
+      properties:
+        type:
+          type: string
+          example: USER
+        id:
+          type: [string, 'null']
+          example: '1'
+        name:
+          type: [string, 'null']
+          description: Current actor name when available.
+
+    UserPasswordResetResponse:
+      type: object
+      required:
+        - message
+        - reset_link_sent
+      properties:
+        message:
+          type: string
+        reset_link_sent:
+          type: boolean
+          description: >
+            Indicates whether the email was sent without a transport
+            exception. Does not guarantee final delivery.
+
+    UserInvitationRequest:
+      type: object
+      required: [name, email, role]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: Ahmed Amine
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          description: Must be unique.
+          example: ahmed@example.com
+        role:
+          $ref: '#/components/schemas/UserRole'
+
+    UserActivationRequest:
+      type: object
+      required: [token, password, password_confirmation]
+      properties:
+        token:
+          type: string
+          minLength: 64
+          maxLength: 64
+          writeOnly: true
+          description: Single-use token received in the invitation email.
+        password:
+          type: string
+          format: password
+          minLength: 12
+          maxLength: 72
+          writeOnly: true
+          description: >
+            Same rule for every password: at least 12 characters,
+            with letters and numbers.
+        password_confirmation:
+          type: string
+          format: password
+          writeOnly: true
+          description: Must match password.
+
+    UserInvitationResponse:
+      type: object
+      required: [message, data, invitation_sent]
+      properties:
+        message:
+          type: string
+          example: User invited successfully.
+        data:
+          $ref: '#/components/schemas/UserDetail'
+        invitation_sent:
+          type: boolean
+          description: >
+            Whether the invitation email was sent without
+            a transport error. Does not guarantee final delivery.
+          example: true
+
+    UserInvitationCancelledResponse:
+      type: object
+      required: [message, data]
+      properties:
+        message:
+          type: string
+          example: Invitation cancelled successfully.
+        data:
+          $ref: '#/components/schemas/UserDetail'
 
     LoginRequest:
       type: object
@@ -1155,7 +2828,7 @@ components:
       properties:
         data:
           type: object
-          required: [channels, incident_types, roles, severities, source_types]
+          required: [channels, incident_types, llm_providers, roles, service_statuses, severities, source_types]
           properties:
             channels:
               type: array
@@ -1165,10 +2838,18 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/IncidentType'
+            llm_providers:
+              type: array
+              items:
+                $ref: '#/components/schemas/LlmProvider'
             roles:
               type: array
               items:
                 $ref: '#/components/schemas/Role'
+            service_statuses:
+              type: array
+              items:
+                $ref: '#/components/schemas/ServiceStatus'
             severities:
               type: array
               items:
@@ -1177,6 +2858,179 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/SourceType'
+
+    EventProcessingStatus:
+      type: string
+      enum: [NEW, ANALYZED, NOTIFIED]
+
+    EventSourceStatus:
+      type: string
+      enum: [NEW, FIRING, RESOLVED]
+
+    CollectedEventType:
+      type: string
+      enum:
+        - PIPELINE_FAILURE
+        - VULNERABILITY
+        - SECURITY_FINDING
+        - QUALITY_ISSUE
+        - CONTAINER_FAILURE
+        - SERVICE_DOWN
+        - METRIC_ALERT
+        - AUTH_FAILED
+        - LOG
+        - UNKNOWN
+
+    EventEnvironment:
+      type: string
+      enum: [DEVELOPMENT, TEST, PRODUCTION]
+
+    CollectedEventFlag:
+      type: string
+      enum: [SUSPECTED_INJECTION, TRUNCATED]
+
+    EventSourceSummary:
+      type: object
+      required: [id, name, type]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        type:
+          $ref: '#/components/schemas/SourceType'
+
+    EventListItem:
+      type: object
+      required:
+        - id
+        - external_id
+        - source
+        - component
+        - environment
+        - event_type
+        - severity
+        - status
+        - source_status
+        - message
+        - flags
+        - occurred_at
+        - collected_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        external_id:
+          type: string
+        source:
+          $ref: '#/components/schemas/EventSourceSummary'
+        component:
+          type: string
+        environment:
+          $ref: '#/components/schemas/EventEnvironment'
+        event_type:
+          $ref: '#/components/schemas/CollectedEventType'
+        severity:
+          $ref: '#/components/schemas/Severity'
+        status:
+          $ref: '#/components/schemas/EventProcessingStatus'
+        source_status:
+          $ref: '#/components/schemas/EventSourceStatus'
+        message:
+          type: string
+          description: Untrusted event text. Render as text, not HTML.
+        flags:
+          type: array
+          items:
+            $ref: '#/components/schemas/CollectedEventFlag'
+        occurred_at:
+          type: string
+          format: date-time
+        collected_at:
+          type: string
+          format: date-time
+
+    EventDetail:
+      allOf:
+        - $ref: '#/components/schemas/EventListItem'
+        - type: object
+          required: [origin_id, log_level, fingerprint, trace_id]
+          properties:
+            origin_id:
+              type: string
+            log_level:
+              type: [string, 'null']
+            fingerprint:
+              type: [string, 'null']
+            trace_id:
+              type: [string, 'null']
+
+    EventDetailResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/EventDetail'
+
+    EventListResponse:
+      type: object
+      required: [data, links, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/EventListItem'
+        links:
+          type: object
+          required: [first, last, prev, next]
+          properties:
+            first:
+              type: string
+            last:
+              type: string
+            prev:
+              type: [string, 'null']
+            next:
+              type: [string, 'null']
+        meta:
+          type: object
+          required:
+            - current_page
+            - from
+            - last_page
+            - links
+            - path
+            - per_page
+            - to
+            - total
+          properties:
+            current_page:
+              type: integer
+            from:
+              type: [integer, 'null']
+            last_page:
+              type: integer
+            links:
+              type: array
+              items:
+                type: object
+                required: [url, label, active]
+                properties:
+                  url:
+                    type: [string, 'null']
+                  label:
+                    type: string
+                  active:
+                    type: boolean
+            path:
+              type: string
+            per_page:
+              type: integer
+            to:
+              type: [integer, 'null']
+            total:
+              type: integer
 
     Source:
       type: object
@@ -1238,77 +3092,137 @@ components:
         is_active:
           type: boolean
 
-    NotificationRule:
-      type: object
-      required: [id, incident_type, min_severity, channel, is_active, created_at, updated_at]
-      properties:
-        id:
-          type: integer
-          format: int64
-        incident_type:
-          oneOf:
-            - $ref: '#/components/schemas/IncidentType'
-            - type: "null"
-          description: Null = the rule applies to every incident type.
-        min_severity:
-          $ref: '#/components/schemas/Severity'
-        channel:
-          $ref: '#/components/schemas/Channel'
-        is_active:
-          type: boolean
-        created_at:
-          type: [string, "null"]
-          format: date-time
-        updated_at:
-          type: [string, "null"]
-          format: date-time
-      example:
-        id: 4
-        incident_type: PIPELINE
-        min_severity: HIGH
-        channel: TEAMS
-        is_active: true
-        created_at: '2026-12-04T09:15:00Z'
-        updated_at: '2026-12-04T09:15:00Z'
+    LlmProvider:
+      type: string
+      description: Where agent 2 sends its analyses. OLLAMA = local LLM, data stays inside (default). OPENAI = OpenAI API, data goes to the Internet.
+      enum: [OLLAMA, OPENAI]
 
-    NotificationRuleResponse:
+    LlmProviderUpdateRequest:
+      type: object
+      required: [llm_provider, current_password]
+      properties:
+        llm_provider:
+          $ref: '#/components/schemas/LlmProvider'
+        current_password:
+          type: string
+          format: password
+          maxLength: 255
+          description: The admin's own password, asked again.
+
+    LlmProviderResponse:
       type: object
       required: [data]
       properties:
         data:
-          $ref: '#/components/schemas/NotificationRule'
+          type: object
+          required: [llm_provider, updated_at]
+          properties:
+            llm_provider:
+              $ref: '#/components/schemas/LlmProvider'
+            updated_at:
+              type: [string, "null"]
+              format: date-time
 
-    NotificationRuleCreateRequest:
-      type: object
-      required: [min_severity, channel]
-      properties:
-        incident_type:
-          oneOf:
-            - $ref: '#/components/schemas/IncidentType'
-            - type: "null"
-          description: Absent or null = every incident type.
-        min_severity:
-          $ref: '#/components/schemas/Severity'
-        channel:
-          $ref: '#/components/schemas/Channel'
-        is_active:
-          type: boolean
-          default: true
+    ServiceStatus:
+      type: string
+      description: ONLINE = answered as agreed; OFFLINE = no answer, error or timeout; INVALID = answered outside the exchange contract.
+      enum: [ONLINE, OFFLINE, INVALID]
 
-    NotificationRuleUpdateRequest:
+    AiSettings:
       type: object
-      description: Only the fields sent change.
+      required: [agents, llm, thresholds, policies, checked_at]
       properties:
-        incident_type:
-          oneOf:
-            - $ref: '#/components/schemas/IncidentType'
-            - type: "null"
-        min_severity:
-          $ref: '#/components/schemas/Severity'
-        channel:
-          $ref: '#/components/schemas/Channel'
-        is_active:
-          type: boolean
+        agents:
+          type: object
+          required: [status, version]
+          properties:
+            status:
+              $ref: '#/components/schemas/ServiceStatus'
+            version:
+              type: [string, "null"]
+              example: 0.1.0
+        llm:
+          type: object
+          required: [selected_provider, provider, model, available_providers]
+          description: provider, model and available_providers come from the agents (null / empty when not ONLINE).
+          properties:
+            selected_provider:
+              $ref: '#/components/schemas/LlmProvider'
+            available_providers:
+              type: array
+              description: Providers ready in the agents (OPENAI only if its key is in their .env).
+              items:
+                $ref: '#/components/schemas/LlmProvider'
+            provider:
+              type: [string, "null"]
+              example: ollama
+            model:
+              type: [string, "null"]
+              example: llama3.1:8b
+        thresholds:
+          type: object
+          required: [confidence, similarity, dedup_window_minutes]
+          description: Owned by the AI team. Null = unknown (agents not ONLINE) or not used by the agents yet.
+          properties:
+            confidence:
+              type: [number, "null"]
+              minimum: 0
+              maximum: 1
+              description: Below this LLM confidence, agent 2 falls back to its rules.
+              example: 0.7
+            similarity:
+              type: [number, "null"]
+              minimum: 0
+              maximum: 1
+              description: From this similarity, two events are treated as the same problem.
+            dedup_window_minutes:
+              type: [integer, "null"]
+              minimum: 1
+              maximum: 1440
+              description: Time window in which duplicates are merged.
+        policies:
+          type: object
+          required: [approval_ttl_minutes, audit_secrets_masked]
+          description: Locked rules of the backend (in the code, changed by merge request).
+          properties:
+            approval_ttl_minutes:
+              type: integer
+              description: An approval without answer expires after this delay; the action is then NOT executed.
+              example: 30
+            audit_secrets_masked:
+              type: boolean
+              description: Secrets (passwords, tokens) are masked in the audit log.
+              example: true
+        checked_at:
+          type: string
+          format: date-time
+          example: '2026-12-08T10:15:00Z'
+
+    AiSettingsResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/AiSettings'
+
+    LlmTestResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [status, latency_ms, checked_at]
+          properties:
+            status:
+              description: ONLINE or OFFLINE.
+              $ref: '#/components/schemas/ServiceStatus'
+            latency_ms:
+              type: [integer, "null"]
+              description: Answer time; null if OFFLINE.
+              example: 42
+            checked_at:
+              type: string
+              format: date-time
 
     MessageResponse:
       type: object
@@ -1408,6 +3322,12 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/MessageResponse'
+    UserNotFound:
+      description: The requested user does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/MessageResponse'
 
     InternalServerError:
       description: Unexpected server error.
@@ -1423,6 +3343,8 @@ components:
       description: >
         Laravel Sanctum stateful session cookie.
         Automatically managed by the browser after authentication.
+        Protected dashboard routes require an ACTIVE account.
+        Non-active accounts are denied access by the account status middleware.
         The cookie name may vary depending on the environment.
 
     csrfToken:
@@ -1443,7 +3365,7 @@ components:
         "Authorization: Bearer <token>". Obtained with the OAuth2 client
         credentials flow. One client per agent, each with its own scopes only:
         intelliops-agent-extraction (events:write),
-        intelliops-agent-analysis (events:ignore, incidents:write),
+        intelliops-agent-analysis (events:ignore, incidents:write, settings:read),
         intelliops-agent-notification (recipients:read, notifications:write),
         intelliops-orchestrator (approvals:write, actions:report).
         The backend checks signature, expiry, issuer, audience intelliops-backend,
@@ -1456,7 +3378,8 @@ components:
             events:write: "Agent 1: send a normalized event (POST /api/v1/internal/events)"
             events:ignore: "Agent 2: report an event discarded by filtering"
             incidents:write: "Agent 2: create or complete an incident and its analysis"
-            recipients:read: "Agent 3: read the recipients and channels of an incident"
+            settings:read: "Agent 2: read the LLM provider chosen by the admin"
+            recipients:read: "Agent 3: read the recipients of an incident"
             notifications:write: "Agent 3: record the result of a notification"
             approvals:write: "Orchestrator: request a human approval for a sensitive action"
             actions:report: "Orchestrator: report the result of an automatic or approved action"

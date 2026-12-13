@@ -18,13 +18,14 @@ gitleaks:
     # neutralise l'echec) et un job vert ne prouverait plus rien : on echoue.
     - CANARI_DIR=$(mktemp -d)
     - printf 'aws_access_key_id = %s%s\n' "AKIA" "$(tr -dc 'A-Z2-7' </dev/urandom | head -c 16)" > "$CANARI_DIR/canari.env"
-    - if gitleaks dir --no-banner --redact "$CANARI_DIR" >/dev/null 2>&1; then echo "Canari non detecte, gitleaks ne detecte plus les secrets" >&2; exit 1; fi
+    # Meme configuration que le vrai scan : une exception trop large serait aussi detectee.
+    - if gitleaks dir --no-banner --redact --config .gitleaks.toml "$CANARI_DIR" >/dev/null 2>&1; then echo "Canari non detecte, gitleaks ne detecte plus les secrets" >&2; exit 1; fi
     - echo "Canari detecte, gitleaks fonctionne"
-    - gitleaks git --redact --verbose .
+    - gitleaks git --redact --verbose --config .gitleaks.toml .
 
-# Qualite des 3 composants (sonar-project.properties), avec les rapports
-# de couverture des jobs test-*. Actif seulement si le serveur est configure :
-# variables SONAR_HOST_URL et SONAR_TOKEN (Settings > CI/CD > Variables, masquee).
+# Analyse complete des 3 composants avec SonarQube Cloud.
+# Declenchement manuel sur dev via l'option sonar_analysis.
+# Les rapports de couverture sont recuperes des jobs test-*.
 sonarqube:
   stage: quality
   image:
@@ -32,23 +33,35 @@ sonarqube:
     entrypoint: [""]
   needs:
     - job: test-backend
-      optional: true
+      artifacts: true
     - job: test-frontend
-      optional: true
+      artifacts: true
     - job: test-agents
-      optional: true
+      artifacts: true
   variables:
     GIT_DEPTH: "0"
-    SONAR_USER_HOME: $CI_PROJECT_DIR/.sonar
-  cache:
-    key: sonar
-    paths: [.sonar/cache/]
+    SONAR_USER_HOME: /tmp/sonar-home
   script:
-    - sonar-scanner -Dsonar.host.url="$SONAR_HOST_URL" -Dsonar.token="$SONAR_TOKEN"
+    - test -n "$SONAR_TOKEN"
+    - test -n "$SONAR_HOST_URL"
+    - test -s backend/reports/coverage.xml
+    - test -s agents/reports/coverage.xml
+    - test -s frontend/reports/lcov.info
+    - mkdir -p "$SONAR_USER_HOME" /tmp/sonar-work
+    - COVERAGE_DIR=$(mktemp -d)
+    - sed 's|/var/www/html/|backend/|g' backend/reports/coverage.xml > "$COVERAGE_DIR/backend.xml"
+    - sed 's|^SF:src/|SF:frontend/src/|' frontend/reports/lcov.info > "$COVERAGE_DIR/frontend.info"
+    - sed 's|<source>/app/app</source>|<source>agents/app</source>|g' agents/reports/coverage.xml > "$COVERAGE_DIR/agents.xml"
+    - >
+      sonar-scanner
+      -Dsonar.host.url="$SONAR_HOST_URL"
+      -Dsonar.token="$SONAR_TOKEN"
+      -Dsonar.working.directory=/tmp/sonar-work
+      -Dsonar.php.coverage.reportPaths="$COVERAGE_DIR/backend.xml"
+      -Dsonar.javascript.lcov.reportPaths="$COVERAGE_DIR/frontend.info"
+      -Dsonar.python.coverage.reportPaths="$COVERAGE_DIR/agents.xml"
+      -Dsonar.qualitygate.wait=true
   allow_failure: true
   rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule"
-      when: never
-    - if: $SONAR_TOKEN && $SONAR_HOST_URL && $CI_COMMIT_BRANCH == "main"
-    - if: $SONAR_TOKEN && $SONAR_HOST_URL
-      when: manual
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev" && $SONAR_ANALYSIS == "true"'
+    - when: never

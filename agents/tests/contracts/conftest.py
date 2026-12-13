@@ -1,8 +1,11 @@
-"""Fixtures partagées par tous les tests du contrat Event."""
+"""Fixtures partagées par les tests des contrats Event et Analyse."""
 
+import json
 from typing import Any
 
 import pytest
+
+from app.contracts.schemas import DOSSIER_EXEMPLES
 
 
 @pytest.fixture
@@ -27,3 +30,11 @@ def donnees_valides() -> dict[str, Any]:
         "raw_ref": "inbox:3f6c2b1e-8d4a-4c3b-9f1e-2a7d5c9b0e14",
         "trace_id": "trace-48213",
     }
+
+
+@pytest.fixture
+def analyse_valide() -> dict[str, Any]:
+    """V1 préliminaire du scénario A (exemple publié). Un dictionnaire neuf à chaque test."""
+    chemin = DOSSIER_EXEMPLES / "analyse.v1.preliminary.json"
+    donnees: dict[str, Any] = json.loads(chemin.read_text(encoding="utf-8"))
+    return donnees

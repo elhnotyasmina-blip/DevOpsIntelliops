@@ -11,6 +11,7 @@ FROM composer:2.11.2@sha256:919efe8e62179c71dfd31fad035fd671fe7454211c6b2aa30a10
 FROM php:8.4.28-apache-trixie@sha256:95c1a1dfaaffef4bcfee563838c50620457a3c00196c4bf5ddb66934d707fea2 AS base
 # libpq-dev ne sert qu'a compiler pdo_pgsql : on le retire, seul libpq5 (runtime) reste
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends libpq5 libpq-dev unzip curl \
     && docker-php-ext-install pdo_pgsql pcntl bcmath \
     && apt-get purge -y libpq-dev \

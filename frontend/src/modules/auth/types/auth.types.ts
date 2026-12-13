@@ -5,6 +5,7 @@ export interface User {
   email_verified_at: string | null;
   created_at: string | null;
   updated_at: string | null;
+  role?: 'ADMIN' | 'BACKEND' | 'FRONTEND' | 'DEVOPS' | 'SECURITY' | 'SYSADMIN' | 'AI' | null;
 }
 
 export interface LoginRequest {
