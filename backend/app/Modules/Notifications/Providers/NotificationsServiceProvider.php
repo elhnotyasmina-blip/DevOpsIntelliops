@@ -2,9 +2,11 @@
 
 namespace App\Modules\Notifications\Providers;
 
+use App\Modules\Notifications\Contracts\NotificationDashboardReader;
 use App\Modules\Notifications\Enums\Channel;
 use App\Modules\Notifications\Models\NotificationLog;
 use App\Modules\Notifications\Policies\NotificationLogPolicy;
+use App\Modules\Notifications\Services\EloquentNotificationDashboardReader;
 use App\Shared\Support\ModuleServiceProvider;
 
 /**
@@ -32,6 +34,10 @@ class NotificationsServiceProvider extends ModuleServiceProvider
     public function register(): void
     {
         // Bindings des Contracts/ du module vers leurs implémentations.
+        $this->app->bind(
+            NotificationDashboardReader::class,
+            EloquentNotificationDashboardReader::class,
+        );
     }
 
     public function boot(): void
