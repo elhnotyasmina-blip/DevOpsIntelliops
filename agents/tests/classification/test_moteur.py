@@ -39,6 +39,7 @@ def regles() -> FichierClassification:
     return FichierClassification.model_validate(
         {
             "version": 1,
+            "revision": 4,
             "regles": [
                 {
                     "id": "C-001",
@@ -50,6 +51,7 @@ def regles() -> FichierClassification:
                     "alors": {
                         "cause": "Connexions à la base saturées.",
                         "action": "get_container_logs",
+                        "justification": "Les logs montrent les connexions.",
                         "confiance": 0.9,
                     },
                     "source": "Documentation PostgreSQL",
@@ -61,9 +63,10 @@ def regles() -> FichierClassification:
                     "alors": {
                         "cause": "Échec d'un job du pipeline.",
                         "action": "get_job_logs",
+                        "justification": "Les logs du job montrent l'erreur.",
                         "confiance": 0.8,
                     },
-                    "source": "Livrable 1, scénario A",
+                    "source": "Documentation GitLab CI/CD, logs des jobs",
                 },
             ],
         }
@@ -135,10 +138,10 @@ def test_trace_de_la_regle(regles: FichierClassification) -> None:
     resultat = classifier(evenement, IncidentType.INFRASTRUCTURE, regles)
 
     assert resultat is not None
-    assert (resultat.regle_id, resultat.regle_version, resultat.version_fichier) == (
+    assert (resultat.regle_id, resultat.regle_version, resultat.revision_fichier) == (
         "C-001",
         2,
-        1,
+        4,
     )
     assert resultat.source == "Documentation PostgreSQL"
     assert resultat.diagnostic.confiance == 0.9

@@ -94,7 +94,7 @@ def noeud_analyse_regle(state: EtatAgent2, *, runtime: Runtime[ContexteAgent2]) 
         route=state["route"],
         actions=contexte.actions,
         cibles_connues=frozenset(contexte.composants),
-        config_version=contexte.classification.version,
+        config_version=contexte.classification.revision,
         maintenant=contexte.maintenant,
     )
     return {} if analyse is None else {"analyse": analyse}

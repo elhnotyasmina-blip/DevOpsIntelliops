@@ -18,6 +18,7 @@ def test_regle_valide_acceptee(regle_valide: dict[str, Any]) -> None:
 def test_regle_sans_action_acceptee(regle_valide: dict[str, Any]) -> None:
     """Une règle peut reconnaître une cause sans proposer d'action."""
     del regle_valide["alors"]["action"]
+    del regle_valide["alors"]["justification"]
     assert RegleClassification.model_validate(regle_valide).alors.action is None
 
 
@@ -78,11 +79,15 @@ def test_champ_inconnu_refuse(regle_valide: dict[str, Any]) -> None:
 
 def test_ids_en_double_refuses(regle_valide: dict[str, Any]) -> None:
     with pytest.raises(ValidationError, match="C-001"):
-        FichierClassification.model_validate({"version": 1, "regles": [regle_valide, regle_valide]})
+        FichierClassification.model_validate(
+            {"version": 1, "revision": 1, "regles": [regle_valide, regle_valide]}
+        )
 
 
 def test_fichier_valide(regle_valide: dict[str, Any]) -> None:
-    fichier = FichierClassification.model_validate({"version": 1, "regles": [regle_valide]})
+    fichier = FichierClassification.model_validate(
+        {"version": 1, "revision": 1, "regles": [regle_valide]}
+    )
     assert [r.id for r in fichier.regles] == ["C-001"]
 
 
@@ -97,6 +102,7 @@ def test_sans_action_types_facultatifs(regle_valide: dict[str, Any]) -> None:
     """Sans action, la règle ne propose rien de risqué : incident_types peut manquer."""
     del regle_valide["si"]["incident_types"]
     del regle_valide["alors"]["action"]
+    del regle_valide["alors"]["justification"]
     assert RegleClassification.model_validate(regle_valide).si.incident_types is None
 
 
@@ -105,3 +111,22 @@ def test_types_vides_ou_inconnus_refuses(regle_valide: dict[str, Any], types: li
     regle_valide["si"]["incident_types"] = types
     with pytest.raises(ValidationError):
         RegleClassification.model_validate(regle_valide)
+
+
+def test_action_sans_justification_refusee(regle_valide: dict[str, Any]) -> None:
+    """Une action proposée doit dire pourquoi elle aide."""
+    del regle_valide["alors"]["justification"]
+    with pytest.raises(ValidationError, match="action et justification vont ensemble"):
+        RegleClassification.model_validate(regle_valide)
+
+
+def test_justification_sans_action_refusee(regle_valide: dict[str, Any]) -> None:
+    del regle_valide["alors"]["action"]
+    with pytest.raises(ValidationError, match="action et justification vont ensemble"):
+        RegleClassification.model_validate(regle_valide)
+
+
+def test_revision_obligatoire(regle_valide: dict[str, Any]) -> None:
+    """Sans révision, config_version ne dirait pas quel contenu a produit l'analyse."""
+    with pytest.raises(ValidationError):
+        FichierClassification.model_validate({"version": 1, "regles": [regle_valide]})

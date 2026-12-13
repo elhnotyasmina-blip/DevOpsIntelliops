@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 
 from app.actions.chargement import charger_actions
-from app.agents.analysis.analyse_regle import RESUME_SANS_REGLE, construire_analyse_regle
+from app.agents.analysis.analyse_regle import SANS_REGLE, SUITE_LLM, construire_analyse_regle
 from app.agents.analysis.classification.models import Diagnostic
 from app.agents.analysis.classification.moteur import ResultatClassification
 from app.agents.analysis.classification.routage import Route
@@ -22,12 +22,15 @@ def resultat(action: str | None = "get_job_logs", confiance: float = 0.8) -> Res
     """Le diagnostic d'une règle, comme le rend le moteur."""
     return ResultatClassification(
         diagnostic=Diagnostic(
-            cause="Échec d'un job du pipeline.", action=action, confiance=confiance
+            cause="Un job du pipeline a échoué.",
+            action=action,
+            justification="Les logs du job montrent l'erreur." if action else None,
+            confiance=confiance,
         ),
-        source="Livrable 1, scénario A",
+        source="Documentation GitLab CI/CD, logs des jobs",
         regle_id="C-002",
         regle_version=2,
-        version_fichier=1,
+        revision_fichier=1,
     )
 
 
@@ -82,7 +85,7 @@ def test_regle_suffisante_analyse_complete(
         AnalysisStatus.COMPLETE,
         Method.RULE,
     )
-    assert analyse.probable_cause == "Échec d'un job du pipeline."
+    assert analyse.probable_cause == "Un job du pipeline a échoué."
     assert analyse.confidence == 0.8
     assert analyse.recommended_action is not None
     assert (analyse.recommended_action.action_id, analyse.recommended_action.target) == (
@@ -90,7 +93,9 @@ def test_regle_suffisante_analyse_complete(
         "backend",
     )
     assert analyse.recommended_action.requires_approval is False
-    assert analyse.evidence == ("règle C-002 v2 (fichier v1) : Livrable 1, scénario A",)
+    assert analyse.evidence == (
+        "Règle C-002 (v2). Référence : Documentation GitLab CI/CD, logs des jobs",
+    )
     assert analyse.human_review_required is False
 
 
@@ -122,7 +127,7 @@ def test_grave_avec_llm_prevu_analyse_preliminaire(
 
     assert analyse is not None
     assert analyse.analysis_status is AnalysisStatus.PRELIMINARY
-    assert analyse.probable_cause == "Échec d'un job du pipeline."
+    assert analyse.probable_cause == "Un job du pipeline a échoué."
 
 
 def test_grave_sans_regle_preliminaire_sans_cause(
@@ -135,7 +140,7 @@ def test_grave_sans_regle_preliminaire_sans_cause(
 
     assert analyse is not None
     assert analyse.analysis_status is AnalysisStatus.PRELIMINARY
-    assert analyse.summary == RESUME_SANS_REGLE
+    assert analyse.summary.endswith(f"{SANS_REGLE} {SUITE_LLM}")
     assert (analyse.probable_cause, analyse.confidence, analyse.recommended_action) == (
         None,
         None,
@@ -170,7 +175,7 @@ def test_action_interdite_pour_le_type_retiree(
 
     assert analyse is not None
     assert analyse.recommended_action is None
-    assert analyse.probable_cause == "Échec d'un job du pipeline."
+    assert analyse.probable_cause == "Un job du pipeline a échoué."
     assert analyse.evidence[1] == (
         "action get_container_logs non proposée : action pas prévue pour ce type d'incident"
     )
@@ -244,3 +249,34 @@ def test_trace_id_vide_remplace_par_l_id_de_l_evenement(
 
     assert analyse is not None
     assert analyse.trace_id == str(evenement.id)
+
+
+def test_champs_lisibles_et_distincts(
+    evenement: Event, incident: Incident, catalogue: Catalogue
+) -> None:
+    """Titre, résumé, cause et justification disent chacun une chose différente."""
+    analyse = analyser(evenement, incident, catalogue, resultat_=resultat(), route=Route.REGLE)
+
+    assert analyse is not None
+    assert analyse.title == "Échec de pipeline sur backend (PRODUCTION)"
+    assert analyse.summary == "3 événements depuis le 2026-11-20 10:15 UTC, criticité MEDIUM."
+    assert analyse.probable_cause == "Un job du pipeline a échoué."
+    assert analyse.recommended_action is not None
+    assert analyse.recommended_action.justification == "Les logs du job montrent l'erreur."
+
+
+def test_preliminaire_annonce_la_suite(
+    evenement: Event, incident: Incident, catalogue: Catalogue
+) -> None:
+    analyse = analyser(
+        evenement,
+        incident,
+        catalogue,
+        resultat_=resultat(confiance=0.6),
+        route=Route.LLM,
+        criticite=Criticality.HIGH,
+    )
+
+    assert analyse is not None
+    assert analyse.summary.endswith(SUITE_LLM)
+    assert SANS_REGLE not in analyse.summary

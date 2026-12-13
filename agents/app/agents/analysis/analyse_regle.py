@@ -14,7 +14,7 @@ from ...contracts.analyse import (
     RecommendedAction,
     Stats,
 )
-from ...contracts.event import Event
+from ...contracts.event import Event, EventType
 from .classification.moteur import ResultatClassification
 from .classification.routage import Route
 from .correlation import Incident
@@ -22,7 +22,46 @@ from .correlation import Incident
 MAX_COMPOSANTS = 10
 """Limite du champ components de l'Analyse."""
 
-RESUME_SANS_REGLE = "Cas non reconnu par les règles : analyse détaillée (RAG + LLM) en cours."
+LIBELLES: dict[EventType, str] = {
+    EventType.PIPELINE_FAILURE: "Échec de pipeline",
+    EventType.VULNERABILITY: "Vulnérabilité",
+    EventType.SECURITY_FINDING: "Problème de sécurité",
+    EventType.QUALITY_ISSUE: "Problème de qualité",
+    EventType.CONTAINER_FAILURE: "Panne de conteneur",
+    EventType.SERVICE_DOWN: "Service indisponible",
+    EventType.METRIC_ALERT: "Alerte de métrique",
+    EventType.AUTH_FAILED: "Échecs d'authentification",
+    EventType.LOG: "Erreur dans les logs",
+    EventType.UNKNOWN: "Événement non identifié",
+}
+"""Libellé lisible de chaque type d'événement, pour le titre de l'analyse."""
+
+SANS_REGLE = "Cas non reconnu par les règles."
+SUITE_LLM = "Analyse détaillée (RAG + LLM) en cours."
+
+
+def titre(evenement: Event, incident: Incident) -> str:
+    """Ce qui se passe et où : « Échec de pipeline sur backend (PRODUCTION) »."""
+    return f"{LIBELLES[evenement.event_type]} sur {evenement.component} ({incident.environment})"
+
+
+def resume(
+    incident: Incident,
+    criticite: Criticality,
+    statut: AnalysisStatus,
+    resultat: ResultatClassification | None,
+) -> str:
+    """La situation : combien d'événements, depuis quand, quelle gravité, et la suite."""
+    nombre = sum(incident.occurrences.values())
+    evenements = "1 événement" if nombre == 1 else f"{nombre} événements"
+    phrases = [
+        f"{evenements} depuis le {incident.first_seen:%Y-%m-%d %H:%M} UTC, criticité {criticite}."
+    ]
+    if resultat is None:
+        phrases.append(SANS_REGLE)
+    if statut is AnalysisStatus.PRELIMINARY:
+        phrases.append(SUITE_LLM)
+    return " ".join(phrases)
 
 
 def statut_v1(route: Route, criticite: Criticality) -> AnalysisStatus | None:
@@ -45,7 +84,8 @@ def proposer_action(
 ) -> tuple[RecommendedAction | None, str | None]:
     """L'action de la règle, vérifiée par le catalogue ; sinon None et la raison (pour evidence)."""
     action_id = resultat.diagnostic.action
-    if action_id is None:
+    justification = resultat.diagnostic.justification
+    if action_id is None or justification is None:  # toujours ensemble (modèle Diagnostic)
         return None, None
     try:
         action = construire_action(
@@ -53,7 +93,7 @@ def proposer_action(
             cibles_connues,
             action_id,
             evenement.component,
-            resultat.diagnostic.cause,
+            justification,
             type_incident,
         )
     except ActionRefusee as erreur:
@@ -86,8 +126,7 @@ def construire_analyse_regle(
     evidence: list[str] = []
     if resultat is not None:
         evidence.append(
-            f"règle {resultat.regle_id} v{resultat.regle_version} "
-            f"(fichier v{resultat.version_fichier}) : {resultat.source}"
+            f"Règle {resultat.regle_id} (v{resultat.regle_version}). Référence : {resultat.source}"
         )
         action, refus = proposer_action(
             resultat, evenement, type_incident, statut, actions, cibles_connues
@@ -103,7 +142,7 @@ def construire_analyse_regle(
         created_at=maintenant,
         trace_id=evenement.trace_id.strip() or str(evenement.id),
         config_version=config_version,
-        title=f"{type_incident.value} sur {evenement.component}",
+        title=titre(evenement, incident),
         type=type_incident,
         environment=incident.environment,
         components=composants,
@@ -118,7 +157,7 @@ def construire_analyse_regle(
         criticality_reasons=raisons,
         analysis_status=statut,
         method=Method.RULE,
-        summary=resultat.diagnostic.cause if resultat is not None else RESUME_SANS_REGLE,
+        summary=resume(incident, criticite, statut, resultat),
         probable_cause=resultat.diagnostic.cause if resultat is not None else None,
         evidence=tuple(evidence),
         confidence=resultat.diagnostic.confiance if resultat is not None else None,

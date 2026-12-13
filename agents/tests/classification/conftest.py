@@ -18,6 +18,7 @@ def regle_valide() -> dict[str, Any]:
         "alors": {
             "cause": "Connexions à la base saturées (limite max_connections atteinte).",
             "action": "get_container_logs",
+            "justification": "Les logs du conteneur montrent quels clients se connectent.",
             "confiance": 0.9,
         },
         "source": "Documentation PostgreSQL : message « too many clients already »",

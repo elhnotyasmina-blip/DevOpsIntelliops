@@ -16,7 +16,7 @@ class ResultatClassification:
     source: str
     regle_id: str
     regle_version: int
-    version_fichier: int
+    revision_fichier: int
 
 
 def classifier(
@@ -33,6 +33,6 @@ def classifier(
                 source=regle.source,
                 regle_id=regle.id,
                 regle_version=regle.version,
-                version_fichier=fichier.version,
+                revision_fichier=fichier.revision,
             )
     return None

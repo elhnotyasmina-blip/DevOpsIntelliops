@@ -3,52 +3,61 @@
 # Aucune règle ne correspond : l'analyse passe au RAG + LLM.
 # Toute modification passe par une Merge Request.
 #
+# revision  : version du contenu du fichier, + 1 à chaque modification des règles
+#             (recopiée dans chaque analyse : config_version)
+#
 # id        : C- suivi de 3 chiffres, unique
 # version   : à augmenter à chaque modification de la règle
 # si        : conditions, toutes requises (mêmes champs que le filtrage,
 #             plus incident_types : types d'incident où la cause est vraie,
 #             obligatoire si la règle propose une action)
 # alors     : cause (cause probable), action (id de actions.yaml, facultatif),
+#             justification (pourquoi cette action aide ; obligatoire avec une action),
 #             confiance (0 à 1 ; sous le seuil, on demande aussi au LLM)
-# source    : d'où vient ce savoir (documentation, runbook, scénario, incident passé)
+# source    : référence compréhensible par l'équipe IT (documentation officielle,
+#             runbook, incident passé)
 #
 # Valeurs de confiance : provisoires, à calibrer sur des cas réels.
 
 version: 1
+revision: 1
 
 regles:
   # Message précis et documenté : la cause est sûre.
   - id: C-001
-    version: 2
+    version: 3
     si:
       incident_types: [INFRASTRUCTURE]
       message_contient: too many clients already
     alors:
       cause: Connexions à la base saturées (limite max_connections de PostgreSQL atteinte).
       action: get_container_logs
+      justification: Les logs du conteneur montrent quels clients ouvrent les connexions et depuis quand.
       confiance: 0.9
-    source: Documentation PostgreSQL, message d'erreur « too many clients already »
+    source: Documentation PostgreSQL, paramètre max_connections
 
   # Scénario A : la règle suffit, pas de LLM.
   - id: C-002
-    version: 2
+    version: 3
     si:
       incident_types: [PIPELINE]
       event_type: PIPELINE_FAILURE
     alors:
-      cause: Échec d'un job du pipeline ; les logs du job indiquent l'étape en cause.
+      cause: Un job du pipeline a échoué (tests, compilation ou déploiement).
       action: get_job_logs
+      justification: Les logs du job montrent l'étape et l'erreur exactes.
       confiance: 0.8
-    source: Livrable 1, scénario A (échec de pipeline)
+    source: Documentation GitLab CI/CD, logs des jobs
 
   # Scénario B : la règle reconnaît la faille, le RAG cherche le correctif (confiance basse).
   - id: C-003
-    version: 2
+    version: 3
     si:
       incident_types: [VULNERABILITY]
       event_type: VULNERABILITY
     alors:
       cause: Une dépendance de l'image contient une vulnérabilité connue (CVE).
       action: get_image_info
+      justification: Les informations de l'image donnent la version vulnérable et la version corrigée.
       confiance: 0.6
-    source: Livrable 1, scénario B (vulnérabilité d'image)
+    source: Documentation Trivy, analyse des vulnérabilités des images

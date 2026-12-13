@@ -10,6 +10,7 @@ from app.agents.analysis.classification.chargement import charger_classification
 
 YAML_VALIDE = """
 version: 1
+revision: 1
 regles:
   - id: C-010
     version: 1
@@ -20,6 +21,7 @@ regles:
     alors:
       cause: Le service ne répond plus.
       action: restart_service
+      justification: Un redémarrage remet le service en route.
       confiance: 0.7
     source: Runbook de l'équipe
 """

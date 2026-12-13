@@ -25,6 +25,15 @@ class Diagnostic(BaseModel):
     # Id du catalogue des actions, vérifié au chargement ; None : aucune action proposée.
     action: str | None = Field(default=None, max_length=100, pattern=MOTIF_CODE)
     confiance: float = Field(ge=0, le=1)
+    # Pourquoi cette action aide pour ce cas précis ; obligatoire avec une action, sinon absente.
+    justification: str | None = Field(default=None, max_length=1000, pattern=r"\S")
+
+    @model_validator(mode="after")
+    def justification_avec_action(self) -> "Diagnostic":
+        """Une action se justifie ; une justification sans action n'a pas de sens."""
+        if (self.action is None) != (self.justification is None):
+            raise ValueError("action et justification vont ensemble")
+        return self
 
 
 class RegleClassification(BaseModel):
@@ -52,7 +61,8 @@ class FichierClassification(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    version: Literal[1]
+    version: Literal[1]  # version du FORMAT du fichier
+    revision: int = Field(ge=1)  # version du CONTENU : + 1 à chaque modification des règles
     regles: tuple[RegleClassification, ...]
 
     @model_validator(mode="after")

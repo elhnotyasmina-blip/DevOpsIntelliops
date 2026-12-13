@@ -14,7 +14,7 @@ def resultat(confiance: float) -> ResultatClassification:
         source="Documentation",
         regle_id="C-001",
         regle_version=1,
-        version_fichier=1,
+        revision_fichier=1,
     )
 
 
