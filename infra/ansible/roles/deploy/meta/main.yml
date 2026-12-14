@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  author: Equipe IntelliOps
+  description: Deploiement d'un environnement (staging ou prod) par Docker Compose sur une VM
+  license: proprietary
+  min_ansible_version: "2.17"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - jammy
+dependencies: []

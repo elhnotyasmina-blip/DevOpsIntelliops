@@ -1,0 +1,14 @@
+# {{ ansible_managed }} (role bootstrap)
+# Passe en IP statique. Ecrase dhcp4 des fichiers netplan precedents (ordre alphabetique).
+network:
+  version: 2
+  ethernets:
+    {{ bootstrap_interface }}:
+      dhcp4: false
+      addresses:
+        - {{ bootstrap_ip }}/{{ bootstrap_prefixe }}
+      routes:
+        - to: default
+          via: {{ bootstrap_passerelle }}
+      nameservers:
+        addresses: {{ bootstrap_dns | to_json }}
