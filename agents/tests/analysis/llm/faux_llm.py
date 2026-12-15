@@ -1,12 +1,13 @@
 """Faux LLM pour les tests : des réponses écrites à l'avance, aucun appel réseau."""
 
+import json
 from collections.abc import Sequence
 from typing import Any
 
 from langchain_core.language_models import LanguageModelInput
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
-from langchain_core.runnables import Runnable
+from langchain_core.runnables import Runnable, RunnableLambda
 
 
 class FauxModele(GenericFakeChatModel):
@@ -16,6 +17,12 @@ class FauxModele(GenericFakeChatModel):
         self, tools: Sequence[Any], *, tool_choice: str | None = None, **kwargs: Any
     ) -> Runnable[LanguageModelInput, AIMessage]:
         return self
+
+    def with_structured_output(  # type: ignore[override]
+        self, schema: Any, **kwargs: Any
+    ) -> Runnable[LanguageModelInput, Any]:
+        """Comme le vrai : rend le JSON de la réponse, ou lève ValueError s'il est illisible."""
+        return self | RunnableLambda(lambda message: json.loads(message.content))
 
 
 def faux_modele(*reponses: AIMessage) -> FauxModele:
