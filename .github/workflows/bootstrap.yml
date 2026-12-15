@@ -1,0 +1,79 @@
+﻿name: Migration bootstrap validation
+
+on:
+  push:
+    branches:
+      - feature/devops-github-actions
+
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    uses: ./.github/workflows/global.yml
+    with:
+      ref: ${{ github.sha }}
+      run_gitleaks: true
+      run_sonar: false
+
+  backend:
+    needs: gitleaks
+    uses: ./.github/workflows/backend.yml
+    with:
+      ref: ${{ github.sha }}
+      run_tests: true
+      run_audit: true
+      run_production: true
+      cache_mode: none
+      publish: false
+
+  frontend:
+    needs: gitleaks
+    uses: ./.github/workflows/frontend.yml
+    with:
+      ref: ${{ github.sha }}
+      run_tests: true
+      run_audit: true
+      run_production: true
+      cache_mode: none
+      publish: false
+
+  agents:
+    needs: gitleaks
+    uses: ./.github/workflows/agents.yml
+    with:
+      ref: ${{ github.sha }}
+      run_tests: true
+      run_audit: true
+      run_production: true
+      cache_mode: none
+      publish: false
+
+  infrastructure:
+    uses: ./.github/workflows/infra.yml
+    with:
+      ref: ${{ github.sha }}
+      run_compose: true
+      run_shell: true
+      run_database: true
+      run_api: true
+      run_iac: true
+
+  validation:
+    needs:
+      - gitleaks
+      - backend
+      - frontend
+      - agents
+      - infrastructure
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      RESULTS: ${{ toJSON(needs) }}
+    steps:
+      - name: Verify bootstrap results
+        shell: bash
+        run: |
+          printf '%s\n' "$RESULTS" |
+            jq -e 'all(.[]; .result == "success")'
