@@ -1,0 +1,151 @@
+name: Agents CI
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        required: true
+        type: string
+      cache_mode:
+        required: false
+        type: string
+        default: "none"
+      run_tests:
+        required: true
+        type: boolean
+      run_audit:
+        required: true
+        type: boolean
+      run_production:
+        required: true
+        type: boolean
+      publish:
+        required: false
+        type: boolean
+        default: false
+      publish_tag:
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  lint-agents:
+    if: inputs.run_tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Extract trusted CI configuration
+        shell: bash
+        run: |
+          TRUSTED_DIR=$(mktemp -d "$RUNNER_TEMP/intelliops-ci.XXXXXX")
+
+          git show "$GITHUB_SHA:.github/ci.env" > "$TRUSTED_DIR/ci.env"
+
+          git show "$GITHUB_SHA:.github/scripts/scan-image.sh" \
+            > "$TRUSTED_DIR/scan-image.sh"
+
+          git show "$GITHUB_SHA:.github/scripts/test-component.sh" \
+            > "$TRUSTED_DIR/test-component.sh"
+
+          echo "TRUSTED_CI_DIR=$TRUSTED_DIR" >> "$GITHUB_ENV"
+
+      - name: Load tool versions
+        run: cat "$TRUSTED_CI_DIR/ci.env" >> "$GITHUB_ENV"
+
+      - name: Restore pip cache
+        if: ${{ false }} # Disabled pending cache isolation
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .pip-cache
+          key: agents-pip-${{ runner.os }}-${{ hashFiles('agents/requirements-dev.lock') }}
+
+      - name: Ruff lint
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/.pip-cache"
+
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp \
+            -e PIP_CACHE_DIR=/pip-cache \
+            -e PYTHONUSERBASE=/tmp/python-user \
+            -v "$GITHUB_WORKSPACE/agents:/app:ro" \
+            -v "$GITHUB_WORKSPACE/.pip-cache:/pip-cache" \
+            -w /app \
+            "$PYTHON_IMAGE" sh -ec "
+              awk '/^ruff==/{p=1;print;next} p&&/^ /{print;next} p{exit}' requirements-dev.lock > /tmp/ruff.lock
+              pip install --user --require-hashes --no-deps -r /tmp/ruff.lock
+              /tmp/python-user/bin/ruff check --no-cache app tests
+            "
+
+  test-agents:
+    if: inputs.run_tests
+    needs: lint-agents
+    uses: ./.github/workflows/templates.yml
+    with:
+      component: agents
+      ref: ${{ inputs.ref }}
+      cache_mode: ${{ inputs.cache_mode }}
+
+  audit-agents:
+    if: inputs.run_audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    continue-on-error: true
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Extract trusted CI configuration
+        shell: bash
+        run: |
+          TRUSTED_DIR=$(mktemp -d "$RUNNER_TEMP/intelliops-ci.XXXXXX")
+
+          git show "$GITHUB_SHA:.github/ci.env" > "$TRUSTED_DIR/ci.env"
+
+          git show "$GITHUB_SHA:.github/scripts/scan-image.sh" \
+            > "$TRUSTED_DIR/scan-image.sh"
+
+          git show "$GITHUB_SHA:.github/scripts/test-component.sh" \
+            > "$TRUSTED_DIR/test-component.sh"
+
+          echo "TRUSTED_CI_DIR=$TRUSTED_DIR" >> "$GITHUB_ENV"
+
+      - name: Load tool versions
+        run: cat "$TRUSTED_CI_DIR/ci.env" >> "$GITHUB_ENV"
+
+      - name: Python dependency audit
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/agents:/app:ro" \
+            -w /app \
+            "$PYTHON_IMAGE" sh -ec '
+              pip install pip-audit==2.10.1
+              pip-audit --require-hashes --disable-pip -r requirements.lock
+            '
+
+  production-agents:
+    if: inputs.run_production
+    needs: test-agents
+    uses: ./.github/workflows/production.yml
+    with:
+      component: agents
+      ref: ${{ inputs.ref }}
+      cache_mode: ${{ inputs.cache_mode }}
+      publish: ${{ inputs.publish }}
+      publish_tag: ${{ inputs.publish_tag }}

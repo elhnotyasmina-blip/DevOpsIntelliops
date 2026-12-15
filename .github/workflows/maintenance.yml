@@ -1,0 +1,140 @@
+name: Weekly security maintenance
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  scan-images:
+    if: >-
+      github.event_name == 'schedule' &&
+      github.ref == 'refs/heads/dev'
+
+    name: Weekly Trivy scan - ${{ matrix.component }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    environment: registry-read
+
+    strategy:
+      fail-fast: false
+      matrix:
+        component:
+          - backend
+          - frontend
+          - agents
+
+    steps:
+      - name: Checkout maintenance configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Load tool versions
+        run: cat .github/ci.env >> "$GITHUB_ENV"
+
+      - name: Pull published development image
+        env:
+          COMPONENT: ${{ matrix.component }}
+          REGISTRY_READ_USER: ${{ secrets.REGISTRY_READ_USER }}
+          REGISTRY_READ_PASSWORD: ${{ secrets.REGISTRY_READ_PASSWORD }}
+        shell: bash
+        run: |
+          test -n "$REGISTRY_READ_USER"
+          test -n "$REGISTRY_READ_PASSWORD"
+
+          trap 'docker logout registry.gitlab.com >/dev/null 2>&1 || true' EXIT
+
+          printf '%s' "$REGISTRY_READ_PASSWORD" | \
+            docker login registry.gitlab.com \
+              --username "$REGISTRY_READ_USER" \
+              --password-stdin
+
+          IMAGE="registry.gitlab.com/yasmina-elhnot/intelliops/$COMPONENT:dev"
+
+          docker pull "$IMAGE"
+
+          echo "IMAGE_REF=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Restore Trivy database cache
+        if: ${{ false }} # Disabled pending cache isolation
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .trivycache/
+          key: trivy-image-v2-${{ matrix.component }}-${{ runner.os }}-${{ hashFiles('.github/ci.env') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            trivy-image-v2-${{ matrix.component }}-${{ runner.os }}-${{ hashFiles('.github/ci.env') }}-
+
+
+      - name: Scan published image
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: |
+          sh .github/scripts/scan-image.sh \
+            "$COMPONENT" "$IMAGE_REF"
+
+      - name: Save Trivy database cache
+        if: ${{ false }} # Disabled pending cache isolation
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .trivycache/
+          key: trivy-image-v2-${{ matrix.component }}-${{ runner.os }}-${{ hashFiles('.github/ci.env') }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+
+      - name: Upload vulnerability report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: weekly-trivy-${{ matrix.component }}
+          path: security-reports/trivy-${{ matrix.component }}.json
+          retention-days: 7
+          if-no-files-found: error
+
+  audit-backend:
+    if: >-
+      github.event_name == 'schedule' &&
+      github.ref == 'refs/heads/dev'
+    uses: ./.github/workflows/backend.yml
+    with:
+      ref: ${{ github.sha }}
+      run_tests: false
+      run_audit: true
+      run_production: false
+
+  audit-frontend:
+    if: >-
+      github.event_name == 'schedule' &&
+      github.ref == 'refs/heads/dev'
+    uses: ./.github/workflows/frontend.yml
+    with:
+      ref: ${{ github.sha }}
+      run_tests: false
+      run_audit: true
+      run_production: false
+
+  audit-agents:
+    if: >-
+      github.event_name == 'schedule' &&
+      github.ref == 'refs/heads/dev'
+    uses: ./.github/workflows/agents.yml
+    with:
+      ref: ${{ github.sha }}
+      run_tests: false
+      run_audit: true
+      run_production: false
+
+  scan-infrastructure:
+    if: >-
+      github.event_name == 'schedule' &&
+      github.ref == 'refs/heads/dev'
+    uses: ./.github/workflows/infra.yml
+    with:
+      ref: ${{ github.sha }}
+      run_compose: false
+      run_shell: false
+      run_database: false
+      run_api: false
+      run_iac: true
