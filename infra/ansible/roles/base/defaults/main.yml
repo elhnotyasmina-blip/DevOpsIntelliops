@@ -1,0 +1,15 @@
+---
+# Compte de service neutre (cree dans la VM modele, cle publique de la VM de controle).
+base_utilisateur: intelliops
+# Seule source autorisee pour SSH : obligatoire (group_vars/all.yml).
+base_controle_ip: ""
+base_fuseau: Africa/Casablanca
+base_paquets:
+  - ufw
+  - unattended-upgrades
+  - apt-listchanges
+# Regles reseau : { port | service, depuis: any | nom de groupe, proto: tcp (defaut) }.
+# service : cle de intelliops_ports (group_vars/all.yml), un port par environnement.
+base_ports_hote: [] # services de l'hote (ufw)
+base_ports_supervision: [] # exportateurs sur l'hote (ufw)
+base_ports_conteneurs: [] # ports publies par Docker (chaine DOCKER-USER)

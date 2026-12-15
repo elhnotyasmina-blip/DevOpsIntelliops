@@ -68,6 +68,14 @@ tags:
       Only pending, non-expired approvals can be decided.
       Every decision is recorded in the audit log in the same transaction.
       Fixed values are UPPERCASE and timestamps are UTC with Z.
+  - name: Dashboard
+    description: >
+      Read-only dashboard statistics for active accounts with a role.
+      ADMIN sees global data. IT users see incidents and approvals in
+      their own domain and notifications addressed to them.
+      Global event statistics and agents health are restricted to ADMIN.
+      Dates and timestamps are UTC.
+
   - name: Internal (agents)
     description: >
       Routes called by the Python agents (exchange contract, docs/contrat-echange.md).
@@ -1948,6 +1956,72 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/dashboard:
+    get:
+      tags:
+        - Dashboard
+      summary: Read dashboard statistics
+      operationId: getDashboard
+      description: >
+        Returns dashboard statistics calculated from stored data.
+        ADMIN sees global statistics. IT users see incidents and approvals
+        in their own domain and their own notifications.
+        Event statistics are null for non-ADMIN users.
+        Processed events have status ANALYZED or NOTIFIED.
+        Active incidents have status OPEN or ACKNOWLEDGED.
+        Critical incidents are active incidents with severity CRITICAL.
+        Pending approvals exclude expired approvals.
+        Event activity covers seven UTC calendar days including today,
+        based on collection dates, with zero counts for empty days.
+        Incident severity counts include active incidents only.
+        Each recent list contains at most five items.
+        This endpoint does not call the agents.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Dashboard statistics.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/dashboard/health:
+    get:
+      tags:
+        - Dashboard
+      summary: Read agents health (ADMIN)
+      operationId: getDashboardHealth
+      description: >
+        Returns the current status reported by the agents.
+        ADMIN only. If the agents are unreachable, the status is OFFLINE.
+        If their response breaks the contract, the status is INVALID.
+        Version and LLM information are null in both cases.
+        Agents unavailability does not prevent dashboard statistics
+        from being consulted. Reported LLM configuration does not
+        constitute an independent LLM connectivity test.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Current agents health.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardHealthResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
 components:
   schemas:
     ApprovalStatus:
@@ -3266,6 +3340,239 @@ components:
             type: array
             items:
               type: string
+    DashboardResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          required:
+            - kpis
+            - event_activity
+            - incident_severity
+            - recent_incidents
+            - pending_approvals
+            - recent_notifications
+          properties:
+            kpis:
+              $ref: '#/components/schemas/DashboardKpis'
+            event_activity:
+              description: Seven UTC calendar days, oldest first. Null for non-ADMIN users.
+              type: [array, 'null']
+              minItems: 7
+              maxItems: 7
+              items:
+                $ref: '#/components/schemas/DashboardEventActivity'
+            incident_severity:
+              $ref: '#/components/schemas/DashboardIncidentSeverity'
+            recent_incidents:
+              type: array
+              maxItems: 5
+              description: Visible incidents ordered by latest last_seen_at.
+              items:
+                $ref: '#/components/schemas/DashboardIncident'
+            pending_approvals:
+              type: array
+              maxItems: 5
+              description: Visible non-expired pending approvals, oldest first.
+              items:
+                $ref: '#/components/schemas/DashboardApproval'
+            recent_notifications:
+              type: array
+              maxItems: 5
+              description: Visible notifications ordered by creation date, newest first.
+              items:
+                $ref: '#/components/schemas/DashboardNotification'
+
+    DashboardKpis:
+      type: object
+      required:
+        - events_processed
+        - active_incidents
+        - critical_incidents
+        - pending_approvals
+        - oldest_approval_minutes
+      properties:
+        events_processed:
+          type: [integer, 'null']
+          minimum: 0
+          description: All processed events. Null for non-ADMIN users.
+        active_incidents:
+          type: integer
+          minimum: 0
+        critical_incidents:
+          type: integer
+          minimum: 0
+        pending_approvals:
+          type: integer
+          minimum: 0
+        oldest_approval_minutes:
+          type: [integer, 'null']
+          minimum: 0
+          description: Age in whole minutes of the oldest valid pending approval, or null if none.
+
+    DashboardEventActivity:
+      type: object
+      required:
+        - date
+        - count
+      properties:
+        date:
+          type: string
+          format: date
+        count:
+          type: integer
+          minimum: 0
+
+    DashboardIncidentSeverity:
+      type: object
+      required:
+        - LOW
+        - MEDIUM
+        - HIGH
+        - CRITICAL
+      properties:
+        LOW:
+          type: integer
+          minimum: 0
+        MEDIUM:
+          type: integer
+          minimum: 0
+        HIGH:
+          type: integer
+          minimum: 0
+        CRITICAL:
+          type: integer
+          minimum: 0
+
+    DashboardIncident:
+      type: object
+      required:
+        - id
+        - title
+        - type
+        - severity
+        - status
+        - component
+        - environment
+        - last_seen_at
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        type:
+          type: string
+        severity:
+          type: string
+          enum: [LOW, MEDIUM, HIGH, CRITICAL]
+        status:
+          type: string
+          enum: [OPEN, ACKNOWLEDGED, RESOLVED, CLOSED]
+        component:
+          type: string
+        environment:
+          type: string
+        last_seen_at:
+          type: string
+          format: date-time
+
+    DashboardApproval:
+      type: object
+      required:
+        - id
+        - incident_id
+        - incident_title
+        - action
+        - risk
+        - status
+        - created_at
+      properties:
+        id:
+          type: integer
+        incident_id:
+          type: integer
+        incident_title:
+          type: string
+        action:
+          type: string
+        risk:
+          type: string
+        status:
+          type: string
+          enum: [PENDING]
+        created_at:
+          type: [string, 'null']
+          format: date-time
+
+    DashboardNotification:
+      type: object
+      required:
+        - id
+        - incident_id
+        - channel
+        - subject
+        - status
+        - sent_at
+        - created_at
+      properties:
+        id:
+          type: integer
+        incident_id:
+          type: integer
+        channel:
+          type: string
+          enum: [DASHBOARD, EMAIL, TEAMS]
+        subject:
+          type: [string, 'null']
+        status:
+          type: string
+          enum: [PENDING, SENT, FALLBACK_SENT, FAILED]
+        sent_at:
+          type: [string, 'null']
+          format: date-time
+        created_at:
+          type: [string, 'null']
+          format: date-time
+
+    DashboardHealthResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          required:
+            - agents
+            - checked_at
+          properties:
+            agents:
+              type: object
+              required:
+                - status
+                - version
+                - llm
+              properties:
+                status:
+                  type: string
+                  enum: [ONLINE, OFFLINE, INVALID]
+                version:
+                  type: [string, 'null']
+                llm:
+                  type: [object, 'null']
+                  required:
+                    - provider
+                    - model
+                  properties:
+                    provider:
+                      type: string
+                    model:
+                      type: string
+            checked_at:
+              type: string
+              format: date-time
+
   responses:
     Unauthenticated:
       description: Authentication required.

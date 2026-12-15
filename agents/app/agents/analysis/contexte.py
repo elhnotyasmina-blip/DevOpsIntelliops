@@ -3,6 +3,9 @@
 from dataclasses import dataclass
 from datetime import date
 
+from ...catalogue.models import Component
+from .classification.models import FichierClassification
+from .correlation import DepotIncidents
 from .filtrage.models import FichierRegles
 from .idempotence import DepotIdempotence
 
@@ -14,3 +17,8 @@ class ContexteAgent2:
     regles: FichierRegles
     deja_vus: DepotIdempotence
     aujourd_hui: date
+    incidents: DepotIncidents
+    voisins: dict[str, set[str]]  # graphe des composants du catalogue
+    critiques: frozenset[str]  # id des composants critical du catalogue
+    composants: dict[str, Component]  # catalogue par id (type d'incident)
+    classification: FichierClassification  # règles de classification

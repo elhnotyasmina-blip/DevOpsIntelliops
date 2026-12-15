@@ -1,0 +1,24 @@
+---
+# COUCHE ENVIRONNEMENT : deploie UN environnement (staging ou prod).
+#   ./run.sh check staging   puis   ./run.sh apply staging
+# Ordre : les dependances d'abord (donnees, LLM, supervision), l'application en dernier.
+- name: Deployer les services de donnees
+  hosts: data
+  become: true
+  gather_facts: false
+  roles:
+    - deploy
+
+- name: Deployer le LLM et la supervision (partages, deployes par prod)
+  hosts: llm:monitoring
+  become: true
+  gather_facts: false
+  roles:
+    - deploy
+
+- name: Deployer l'application
+  hosts: app
+  become: true
+  gather_facts: false
+  roles:
+    - deploy
