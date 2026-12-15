@@ -46,7 +46,9 @@ def construire_dossier(
         environnement=evenement.environment,
         source=evenement.source,
         composant=evenement.component,
-        message=redact_text(evenement.message),  # masquage niveau 2 (fonction de l'Agent 1)
+        message=redact_text(
+            evenement.message
+        ),  # message de dernier evenement traité, masquage niveau 2 (fonction de l'Agent 1)
         occurrences=sum(incident.occurrences.values()),
         premier_evenement=incident.first_seen,
         dernier_evenement=incident.last_seen,
