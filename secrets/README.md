@@ -8,6 +8,10 @@ un message ou un email.
 |---|---|---|---|
 | `grafana_admin_password` | **Oui** | Mot de passe du compte administrateur de Grafana (12 caractères minimum, majuscule, minuscule, chiffre, symbole) | `chown 472:0` puis `chmod 400` (Grafana tourne sous l'utilisateur 472) |
 | `prometheus_client_secret` | **Oui** | Secret du client Keycloak `intelliops-prometheus` : **la même valeur** que `PROMETHEUS_CLIENT_SECRET` du `.env` (lue par Keycloak) | `chown 65534` puis `chmod 400` (Prometheus tourne sous `nobody`) |
+| `collecteur/password` | Production sur plusieurs VM | Mot de passe d'envoi des mesures (sur vm-app, vm-data, vm-llm). Créé par `scripts/monitoring-secrets.sh` | `chown 65534` puis `chmod 400` (le collecteur tourne sous `nobody`) |
+| `reception/reception.crt` | Production sur plusieurs VM | Certificat HTTPS de la réception, **pas secret** (sur les 4 VM) | `chmod 444` (lu par la réception et les collecteurs) |
+| `reception/reception.key` | Production sur plusieurs VM | Clé privée du certificat, **sur vm-monitoring seulement** | `chown 101` puis `chmod 400` (nginx tourne sous l'utilisateur 101) |
+| `reception/htpasswd` | Production sur plusieurs VM | Empreinte du mot de passe des collecteurs, **sur vm-monitoring seulement** | idem |
 | `alertmanager/smtp_password` | Si `ALERT_SMTP_USERNAME` est renseigné | Mot de passe du compte email qui envoie les alertes | `chown 65534 ...` puis `chmod 400` (Alertmanager tourne sous `nobody`) |
 | `alertmanager/teams_webhook_url` | Non | Adresse du webhook Teams. Présent = les alertes partent aussi sur Teams | idem |
 | `alertmanager/watchdog_url` | Non | Adresse d'un service de surveillance externe qui doit recevoir la sentinelle | idem |

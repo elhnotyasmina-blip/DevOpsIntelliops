@@ -13,7 +13,7 @@ global:
 
 route:
   receiver: exploitation
-  group_by: [alertname, severity]
+  group_by: [alertname, severity, vm]
   # Avertissements : regroupes, au plus un rappel toutes les 4 heures par probleme
   group_wait: 30s
   group_interval: 5m
@@ -35,7 +35,8 @@ route:
 inhibit_rules:
   - source_matchers: ['alertname="DiskFull"']
     target_matchers: ['alertname="DiskAlmostFull"']
-    equal: [instance, mountpoint]
+    # vm : sur plusieurs VM, les capteurs ont la meme adresse (node-exporter:9100)
+    equal: [vm, instance, mountpoint]
 
 receivers:
   - name: exploitation

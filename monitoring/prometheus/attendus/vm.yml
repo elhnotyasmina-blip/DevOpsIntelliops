@@ -1,0 +1,51 @@
+# Conteneurs et collecteurs attendus sur chaque VM (alertes ContainerMissing, CollectorSilent).
+# A CHANGER si le nombre de copies d'un service change, ou si un service n'est pas installe.
+# Suit le decoupage de docker-compose.vm-*.yml.
+groups:
+  - name: attendus
+    rules:
+      # --- vm-app
+      - record: intelliops:containers_expected
+        expr: vector(1)
+        labels: { vm: app, composant: intelliops/frontend }
+      # backend, backend-internal, backend-worker, backend-scheduler
+      - record: intelliops:containers_expected
+        expr: vector(4)
+        labels: { vm: app, composant: intelliops/backend }
+      # agents-api, agents-worker
+      - record: intelliops:containers_expected
+        expr: vector(2)
+        labels: { vm: app, composant: intelliops/agents }
+      # Keycloak et sa base
+      - record: intelliops:containers_expected
+        expr: vector(1)
+        labels: { vm: app, composant: keycloak/keycloak }
+      - record: intelliops:containers_expected
+        expr: vector(1)
+        labels: { vm: app, composant: library/postgres }
+      # --- vm-data
+      - record: intelliops:containers_expected
+        expr: vector(1)
+        labels: { vm: data, composant: library/postgres }
+      - record: intelliops:containers_expected
+        expr: vector(1)
+        labels: { vm: data, composant: qdrant/qdrant }
+      # --- vm-llm : Ollama a sa propre VM, il n'est plus optionnel
+      - record: intelliops:containers_expected
+        expr: vector(1)
+        labels: { vm: llm, composant: ollama/ollama }
+      # --- vm-monitoring
+      - record: intelliops:containers_expected
+        expr: vector(1)
+        labels: { vm: monitoring, composant: grafana/grafana }
+
+      # Un collecteur par VM surveillee (vm-monitoring : lue directement par le central)
+      - record: intelliops:collectors_expected
+        expr: vector(1)
+        labels: { vm: app }
+      - record: intelliops:collectors_expected
+        expr: vector(1)
+        labels: { vm: data }
+      - record: intelliops:collectors_expected
+        expr: vector(1)
+        labels: { vm: llm }

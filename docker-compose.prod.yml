@@ -149,9 +149,56 @@ services:
     volumes:
       # Alertes qui n'ont de sens qu'en production (conteneur arrete, audit non verifie...)
       - ./monitoring/prometheus/rules-prod:/etc/prometheus/rules-prod:ro
+      # Conteneurs attendus : tout sur un serveur (plusieurs VM : monitoring/compose/vm-monitoring.yml)
+      - ./monitoring/prometheus/attendus/serveur-unique.yml:/etc/prometheus/attendus/attendus.yml:ro
     deploy:
       resources:
         limits: { cpus: "1.0", memory: 1g }
+
+  # --- Production sur plusieurs VM seulement (profil "vm", actives par monitoring/compose/vm-*.yml)
+  # Collecteur : Prometheus en mode agent. Lit les services de sa VM, envoie au central.
+  collecteur:
+    <<: *hardening
+    image: prom/prometheus:v3.16.0
+    profiles: ["vm"]
+    read_only: true
+    secrets: [collecteur_password, reception_cert]
+    # Memes controles que Prometheus : un fichier secret absent devient un dossier vide
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        for f in /run/secrets/*; do
+        if [ ! -f "$$f" ] || [ ! -s "$$f" ]; then echo "$$f absent ou vide : le collecteur ne demarre pas (secrets/README.md)" >&2; exit 1; fi;
+        done; exec /bin/prometheus "$$@"
+      - collecteur
+    command:
+      - --agent
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.agent.path=/prometheus
+    volumes:
+      # Mesures gardees pendant une coupure du reseau, envoyees ensuite
+      - collecteur_data:/prometheus
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256m }
+    networks: [backend-net, monitoring-net]
+
+  # Reception des mesures des collecteurs sur vm-monitoring (HTTPS + mot de passe, envoi seulement)
+  reception:
+    <<: *hardening
+    image: nginx/nginx-unprivileged:1.30.7-alpine-slim@sha256:8432c57ac86f178741af2b89948bd9087cb9df1c415bc1ab4d23735c4f0e3e61
+    profiles: ["vm"]
+    read_only: true
+    tmpfs: [/tmp]
+    secrets: [reception_cert, reception_key, reception_htpasswd]
+    volumes:
+      - ./monitoring/reception/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on: [prometheus]
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 64m }
+    networks: [monitoring-net]
 
   grafana:
     <<: *hardening
@@ -242,6 +289,7 @@ networks:
 
 volumes:
   keycloak_pgdata:
+  collecteur_data:
 
 secrets:
   # Cree par les responsables de production (secrets/README.md)
@@ -251,3 +299,12 @@ secrets:
   # "environment:" : Compose le refuse pour un service en lecture seule (verifie).
   prometheus_client_secret:
     file: ./secrets/prometheus_client_secret
+  # Production sur plusieurs VM : crees par scripts/monitoring-secrets.sh
+  collecteur_password:
+    file: ./secrets/collecteur/password
+  reception_cert:
+    file: ./secrets/reception/reception.crt
+  reception_key:
+    file: ./secrets/reception/reception.key
+  reception_htpasswd:
+    file: ./secrets/reception/htpasswd

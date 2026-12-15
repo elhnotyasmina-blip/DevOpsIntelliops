@@ -17,7 +17,33 @@
   "schemaVersion": 39,
   "version": 1,
   "templating": {
-    "list": []
+    "list": [
+      {
+        "name": "vm",
+        "label": "VM",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(up, vm)",
+          "refId": "vm"
+        },
+        "definition": "label_values(up, vm)",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": [],
+        "description": "Production sur plusieurs VM. Vide en dev et sur un seul serveur."
+      }
+    ]
   },
   "annotations": {
     "list": []
@@ -79,7 +105,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "max(100 * (1 - node_filesystem_avail_bytes{fstype!~\"tmpfs|ramfs|overlay|squashfs|nsfs\"} / node_filesystem_size_bytes{fstype!~\"tmpfs|ramfs|overlay|squashfs|nsfs\"}))",
+          "expr": "max(100 * (1 - node_filesystem_avail_bytes{vm=~\"$vm\",fstype!~\"tmpfs|ramfs|overlay|squashfs|nsfs\"} / node_filesystem_size_bytes{vm=~\"$vm\",fstype!~\"tmpfs|ramfs|overlay|squashfs|nsfs\"}))",
           "legendFormat": "",
           "range": true
         }
@@ -140,8 +166,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)",
-          "legendFormat": "",
+          "expr": "100 * (1 - node_memory_MemAvailable_bytes{vm=~\"$vm\"} / node_memory_MemTotal_bytes{vm=~\"$vm\"})",
+          "legendFormat": "{{vm}}",
           "range": true
         }
       ]
@@ -201,8 +227,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "100 * (1 - avg(rate(node_cpu_seconds_total{mode=\"idle\"}[$__rate_interval])))",
-          "legendFormat": "",
+          "expr": "100 * (1 - avg by (vm) (rate(node_cpu_seconds_total{vm=~\"$vm\",mode=\"idle\"}[$__rate_interval])))",
+          "legendFormat": "{{vm}}",
           "range": true
         }
       ]
@@ -254,8 +280,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "time() - node_boot_time_seconds",
-          "legendFormat": "",
+          "expr": "time() - node_boot_time_seconds{vm=~\"$vm\"}",
+          "legendFormat": "{{vm}}",
           "range": true
         }
       ]
@@ -327,8 +353,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "100 * (1 - node_filesystem_avail_bytes{fstype!~\"tmpfs|ramfs|overlay|squashfs|nsfs\"} / node_filesystem_size_bytes{fstype!~\"tmpfs|ramfs|overlay|squashfs|nsfs\"})",
-          "legendFormat": "{{mountpoint}}",
+          "expr": "100 * (1 - node_filesystem_avail_bytes{vm=~\"$vm\",fstype!~\"tmpfs|ramfs|overlay|squashfs|nsfs\"} / node_filesystem_size_bytes{vm=~\"$vm\",fstype!~\"tmpfs|ramfs|overlay|squashfs|nsfs\"})",
+          "legendFormat": "{{vm}} {{mountpoint}}",
           "range": true
         }
       ]
@@ -390,8 +416,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes",
-          "legendFormat": "utilisée",
+          "expr": "node_memory_MemTotal_bytes{vm=~\"$vm\"} - node_memory_MemAvailable_bytes{vm=~\"$vm\"}",
+          "legendFormat": "{{vm}} utilisée",
           "range": true
         },
         {
@@ -400,8 +426,8 @@
             "uid": "prometheus"
           },
           "refId": "B",
-          "expr": "node_memory_MemTotal_bytes",
-          "legendFormat": "totale",
+          "expr": "node_memory_MemTotal_bytes{vm=~\"$vm\"}",
+          "legendFormat": "{{vm}} totale",
           "range": true
         }
       ]
@@ -465,8 +491,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "100 * (1 - avg(rate(node_cpu_seconds_total{mode=\"idle\"}[$__rate_interval])))",
-          "legendFormat": "utilisé",
+          "expr": "100 * (1 - avg by (vm) (rate(node_cpu_seconds_total{vm=~\"$vm\",mode=\"idle\"}[$__rate_interval])))",
+          "legendFormat": "{{vm}} utilisé",
           "range": true
         }
       ]
@@ -527,8 +553,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "node_load1",
-          "legendFormat": "1 min",
+          "expr": "node_load1{vm=~\"$vm\"}",
+          "legendFormat": "{{vm}} 1 min",
           "range": true
         },
         {
@@ -537,8 +563,8 @@
             "uid": "prometheus"
           },
           "refId": "B",
-          "expr": "node_load5",
-          "legendFormat": "5 min",
+          "expr": "node_load5{vm=~\"$vm\"}",
+          "legendFormat": "{{vm}} 5 min",
           "range": true
         },
         {
@@ -547,8 +573,8 @@
             "uid": "prometheus"
           },
           "refId": "C",
-          "expr": "node_load15",
-          "legendFormat": "15 min",
+          "expr": "node_load15{vm=~\"$vm\"}",
+          "legendFormat": "{{vm}} 15 min",
           "range": true
         }
       ]

@@ -36,6 +36,8 @@ lint-compose:
   script:
     - docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.override.yml config --quiet
     - docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+    # Production sur plusieurs VM : nos surcharges du monitoring (monitoring/compose/)
+    - for vm in app data llm monitoring; do BIND_IP=10.0.0.10 MONITORING_IP=10.0.0.14 docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.prod.yml -f "monitoring/compose/vm-$vm.yml" config --quiet || exit 1; done
     # Porte des mesures HTTP du backend (9102) : jamais publiee sur la machine (decision B2)
     - |
       for f in docker-compose.override.yml docker-compose.prod.yml; do
@@ -118,7 +120,9 @@ lint-monitoring:
   script:
     # --syntax-only : les fichiers de regles sont montes sous /etc/prometheus dans le conteneur
     - promtool check config --syntax-only monitoring/prometheus/prometheus.yml
-    - promtool check rules monitoring/prometheus/rules/*.yml monitoring/prometheus/rules-prod/*.yml
+    - promtool check config --syntax-only monitoring/prometheus/central.yml
+    - for f in monitoring/collecteurs/*.yml; do promtool check config --agent --syntax-only "$f" || exit 1; done
+    - promtool check rules monitoring/prometheus/rules/*.yml monitoring/prometheus/rules-prod/*.yml monitoring/prometheus/attendus/*.yml
     # Chaque alerte sonne quand il faut, et pas avant
     - promtool test rules monitoring/prometheus/tests/*.test.yml
   rules:
