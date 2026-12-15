@@ -110,16 +110,15 @@ test-db:
     - changes: *db-changes
 
 # Entree des webhooks : nginx et agent 1 reels. Une erreur ici ouvrirait les agents a Internet.
+# Image des agents : reprend le cache de test-agents (lecture seule), sans tout reconstruire.
 test-webhooks:
+  extends: .docker
   stage: test
   needs: []
-  image: $DOCKER_CLI_IMAGE
-  services:
-    - $DOCKER_DIND_IMAGE
   variables:
-    DOCKER_TLS_CERTDIR: "/certs"
+    COMPONENT: agents
   script:
-    - docker build --target test -t intelliops/agents:test agents
+    - docker buildx build --target test --load --cache-from "type=registry,ref=$CACHE_REF:test" -t intelliops/agents:test agents
     - sh scripts/test-webhooks.sh intelliops/agents:test
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
