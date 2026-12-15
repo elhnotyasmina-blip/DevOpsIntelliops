@@ -134,9 +134,26 @@ default:
 # ----------------------------------------------------------------- build
 # Image de production construite UNE fois et poussee dans le registre,
 # taguee par commit. Les etapes suivantes reutilisent cette image exacte.
+#
+# Merge Request vers dev (economie de minutes de CI) :
+#   - Dockerfile ou dependances modifies : automatique, une faille peut arriver par la
+#   - autre changement : a lancer a la main (bouton "play"), le scan suit tout seul
+# Vers main, sur main, sur un tag ou a la main sur dev : regles habituelles.
 .build:
-  extends: [.docker, .rules-component]
+  extends: .docker
   stage: build
+  rules:
+    - if: &mr-dev $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev"
+      changes:
+        - $COMPONENT/Dockerfile
+        - $COMPONENT/composer.lock
+        - $COMPONENT/package-lock.json
+        - $COMPONENT/requirements.lock
+    - if: *mr-dev
+      changes: *component-changes
+      when: manual
+      allow_failure: true   # sinon le pipeline resterait bloque en attendant le clic
+    - !reference [.rules-component, rules]
   script:
     - >
       docker buildx build --target production --push
