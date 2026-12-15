@@ -36,3 +36,10 @@ def demande_outil(*noms: str) -> AIMessage:
         content="",
         tool_calls=[{"name": nom, "args": {}, "id": f"appel-{i}"} for i, nom in enumerate(noms)],
     )
+
+
+class ModeleEnPanne(FauxModele):
+    """Un faux LLM injoignable : chaque appel échoue, comme un réseau coupé."""
+
+    def invoke(self, *args: Any, **kwargs: Any) -> AIMessage:
+        raise ConnectionError("fournisseur injoignable")
