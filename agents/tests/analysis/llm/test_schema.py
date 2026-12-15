@@ -13,50 +13,17 @@ from app.agents.analysis.llm.schema import (
 from app.catalogue.models import IncidentType
 
 
-@pytest.fixture
-def catalogue() -> CatalogueActions:
-    """Deux actions pour les pipelines, une pour les vulnérabilités."""
-    return CatalogueActions.model_validate(
-        {
-            "version": 1,
-            "actions": [
-                {
-                    "id": "get_job_logs",
-                    "description": "Lire les logs d'un job de pipeline.",
-                    "effect": "READ",
-                    "risk": "LOW",
-                    "incident_types": ["PIPELINE"],
-                },
-                {
-                    "id": "retrigger_pipeline",
-                    "description": "Relancer un pipeline.",
-                    "effect": "WRITE",
-                    "risk": "HIGH",
-                    "incident_types": ["PIPELINE"],
-                },
-                {
-                    "id": "get_image_info",
-                    "description": "Lire les informations d'une image.",
-                    "effect": "READ",
-                    "risk": "LOW",
-                    "incident_types": ["VULNERABILITY"],
-                },
-            ],
-        }
-    )
-
-
-def test_actions_permises_seulement_celles_du_type(catalogue: CatalogueActions) -> None:
-    assert actions_permises(catalogue, IncidentType.PIPELINE) == [
+def test_actions_permises_seulement_celles_du_type(catalogue_actions: CatalogueActions) -> None:
+    assert actions_permises(catalogue_actions, IncidentType.PIPELINE) == [
         "get_job_logs",
         "retrigger_pipeline",
     ]
 
 
 def test_le_schema_ne_propose_que_les_actions_du_type_et_aucune(
-    catalogue: CatalogueActions,
+    catalogue_actions: CatalogueActions,
 ) -> None:
-    schema = schema_pour(catalogue, IncidentType.PIPELINE)
+    schema = schema_pour(catalogue_actions, IncidentType.PIPELINE)
 
     assert schema["properties"]["action_recommandee"]["enum"] == [
         "get_job_logs",
@@ -65,21 +32,21 @@ def test_le_schema_ne_propose_que_les_actions_du_type_et_aucune(
     ]
 
 
-def test_type_sans_action_seulement_aucune(catalogue: CatalogueActions) -> None:
-    schema = schema_pour(catalogue, IncidentType.BACKEND)
+def test_type_sans_action_seulement_aucune(catalogue_actions: CatalogueActions) -> None:
+    schema = schema_pour(catalogue_actions, IncidentType.BACKEND)
 
     assert schema["properties"]["action_recommandee"]["enum"] == [AUCUNE_ACTION]
 
 
-def test_deux_schemas_ne_se_melangent_pas(catalogue: CatalogueActions) -> None:
-    schema_pour(catalogue, IncidentType.PIPELINE)
-    schema = schema_pour(catalogue, IncidentType.VULNERABILITY)
+def test_deux_schemas_ne_se_melangent_pas(catalogue_actions: CatalogueActions) -> None:
+    schema_pour(catalogue_actions, IncidentType.PIPELINE)
+    schema = schema_pour(catalogue_actions, IncidentType.VULNERABILITY)
 
     assert schema["properties"]["action_recommandee"]["enum"] == ["get_image_info", AUCUNE_ACTION]
 
 
-def test_schema_compatible_avec_le_mode_strict(catalogue: CatalogueActions) -> None:
-    schema = schema_pour(catalogue, IncidentType.PIPELINE)
+def test_schema_compatible_avec_le_mode_strict(catalogue_actions: CatalogueActions) -> None:
+    schema = schema_pour(catalogue_actions, IncidentType.PIPELINE)
 
     assert schema["additionalProperties"] is False
     assert set(schema["required"]) == set(schema["properties"])
