@@ -2,6 +2,7 @@
 # charges par Prometheus). container_last_seen contient une date : en test, l'heure part de 0.
 rule_files:
   - ../rules-prod/production.yml
+  - ../attendus/serveur-unique.yml
 
 evaluation_interval: 1m
 

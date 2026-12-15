@@ -1,0 +1,27 @@
+# Conteneurs attendus quand toute la production est sur UN serveur (alerte ContainerMissing).
+# A CHANGER si le nombre de copies d'un service change, ou si un service n'est pas installe.
+# Ollama absent expres : il est optionnel.
+groups:
+  - name: attendus
+    rules:
+      - record: intelliops:containers_expected
+        expr: vector(1)
+        labels: { composant: intelliops/frontend }
+      # backend, backend-internal, backend-worker, backend-scheduler
+      - record: intelliops:containers_expected
+        expr: vector(4)
+        labels: { composant: intelliops/backend }
+      # agents-api, agents-worker
+      - record: intelliops:containers_expected
+        expr: vector(2)
+        labels: { composant: intelliops/agents }
+      - record: intelliops:containers_expected
+        expr: vector(1)
+        labels: { composant: qdrant/qdrant }
+      - record: intelliops:containers_expected
+        expr: vector(1)
+        labels: { composant: keycloak/keycloak }
+      # postgres (application) et keycloak-db
+      - record: intelliops:containers_expected
+        expr: vector(2)
+        labels: { composant: library/postgres }

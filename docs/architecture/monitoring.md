@@ -249,6 +249,131 @@ Modifier un tableau de bord :
 | Un tableau de bord = un fichier ; se dire qui travaille sur lequel | Les conflits Git sur un JSON sont difficiles à résoudre |
 | Source de données `uid: prometheus` | Identifiant fixe : un tableau de bord exporté fonctionne partout (vérifié par la CI) |
 
+## Production sur plusieurs VM
+
+L'équipe infra déploie la production sur 4 VM (`docker-compose.vm-*.yml`, Ansible) :
+app, data, llm et monitoring, séparées par un pare-feu. Prometheus ne peut donc plus lire
+directement les services des autres VM. Pour l'instant : **production seulement** (staging plus tard).
+
+### Principe : des collecteurs qui envoient
+
+Sur chaque VM surveillée, un **collecteur** (Prometheus en mode agent) lit les services de
+**sa** machine, puis envoie les mesures au Prometheus central, à travers une **réception**.
+
+```
+vm-app   : backend, agents, Keycloak ─┐
+vm-data  : PostgreSQL ────────────────┼─▶ collecteur ── HTTPS + mot de passe ──▶ réception ─▶ Prometheus central
+vm-llm   : Ollama ────────────────────┘   (un par VM)        (port 9443)      (vm-monitoring)    ├─▶ Grafana
+                                                                                                └─▶ Alertmanager
+```
+
+| Choix | Pourquoi |
+|---|---|
+| **Les collecteurs envoient**, le central ne vient pas lire les autres VM | **Une seule porte** à ouvrir entre les VM. `backend-internal`, Keycloak et la porte 9102 restent fermés aux autres VM |
+| **Réception nginx** devant Prometheus | Une seule action possible : **envoyer** des mesures. Un mot de passe de collecteur volé ne permet ni de lire les mesures ni d'utiliser l'API de Prometheus |
+| HTTPS avec un certificat **connu d'avance** par les collecteurs | Personne ne peut se faire passer pour le central ; les mesures et le mot de passe sont chiffrés |
+| Étiquettes `vm` et `environment="prod"` sur chaque mesure | Savoir d'où vient une mesure ; staging s'ajoutera sans refaire les tableaux de bord |
+| cAdvisor et node-exporter **en conteneur sur chaque VM** | Déjà testés, aucun port à ouvrir, même version partout |
+
+Mesuré en simulation (4 projets Compose séparés, le 15/12/2026) : un collecteur occupe environ
+**55 Mo**, la réception environ 10 Mo.
+
+### Ce qui est vérifié
+
+| Vérification | Résultat |
+|---|---|
+| Les 4 VM arrivent au central avec leur étiquette `vm`, backend lu par le collecteur de vm-app (jeton Keycloak demandé sans sortir de la VM) | ✅ |
+| Réception : sans mot de passe ou mauvais mot de passe → 401 ; lecture, interface, `../` → 404 ou 403 ; TLS 1.1 refusé ; certificat inconnu refusé | ✅ |
+| Aucun secret dans `docker inspect` ; collecteur, réception et central en lecture seule, sans root | ✅ |
+| Collecteur arrêté → `CollectorSilent` en environ 3 min, **une** alerte pour la VM (pas une par conteneur) | ✅ |
+| Coupure de la réception → les mesures sont gardées par le collecteur, puis envoyées au retour | ✅ |
+| Alertes par email, avec le nom de la VM dans le sujet | ✅ |
+| Règles : `monitoring/prometheus/tests/vm.test.yml`, erreurs introduites exprès toutes détectées | ✅ |
+| **Sur les vraies VM d'Ansible** | ❌ pas encore : après les changements de l'équipe infra |
+
+### Nouvelle alerte
+
+| Alerte | Quand | Gravité |
+|---|---|---|
+| `CollectorSilent` | Plus aucune mesure d'une VM depuis environ 3 min : VM éteinte, réseau coupé, collecteur arrêté, mot de passe ou certificat refusé. Toute la VM n'est plus surveillée | critique |
+
+`ContainerMissing` compte maintenant **par VM** (`monitoring/prometheus/attendus/vm.yml`) :
+PostgreSQL de vm-app (base de Keycloak) ne cache plus l'arrêt de celui de vm-data. Sur
+vm-llm, Ollama est attendu (sa VM existe pour lui). Les alertes nomment la VM (« … sur vm-data »).
+
+### Fichiers
+
+| Fichier | Rôle |
+|---|---|
+| `monitoring/collecteurs/{app,data,llm}.yml` | Ce que lit le collecteur de chaque VM (mêmes cibles que `prometheus.yml`, vérifié par `make test-monitoring`) |
+| `monitoring/prometheus/central.yml` | Configuration du Prometheus central |
+| `monitoring/reception/nginx.conf` | La réception : HTTPS, mot de passe, envoi seulement |
+| `monitoring/compose/vm-*.yml` | Ajouts du monitoring à chaque VM, à placer **après** `docker-compose.vm-*.yml` |
+| `monitoring/prometheus/attendus/` | Conteneurs attendus : `serveur-unique.yml` (tout sur un serveur) ou `vm.yml` (plusieurs VM) |
+| `scripts/monitoring-secrets.sh` | Crée le mot de passe et le certificat (rien n'est affiché, refuse d'écraser) |
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.prod.yml \
+  -f docker-compose.vm-app.yml -f monitoring/compose/vm-app.yml up -d
+```
+
+Le dev et la production sur **un seul serveur** (`make prod`) ne changent pas.
+
+### Pour l'équipe infra
+
+#### L'approche
+
+Le monitoring suit le découpage en 4 VM (`docker-compose.vm-*.yml`), pour la production
+seulement ; staging viendra plus tard (l'étiquette `environment="prod"` est déjà posée).
+
+Chaque VM surveillée a un **collecteur** (Prometheus en mode agent) : il lit les services de
+**sa** machine, puis **envoie** les mesures au Prometheus central de vm-monitoring. Le central
+ne vient jamais lire les autres VM.
+
+| Élément | Où | Rôle |
+|---|---|---|
+| Collecteur | vm-app, vm-data, vm-llm | Lit les services de sa VM et envoie au central. Sur vm-app, le jeton Keycloak du backend est demandé sans sortir de la VM |
+| Réception (nginx) | vm-monitoring | **Seule porte** du monitoring entre les VM, port 9443 : HTTPS, mot de passe, et une seule action possible, envoyer des mesures. Prometheus lui-même reste fermé |
+| cAdvisor et node-exporter | Les 4 VM, en conteneur | Conteneurs et machine |
+| postgres-exporter | vm-data | État de PostgreSQL, lu sur place : vm-monitoring ne joint jamais la base |
+| Prometheus central, Grafana, Alertmanager | vm-monitoring | Gardent les mesures, les affichent, envoient les alertes |
+
+Ainsi, `backend-internal`, Keycloak, la porte 9102 du backend et PostgreSQL ne sont jamais
+ouverts à vm-monitoring.
+
+#### À savoir
+
+| Sujet | Ce qu'il faut savoir |
+|---|---|
+| Fichiers Compose | Les ajouts de chaque VM sont dans `monitoring/compose/vm-<vm>.yml`, à placer **après** `docker-compose.vm-<vm>.yml`. Les fichiers de l'infra n'ont pas été modifiés |
+| Fichiers à copier | Le dossier `monitoring/` est lu sur les **4** VM (configuration des collecteurs, de la réception et du central) |
+| Réseau | Un seul flux : vm-app, vm-data et vm-llm vers vm-monitoring, port **9443**. Le port 9100 et celui de `agents-api` ne servent plus au monitoring |
+| Variables du `.env` | `MONITORING_IP` (IP privée de vm-monitoring, utilisée par les collecteurs) et `RECEPTION_PORT` (9443 par défaut). `MONITORING_DB_PASSWORD` et `ALERT_*` sont exigés par `docker-compose.prod.yml` sur **toutes** les VM : Compose lit tout le fichier |
+| Secrets | Des **fichiers**, jamais des variables, dans le dossier `secrets/` du projet Compose de chaque VM. Créés par `scripts/monitoring-secrets.sh`. Liste, VM et propriétaires : `secrets/README.md` |
+| Certificat | Autosigné, valable 825 jours, connu d'avance par les collecteurs. Après un renouvellement (`--renouveler`), redéployer les 4 VM ; expiré, l'alerte `CollectorSilent` sonne pour les 3 VM |
+| Ressources | Mesuré en simulation : un collecteur environ 55 Mo (limite 256 Mo), la réception environ 10 Mo (limite 64 Mo) |
+| État des tests | Testé en simulation (4 projets Compose séparés, avec les vrais `docker-compose.vm-*.yml` de `dev`) : mesures reçues, porte refusant tout le reste, alertes par email, mesures gardées pendant une coupure. **Pas encore testé sur les VM créées par Terraform et Ansible** |
+
+#### À décider par l'équipe infra
+
+| Question | Pourquoi |
+|---|---|
+| Qui branche le monitoring dans Ansible (liste des fichiers Compose, copie de `monitoring/`) : l'équipe infra ou l'équipe DevSecOps ? | Ce sont les fichiers de l'infra |
+| Où déclarer le port 9443 : dans `intelliops_ports_partages`, avec la réception dans `intelliops_services_par_groupe` ? | Le pare-feu, le `.env` et `verify.yml` sont calculés depuis cette table |
+| Fermer les ports 9100 et `agents-api` vers vm-monitoring ? | Ils ne servent plus au monitoring |
+| Comment le rôle `deploy` dépose les fichiers secrets (coffre, droits, propriétaires) ? | Il n'écrit aujourd'hui que le `.env` |
+| Comment adapter `scripts/verifier-compose-vm.sh` et `verify.yml` ? | Nouveaux services sur plusieurs VM (collecteur, cAdvisor, node-exporter), nouveau flux vers 9443 |
+| Qui renouvelle le certificat, et quand ? | Sans renouvellement, plus aucune mesure n'arrive après 825 jours |
+| Sur AWS : comment ouvrir le 9443 entre les instances (groupes de sécurité, VPN) ? | Même flux, autre fournisseur |
+
+### Limites
+
+| Limite | Raison |
+|---|---|
+| Message « out-of-order samples » toutes les 15 s dans les logs des collecteurs | cAdvisor date lui-même ses mesures et renvoie parfois la même ; le collecteur ignore le doublon. Rien n'est perdu (vérifié : une mesure toutes les 15 s arrive au central) |
+| Une VM entière en panne : une seule alerte `CollectorSilent`, pas le détail | Plus aucune mesure n'arrive de cette VM |
+| Certificat valable 825 jours | À renouveler : `sh scripts/monitoring-secrets.sh --renouveler`, puis redéployer les 4 VM. Expiré : `CollectorSilent` sur les 3 VM |
+
 ## Guide des responsables de production
 
 Démarrage : `make prod` (`docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d`).

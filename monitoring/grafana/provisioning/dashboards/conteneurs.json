@@ -17,7 +17,33 @@
   "schemaVersion": 39,
   "version": 1,
   "templating": {
-    "list": []
+    "list": [
+      {
+        "name": "vm",
+        "label": "VM",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(up, vm)",
+          "refId": "vm"
+        },
+        "definition": "label_values(up, vm)",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": [],
+        "description": "Production sur plusieurs VM. Vide en dev et sur un seul serveur."
+      }
+    ]
   },
   "annotations": {
     "list": []
@@ -69,7 +95,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "count(count by (name) (container_last_seen{image!=\"\"}))",
+          "expr": "count(count by (vm, name) (container_last_seen{vm=~\"$vm\",image!=\"\"}))",
           "legendFormat": "",
           "range": true
         }
@@ -126,7 +152,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum(increase(container_oom_events_total{image!=\"\"}[24h])) or vector(0)",
+          "expr": "sum(increase(container_oom_events_total{vm=~\"$vm\",image!=\"\"}[24h])) or vector(0)",
           "legendFormat": "",
           "range": true
         }
@@ -179,7 +205,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum(container_memory_working_set_bytes{image!=\"\"})",
+          "expr": "sum(container_memory_working_set_bytes{vm=~\"$vm\",image!=\"\"})",
           "legendFormat": "",
           "range": true
         }
@@ -232,7 +258,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum(rate(container_cpu_usage_seconds_total{image!=\"\"}[$__rate_interval]))",
+          "expr": "sum(rate(container_cpu_usage_seconds_total{vm=~\"$vm\",image!=\"\"}[$__rate_interval]))",
           "legendFormat": "",
           "range": true
         }
@@ -295,8 +321,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "label_replace(sum by (image, name) (container_memory_working_set_bytes{image!=\"\"}), \"conteneur\", \"$1\", \"name\", \"(.{12}).*\")",
-          "legendFormat": "{{image}} - {{conteneur}}",
+          "expr": "label_replace(sum by (vm, image, name) (container_memory_working_set_bytes{vm=~\"$vm\",image!=\"\"}), \"conteneur\", \"$1\", \"name\", \"(.{12}).*\")",
+          "legendFormat": "{{vm}} {{image}} - {{conteneur}}",
           "range": true
         }
       ]
@@ -358,8 +384,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "label_replace(sum by (image, name) (rate(container_cpu_usage_seconds_total{image!=\"\"}[$__rate_interval])), \"conteneur\", \"$1\", \"name\", \"(.{12}).*\")",
-          "legendFormat": "{{image}} - {{conteneur}}",
+          "expr": "label_replace(sum by (vm, image, name) (rate(container_cpu_usage_seconds_total{vm=~\"$vm\",image!=\"\"}[$__rate_interval])), \"conteneur\", \"$1\", \"name\", \"(.{12}).*\")",
+          "legendFormat": "{{vm}} {{image}} - {{conteneur}}",
           "range": true
         }
       ]
@@ -432,8 +458,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "label_replace(sum by (image, name) (container_memory_working_set_bytes{image!=\"\"}) / sum by (image, name) (container_spec_memory_limit_bytes{image!=\"\"} > 0), \"conteneur\", \"$1\", \"name\", \"(.{12}).*\")",
-          "legendFormat": "{{image}} - {{conteneur}}",
+          "expr": "label_replace(sum by (vm, image, name) (container_memory_working_set_bytes{vm=~\"$vm\",image!=\"\"}) / sum by (vm, image, name) (container_spec_memory_limit_bytes{vm=~\"$vm\",image!=\"\"} > 0), \"conteneur\", \"$1\", \"name\", \"(.{12}).*\")",
+          "legendFormat": "{{vm}} {{image}} - {{conteneur}}",
           "range": true
         }
       ]
@@ -494,8 +520,8 @@
           "refId": "A",
           "range": false,
           "instant": true,
-          "expr": "sort(time() - max by (image, conteneur) (label_replace(container_start_time_seconds{image!=\"\"}, \"conteneur\", \"$1\", \"name\", \"(.{12}).*\")))",
-          "legendFormat": "{{image}} - {{conteneur}}"
+          "expr": "sort(time() - max by (vm, image, conteneur) (label_replace(container_start_time_seconds{vm=~\"$vm\",image!=\"\"}, \"conteneur\", \"$1\", \"name\", \"(.{12}).*\")))",
+          "legendFormat": "{{vm}} {{image}} - {{conteneur}}"
         }
       ]
     }

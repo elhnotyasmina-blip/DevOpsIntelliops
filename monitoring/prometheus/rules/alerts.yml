@@ -22,7 +22,7 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "Cible {{ $labels.job }} injoignable"
+          summary: "Cible {{ $labels.job }} injoignable{{ with $labels.vm }} sur vm-{{ . }}{{ end }}"
           description: "Prometheus n'arrive plus a lire {{ $labels.instance }} depuis 2 minutes."
 
       - alert: PostgresDown
@@ -51,7 +51,7 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "Disque {{ $labels.mountpoint }} presque plein"
+          summary: "Disque {{ $labels.mountpoint }} presque plein{{ with $labels.vm }} sur vm-{{ . }}{{ end }}"
           description: "{{ $value | humanize }} % utilises depuis 10 minutes."
 
       - alert: DiskFull
@@ -62,7 +62,7 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "Disque {{ $labels.mountpoint }} plein"
+          summary: "Disque {{ $labels.mountpoint }} plein{{ with $labels.vm }} sur vm-{{ . }}{{ end }}"
           description: "{{ $value | humanize }} % utilises : la base et les journaux vont s'arreter."
 
       - alert: ContainerOomKilled
@@ -70,7 +70,7 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "Conteneur arrete par manque de memoire ({{ $labels.image }})"
+          summary: "Conteneur arrete par manque de memoire ({{ $labels.image }}){{ with $labels.vm }} sur vm-{{ . }}{{ end }}"
           description: "Le conteneur {{ $labels.name }} a depasse sa limite de memoire dans les 5 dernieres minutes."
 
   # Mesures metier du backend (job "backend", GET /api/v1/internal/metrics, toutes les 60 s).

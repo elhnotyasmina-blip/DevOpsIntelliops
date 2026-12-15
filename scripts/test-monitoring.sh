@@ -26,7 +26,29 @@ docker run --rm --entrypoint promtool -v "$ROOT/monitoring/prometheus:/etc/prome
     "$PROMETHEUS" check config /etc/prometheus/prometheus.yml
 echo "== Regles d'alerte : tests"
 docker run --rm --entrypoint promtool -v "$ROOT/monitoring/prometheus:/etc/prometheus:ro" \
-    "$PROMETHEUS" test rules /etc/prometheus/tests/alerts.test.yml /etc/prometheus/tests/production.test.yml
+    "$PROMETHEUS" test rules /etc/prometheus/tests/alerts.test.yml /etc/prometheus/tests/production.test.yml \
+    /etc/prometheus/tests/vm.test.yml
+
+echo "== Production sur plusieurs VM : Prometheus central et collecteurs"
+docker run --rm --entrypoint promtool -v "$ROOT/monitoring:/m:ro" "$PROMETHEUS" \
+    check config --syntax-only /m/prometheus/central.yml
+for vm in app data llm; do
+    docker run --rm --entrypoint promtool -v "$ROOT/monitoring:/m:ro" "$PROMETHEUS" \
+        check config --agent --syntax-only "/m/collecteurs/$vm.yml"
+done
+# Les collecteurs lisent les memes cibles que prometheus.yml : une cible modifiee d'un seul
+# cote serait surveillee en dev et oubliee en production
+bloc() { awk -v j="  - job_name: $2" '$0==j{p=1;print;next} p&&(/^  - /||/^  #/||/^$/){exit} p' "$1"; }
+for couple in app:backend-internal app:backend-public app:agents data:postgres \
+    app:cadvisor app:node data:cadvisor data:node llm:cadvisor llm:node; do
+    vm=${couple%%:*}; job=${couple#*:}
+    attendu=$(bloc "$ROOT/monitoring/prometheus/prometheus.yml" "$job")
+    if [ -z "$attendu" ] || [ "$attendu" != "$(bloc "$ROOT/monitoring/collecteurs/$vm.yml" "$job")" ]; then
+        echo "ECHEC : cible $job differente entre prometheus.yml et collecteurs/$vm.yml" >&2
+        exit 1
+    fi
+done
+echo "  ok    memes cibles que prometheus.yml"
 
 AM="docker run --rm --entrypoint /bin/sh -v $ROOT/monitoring/alertmanager:/etc/alertmanager/modele:ro"
 RENDER=/etc/alertmanager/modele/render.sh
