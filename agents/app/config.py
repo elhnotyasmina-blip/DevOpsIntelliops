@@ -1,4 +1,6 @@
 """Configuration centralisee (variables d'environnement)."""
+
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,6 +13,10 @@ class Settings(BaseSettings):
     llm_provider: str = "ollama"
     llm_model: str = "llama3.1:8b"
     llm_base_url: str = "http://ollama:11434"
+    llm_api_key: SecretStr | None = None
+    llm_allow_external: bool = False
+    llm_temperature: float = Field(default=0.0, ge=0, le=2)
+    llm_timeout_s: float = Field(default=60.0, gt=0)
     llm_confidence_threshold: float = 0.7
     qdrant_url: str = "http://qdrant:6333"
     qdrant_api_key: str = ""
