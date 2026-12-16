@@ -1,0 +1,185 @@
+"""Tests de l'analyse construite à partir du résultat du LLM (aucun appel au modèle)."""
+
+from dataclasses import replace
+from datetime import UTC, datetime
+from typing import Any
+from uuid import uuid4
+
+import pytest
+
+from app.agents.analysis.analyse_llm import construire_analyse_llm
+from app.agents.analysis.correlation import Incident
+from app.agents.analysis.llm.service import ECHEC_FOURNISSEUR, ResultatLLM
+from app.agents.analysis.llm.verification import DiagnosticVerifie
+from app.catalogue.models import IncidentType
+from app.contracts.analyse import (
+    Analyse,
+    AnalysisStatus,
+    Change,
+    Criticality,
+    Method,
+    RecommendedAction,
+)
+from app.contracts.event import Environment, Event
+
+MAINTENANT = datetime(2026, 12, 2, 9, 30, tzinfo=UTC)
+CAUSE = "DATABASE_URL pointe vers localhost au lieu de postgres."
+RELANCE = RecommendedAction(
+    action_id="retrigger_pipeline",
+    target="backend",
+    justification="Relancer après correction.",
+    risk=Criticality.HIGH,
+    requires_approval=True,
+)
+
+
+@pytest.fixture
+def incident(evenement: Event) -> Incident:
+    instant = datetime(2026, 12, 2, 9, 0, tzinfo=UTC)
+    return Incident(
+        id=uuid4(),
+        environment=Environment.PRODUCTION,
+        composants={"backend"},
+        occurrences={"empreinte": 1},
+        first_seen=instant,
+        last_seen=instant,
+        event_ids=[evenement.id],
+    )
+
+
+def verifie(**valeurs: Any) -> DiagnosticVerifie:
+    base: dict[str, Any] = {
+        "cause": CAUSE,
+        "preuves": ("connection refused localhost:5432",),
+        "action": None,
+        "lacune": None,
+        "confiance": 0.8,
+        "anomalies": (),
+    }
+    return DiagnosticVerifie(**(base | valeurs))
+
+
+def reussi(diagnostic: DiagnosticVerifie, limite: bool = False) -> ResultatLLM:
+    return ResultatLLM(diagnostic, 1, None, 1, limite)
+
+
+def construire(
+    evenement: Event, incident: Incident, resultat: ResultatLLM, precedente: Analyse | None = None
+) -> Analyse:
+    return construire_analyse_llm(
+        evenement=evenement,
+        incident=incident,
+        criticite=Criticality.HIGH,
+        raisons=(),
+        type_incident=IncidentType.PIPELINE,
+        resultat=resultat,
+        precedente=precedente,
+        fournisseur="openai",
+        modele="openai/gpt-oss-120b",
+        seuil=0.7,
+        config_version=1,
+        maintenant=MAINTENANT,
+    )
+
+
+@pytest.fixture
+def preliminaire(evenement: Event, incident: Incident) -> Analyse:
+    """Une v1 préliminaire par la règle, comme pour un incident grave en attente du LLM."""
+    analyse = construire(evenement, incident, reussi(verifie()))
+    return analyse.model_copy(
+        update={
+            "analysis_status": AnalysisStatus.PRELIMINARY,
+            "method": Method.RULE,
+            "probable_cause": "Cause proposée par la règle.",
+            "confidence": 0.6,
+            "evidence": ("Règle C-002 (v1)",),
+            "llm_meta": None,
+        }
+    )
+
+
+def test_complete_et_sure_sans_revue(evenement: Event, incident: Incident) -> None:
+    analyse = construire(evenement, incident, reussi(verifie()))
+
+    assert analyse.analysis_status is AnalysisStatus.COMPLETE
+    assert analyse.method is Method.LLM
+    assert analyse.version == 1
+    assert analyse.probable_cause == CAUSE
+    assert analyse.confidence == 0.8
+    assert analyse.human_review_required is False
+    assert analyse.llm_meta is not None
+    assert (analyse.llm_meta.provider, analyse.llm_meta.attempts) == ("openai", 1)
+    assert analyse.changes_from_previous is None
+
+
+def test_confiance_sous_le_seuil_demande_une_revue(evenement: Event, incident: Incident) -> None:
+    analyse = construire(evenement, incident, reussi(verifie(confiance=0.5)))
+
+    assert analyse.human_review_required is True
+
+
+def test_action_soumise_a_approbation_demande_une_revue(
+    evenement: Event, incident: Incident
+) -> None:
+    analyse = construire(evenement, incident, reussi(verifie(action=RELANCE)))
+
+    assert analyse.recommended_action == RELANCE
+    assert analyse.human_review_required is True
+
+
+def test_sans_cause_incomplete_et_aucune_action(evenement: Event, incident: Incident) -> None:
+    analyse = construire(
+        evenement, incident, reussi(verifie(cause=None, confiance=0.0, action=RELANCE))
+    )
+
+    assert analyse.analysis_status is AnalysisStatus.INCOMPLETE
+    assert analyse.recommended_action is None
+    assert analyse.human_review_required is True
+
+
+def test_limite_de_tours_atteinte_incomplete(evenement: Event, incident: Incident) -> None:
+    analyse = construire(evenement, incident, reussi(verifie(), limite=True))
+
+    assert analyse.analysis_status is AnalysisStatus.INCOMPLETE
+
+
+def test_echec_du_llm_sans_version_precedente(evenement: Event, incident: Incident) -> None:
+    echec = ResultatLLM(None, 1, ECHEC_FOURNISSEUR, 0, False)
+
+    analyse = construire(evenement, incident, echec)
+
+    assert analyse.analysis_status is AnalysisStatus.DEGRADED
+    assert analyse.method is Method.RULE
+    assert analyse.probable_cause is None
+    assert analyse.llm_meta is not None
+    assert analyse.llm_meta.failure_cause == ECHEC_FOURNISSEUR
+    assert analyse.human_review_required is True
+
+
+def test_echec_du_llm_repli_sur_la_regle_de_la_v1(
+    evenement: Event, incident: Incident, preliminaire: Analyse
+) -> None:
+    echec = ResultatLLM(None, 2, "json_invalide", 1, False)
+
+    analyse = construire(evenement, incident, echec, precedente=preliminaire)
+
+    assert analyse.version == 2
+    assert analyse.analysis_status is AnalysisStatus.DEGRADED
+    assert analyse.probable_cause == "Cause proposée par la règle."
+    assert analyse.changes_from_previous == ()
+
+
+def test_apres_une_preliminaire_la_v2_liste_ses_changements(
+    evenement: Event, incident: Incident, preliminaire: Analyse
+) -> None:
+    analyse = construire(evenement, incident, reussi(verifie(action=RELANCE)), preliminaire)
+
+    assert analyse.version == 2
+    assert analyse.method is Method.LLM
+    assert analyse.changes_from_previous == (Change.ACTION, Change.APPROVAL)
+
+
+def test_le_resume_annonce_l_issue(evenement: Event, incident: Incident) -> None:
+    analyse = construire(evenement, incident, reussi(replace(verifie(), cause=None)))
+
+    assert analyse.summary.endswith("vérification humaine nécessaire.")
