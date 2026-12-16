@@ -4,6 +4,7 @@ namespace App\Modules\Notifications\Providers;
 
 use App\Modules\Notifications\Contracts\NotificationDashboardReader;
 use App\Modules\Notifications\Enums\Channel;
+use App\Modules\Notifications\Metrics\NotificationMetrics;
 use App\Modules\Notifications\Models\NotificationLog;
 use App\Modules\Notifications\Policies\NotificationLogPolicy;
 use App\Modules\Notifications\Services\EloquentNotificationDashboardReader;
@@ -29,6 +30,11 @@ class NotificationsServiceProvider extends ModuleServiceProvider
         return [
             'channels' => Channel::class,
         ];
+    }
+
+    protected function metricsCollectors(): array
+    {
+        return [NotificationMetrics::class];
     }
 
     public function register(): void

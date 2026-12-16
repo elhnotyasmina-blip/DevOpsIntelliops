@@ -1,0 +1,26 @@
+// A ajouter au Jenkinsfile de l'application surveillee (source Jenkins), avec
+// scripts/send_webhook.py copie dans ci/send_webhook.py. L'agent Jenkins doit avoir python3.
+// Secret : Manage Jenkins > Credentials, type "Secret text", identifiant "intelliops-webhook".
+pipeline {
+    agent any
+    stages {
+        stage('Build') {
+            steps { sh 'make build' }   // etapes existantes de l'application
+        }
+    }
+    post {
+        failure {
+            writeFile file: 'intelliops.json', text: groovy.json.JsonOutput.toJson([
+                job   : env.JOB_NAME,
+                build : env.BUILD_NUMBER as Integer,
+                result: currentBuild.currentResult,
+                branch: env.BRANCH_NAME,
+                url   : env.BUILD_URL
+            ])
+            withCredentials([string(credentialsId: 'intelliops-webhook', variable: 'WEBHOOK_SECRET')]) {
+                // Guillemets simples : le secret n'est pas recopie dans le script
+                sh 'python3 ci/send_webhook.py https://DOMAINE/ingest/jenkins intelliops.json || true'
+            }
+        }
+    }
+}

@@ -25,6 +25,8 @@ class KeycloakAgentAuthenticatorTest extends TestCase
         parent::setUp();
 
         $this->configureKeycloak();
+        // Contexte reel de l'authentification des agents : le conteneur backend-internal
+        config(['app.internal_api' => true]);
     }
 
     public function test_valid_token_gives_the_agent_identity_and_its_scopes(): void
@@ -96,6 +98,21 @@ class KeycloakAgentAuthenticatorTest extends TestCase
             $this->assertNotNull($identity, $clientId);
             $this->assertSame($clientId, $identity->clientId);
             $this->assertSame($rights, $identity->scopes, $clientId);
+        }
+    }
+
+    public function test_public_container_recognises_prometheus_only(): void
+    {
+        $this->fakeJwks([$this->jwk('kid-1')]);
+        config(['app.internal_api' => false]);
+
+        $identity = $this->authenticate($this->tokenFor('intelliops-prometheus'));
+        $this->assertNotNull($identity);
+        $this->assertSame(['metrics:read'], $identity->scopes);
+
+        // Le backend public ne reconnait aucun agent (ADR 0004), meme avec un jeton valide
+        foreach (array_diff(array_keys($this->agentRights), ['intelliops-prometheus']) as $clientId) {
+            $this->assertNull($this->authenticate($this->tokenFor($clientId)), $clientId);
         }
     }
 

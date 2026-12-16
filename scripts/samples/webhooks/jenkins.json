@@ -1,0 +1,7 @@
+{
+  "job": "shop-api",
+  "build": 42,
+  "result": "FAILURE",
+  "branch": "main",
+  "url": "https://jenkins.example/job/shop-api/42/"
+}

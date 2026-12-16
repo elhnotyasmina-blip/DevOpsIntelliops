@@ -1,0 +1,43 @@
+# A fusionner dans la configuration de l'Alertmanager qui surveille l'APPLICATION (pas celui
+# d'IntelliOps). Sources Prometheus, Docker et Kubernetes : une adresse et un secret chacune.
+# Les alertes sont reparties par leur etiquette "source" (a poser dans les regles Prometheus :
+# labels: { source: docker }). Sans etiquette : prometheus.
+#
+# Secrets : un fichier par source sur le serveur d'Alertmanager, lisible par lui seul.
+route:
+  receiver: intelliops-prometheus
+  group_by: [alertname]
+  routes:
+    - receiver: intelliops-docker
+      matchers: ['source="docker"']
+    - receiver: intelliops-kubernetes
+      matchers: ['source="kubernetes"']
+
+receivers:
+  - name: intelliops-prometheus
+    webhook_configs:
+      - url: https://DOMAINE/ingest/prometheus
+        send_resolved: true
+        http_config:
+          follow_redirects: false
+          authorization:
+            type: Bearer
+            credentials_file: /etc/alertmanager/secrets/intelliops_prometheus
+  - name: intelliops-docker
+    webhook_configs:
+      - url: https://DOMAINE/ingest/docker
+        send_resolved: true
+        http_config:
+          follow_redirects: false
+          authorization:
+            type: Bearer
+            credentials_file: /etc/alertmanager/secrets/intelliops_docker
+  - name: intelliops-kubernetes
+    webhook_configs:
+      - url: https://DOMAINE/ingest/kubernetes
+        send_resolved: true
+        http_config:
+          follow_redirects: false
+          authorization:
+            type: Bearer
+            credentials_file: /etc/alertmanager/secrets/intelliops_kubernetes

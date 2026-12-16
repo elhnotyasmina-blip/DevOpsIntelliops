@@ -3,5 +3,10 @@ providers:
   - name: intelliops
     folder: IntelliOps
     type: file
+    # Tableaux de bord dans Git : aucune modification ni suppression depuis l'interface
+    # (un compte vole ne peut pas deplacer ni eteindre la "camera"). On peut les modifier
+    # pour essayer, puis Export > Export as JSON et remplacer le fichier (merge request).
+    allowUiUpdates: false
+    disableDeletion: true
     options:
       path: /etc/grafana/provisioning/dashboards

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Shared\Audit\AuditChain;
 use App\Shared\Audit\AuditChainProblem;
+use App\Shared\Audit\AuditVerificationLog;
 use Illuminate\Support\Facades\Log;
 use Tests\Fakes\FakeAuditChain;
 use Tests\TestCase;
@@ -24,6 +25,25 @@ class VerifyAuditChainCommandTest extends TestCase
             ->assertSuccessful();
 
         Log::shouldNotHaveReceived('critical');
+    }
+
+    public function test_the_last_result_is_kept_for_prometheus(): void
+    {
+        $verifications = $this->app->make(AuditVerificationLog::class);
+        $this->assertNull($verifications->last());
+
+        $this->freezeSecond();
+        $this->app->instance(AuditChain::class, new FakeAuditChain([
+            ['id' => 3, 'problem' => AuditChainProblem::ContentModified],
+        ], 12));
+        $this->artisan('audit:verify')->assertFailed();
+        $this->assertSame(['at' => now()->getTimestamp(), 'altered_rows' => 1], $verifications->last());
+
+        // Une verification qui trouve un journal intact remplace la precedente : l'alerte s'eteint
+        $this->travel(1)->hours();
+        $this->app->instance(AuditChain::class, new FakeAuditChain([], 12));
+        $this->artisan('audit:verify')->assertSuccessful();
+        $this->assertSame(['at' => now()->getTimestamp(), 'altered_rows' => 0], $verifications->last());
     }
 
     public function test_an_altered_journal_fails_and_raises_a_critical_log(): void

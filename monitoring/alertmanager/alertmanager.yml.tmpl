@@ -1,0 +1,54 @@
+# Modele de configuration d'Alertmanager, complete au demarrage par render.sh :
+#   __XXX__      remplace par une variable du .env (verifiee avant)
+#   __SECRETS__  dossier des fichiers secrets (mots de passe, adresses de webhook)
+#   "#si:xxx"    ligne gardee seulement si l'option est active (voir render.sh)
+# Ne jamais ecrire de secret ici : ce fichier est dans Git.
+
+global:
+  smtp_smarthost: '__SMTP_SMARTHOST__'
+  smtp_from: '__EMAIL_FROM__'
+  smtp_require_tls: __SMTP_REQUIRE_TLS__
+  smtp_auth_username: '__SMTP_USERNAME__'                       #si:smtp_auth
+  smtp_auth_password_file: '__SECRETS__/smtp_password'          #si:smtp_auth
+
+route:
+  receiver: exploitation
+  group_by: [alertname, severity, vm]
+  # Avertissements : regroupes, au plus un rappel toutes les 4 heures par probleme
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    # Sentinelle : ne va jamais par email (elle sonne en permanence, exprès)
+    - matchers: ['alertname="Watchdog"']
+      receiver: sentinelle
+      group_wait: 0s
+      group_interval: 1m
+      repeat_interval: 5m
+    # Critiques : envoyees tout de suite, rappel toutes les heures
+    - matchers: ['severity="critical"']
+      receiver: exploitation
+      group_wait: 10s
+      repeat_interval: 1h
+
+# Disque plein : inutile d'envoyer aussi "disque presque plein" pour le meme disque
+inhibit_rules:
+  - source_matchers: ['alertname="DiskFull"']
+    target_matchers: ['alertname="DiskAlmostFull"']
+    # vm : sur plusieurs VM, les capteurs ont la meme adresse (node-exporter:9100)
+    equal: [vm, instance, mountpoint]
+
+receivers:
+  - name: exploitation
+    email_configs:
+      - to: '__EMAIL_TO__'
+        send_resolved: true
+    msteamsv2_configs:                                          #si:teams
+      - webhook_url_file: '__SECRETS__/teams_webhook_url'       #si:teams
+        send_resolved: true                                     #si:teams
+
+  # Sans fichier watchdog_url : la sentinelle n'est envoyee nulle part
+  - name: sentinelle
+    webhook_configs:                                            #si:watchdog
+      - url_file: '__SECRETS__/watchdog_url'                    #si:watchdog
+        send_resolved: false                                    #si:watchdog

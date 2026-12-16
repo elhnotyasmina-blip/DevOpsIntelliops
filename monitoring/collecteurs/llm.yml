@@ -1,0 +1,37 @@
+# Collecteur de la VM llm : conteneurs (Ollama), machine.
+# Prometheus en mode agent : il lit les services de SA machine et envoie les mesures au
+# Prometheus central (vm-monitoring). Ni alerte, ni historique ici.
+# Memes cibles que prometheus.yml (verifie par scripts/test-monitoring.sh).
+global:
+  scrape_interval: 15s
+  # Ajoutees a chaque mesure envoyee : de quelle VM et de quel environnement elle vient
+  external_labels:
+    environment: prod
+    vm: llm
+
+remote_write:
+  # "reception" : adresse de vm-monitoring (extra_hosts, variable MONITORING_IP)
+  - url: https://reception:9443/api/v1/write
+    basic_auth:
+      username: collecteur
+      password_file: /run/secrets/collecteur_password
+    tls_config:
+      # Seul ce certificat est accepte : impossible de se faire passer pour le central
+      ca_file: /run/secrets/reception_cert
+      min_version: TLS12
+
+scrape_configs:
+  # Le collecteur lui-meme : sans nouvelle de lui, l'alerte CollectorSilent sonne
+  - job_name: collecteur
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # Conteneurs : memoire, processeur, reseau, arrets par manque de memoire
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:8080"]
+
+  # Serveur : disque, memoire, processeur
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]

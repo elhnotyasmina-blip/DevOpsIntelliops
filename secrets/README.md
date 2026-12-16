@@ -1,0 +1,54 @@
+# Secrets de production (monitoring, webhooks)
+
+Ce dossier contient les secrets lus par le monitoring et par l'agent 1 (webhooks des sources)
+**en production**. Seul ce fichier est
+dans Git : tout le reste est ignoré (`.gitignore`). Ne jamais copier un secret dans un ticket,
+un message ou un email.
+
+| Fichier | Obligatoire | Contenu | Propriétaire et droits |
+|---|---|---|---|
+| `grafana_admin_password` | **Oui** | Mot de passe du compte administrateur de Grafana (12 caractères minimum, majuscule, minuscule, chiffre, symbole) | `chown 472:0` puis `chmod 400` (Grafana tourne sous l'utilisateur 472) |
+| `prometheus_client_secret` | **Oui** | Secret du client Keycloak `intelliops-prometheus` : **la même valeur** que `PROMETHEUS_CLIENT_SECRET` du `.env` (lue par Keycloak) | `chown 65534` puis `chmod 400` (Prometheus tourne sous `nobody`) |
+| `collecteur/password` | Production sur plusieurs VM | Mot de passe d'envoi des mesures (sur vm-app, vm-data, vm-llm). Créé par `scripts/monitoring-secrets.sh` | `chown 65534` puis `chmod 400` (le collecteur tourne sous `nobody`) |
+| `reception/reception.crt` | Production sur plusieurs VM | Certificat HTTPS de la réception, **pas secret** (sur les 4 VM) | `chmod 444` (lu par la réception et les collecteurs) |
+| `reception/reception.key` | Production sur plusieurs VM | Clé privée du certificat, **sur vm-monitoring seulement** | `chown 101` puis `chmod 400` (nginx tourne sous l'utilisateur 101) |
+| `reception/htpasswd` | Production sur plusieurs VM | Empreinte du mot de passe des collecteurs, **sur vm-monitoring seulement** | idem |
+| `alertmanager/smtp_password` | Si `ALERT_SMTP_USERNAME` est renseigné | Mot de passe du compte email qui envoie les alertes | `chown 65534 ...` puis `chmod 400` (Alertmanager tourne sous `nobody`) |
+| `alertmanager/teams_webhook_url` | Non | Adresse du webhook Teams. Présent = les alertes partent aussi sur Teams | idem |
+| `alertmanager/watchdog_url` | Non | Adresse d'un service de surveillance externe qui doit recevoir la sentinelle | idem |
+| `webhooks/<source>` (`gitlab`, `trivy`…, en minuscules) | Pour chaque source branchée | Secret de la source : donné par GitLab (signing token), ou `make webhook-secret` pour les autres. Absent = source refusée | `chown 10001` puis `chmod 400` (les agents tournent sous l'utilisateur 10001) |
+
+Créer un fichier sans laisser le secret dans l'historique du terminal :
+
+```sh
+# Grafana
+read -rs MDP && printf '%s' "$MDP" > secrets/grafana_admin_password && unset MDP
+sudo chown 472:0 secrets/grafana_admin_password && sudo chmod 400 secrets/grafana_admin_password
+
+# Prometheus : copie de PROMETHEUS_CLIENT_SECRET du .env (a refaire si on change ce secret)
+sed -n 's/^PROMETHEUS_CLIENT_SECRET=//p' .env | tr -d '\r\n' > secrets/prometheus_client_secret
+sudo chown 65534 secrets/prometheus_client_secret && sudo chmod 400 secrets/prometheus_client_secret
+
+# Alertmanager : le dossier aussi doit appartenir a "nobody" (65534), sinon il ne peut pas l'ouvrir
+sudo install -d -m 700 -o 65534 secrets/alertmanager
+read -rs MDP && printf '%s' "$MDP" | sudo tee secrets/alertmanager/smtp_password >/dev/null && unset MDP
+sudo chown 65534 secrets/alertmanager/smtp_password && sudo chmod 400 secrets/alertmanager/smtp_password
+```
+
+```sh
+# Webhook d'une source (ici GitLab) : le dossier aussi doit appartenir aux agents (10001)
+sudo install -d -m 700 -o 10001 secrets/webhooks
+read -rs SECRET && printf '%s\n' "$SECRET" | sudo tee secrets/webhooks/gitlab >/dev/null && unset SECRET
+sudo chown 10001 secrets/webhooks/gitlab && sudo chmod 400 secrets/webhooks/gitlab
+```
+
+Lu à chaque message, sans redémarrage. Remplacement : `docs/architecture/sources.md`.
+
+Le mot de passe de Grafana n'est lu qu'au **premier** démarrage. Pour le changer ensuite :
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.prod.yml exec grafana \
+  grafana cli admin reset-admin-password '<nouveau mot de passe>'
+```
+
+Guide complet : `docs/architecture/monitoring.md`, section « Guide des responsables de production ».
