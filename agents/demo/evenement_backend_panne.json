@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "id": "8a1d4c2e-5b7f-4e9a-8c3d-1f2e3a4b5c6d",
+  "origin_id": "prometheus:alert:BackendDown:1765880000",
+  "timestamp": "2026-12-16T09:40:00Z",
+  "collected_at": "2026-12-16T09:40:03Z",
+  "source": "PROMETHEUS",
+  "component": "backend",
+  "environment": "PRODUCTION",
+  "event_type": "SERVICE_DOWN",
+  "severity": "HIGH",
+  "message": "Health check failed: GET /api/health returned 502 for 3 minutes",
+  "source_status": "NEW",
+  "raw_ref": "inbox:prometheus-1765880000",
+  "trace_id": "trace-backend-down-0940"
+}
