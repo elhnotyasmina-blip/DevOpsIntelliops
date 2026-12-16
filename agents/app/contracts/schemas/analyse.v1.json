@@ -413,6 +413,19 @@
     "type": {
       "$ref": "#/$defs/IncidentType"
     },
+    "unverified_suggestion": {
+      "anyOf": [
+        {
+          "maxLength": 200,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Unverified Suggestion"
+    },
     "version": {
       "minimum": 1,
       "title": "Version",

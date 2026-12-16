@@ -183,3 +183,20 @@ def test_le_resume_annonce_l_issue(evenement: Event, incident: Incident) -> None
     analyse = construire(evenement, incident, reussi(replace(verifie(), cause=None)))
 
     assert analyse.summary.endswith("vérification humaine nécessaire.")
+
+
+def test_la_suggestion_hors_catalogue_est_affichee_sans_devenir_une_action(
+    evenement: Event, incident: Incident
+) -> None:
+    suggestion = "Corriger DATABASE_URL pour utiliser l'hôte postgres."
+
+    analyse = construire(evenement, incident, reussi(verifie(lacune=suggestion)))
+
+    assert analyse.unverified_suggestion == suggestion
+    assert analyse.recommended_action is None
+
+
+def test_sans_diagnostic_pas_de_suggestion(evenement: Event, incident: Incident) -> None:
+    analyse = construire(evenement, incident, ResultatLLM(None, 1, ECHEC_FOURNISSEUR, 0, False))
+
+    assert analyse.unverified_suggestion is None

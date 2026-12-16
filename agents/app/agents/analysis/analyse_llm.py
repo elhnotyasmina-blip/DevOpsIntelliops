@@ -124,6 +124,7 @@ def construire_analyse_llm(
         confidence=confiance,
         human_review_required=revue,
         recommended_action=action,
+        unverified_suggestion=diagnostic.lacune if diagnostic else None,
         llm_meta=meta,
         changes_from_previous=changements(precedente, criticite, action) if precedente else None,
     )

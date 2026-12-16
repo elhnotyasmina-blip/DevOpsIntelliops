@@ -148,6 +148,8 @@ class Analyse(_Strict):
     confidence: float | None = Field(default=None, ge=0, le=1)
     human_review_required: bool
     recommended_action: RecommendedAction | None = None
+    # Idée du LLM hors catalogue : texte à lire, jamais une action (ni approuvable, ni exécutable)
+    unverified_suggestion: str | None = Field(default=None, max_length=200)
     rag_sources: tuple[RagSource, ...] = ()
     llm_meta: LlmMeta | None = None
     changes_from_previous: tuple[Change, ...] | None = None
