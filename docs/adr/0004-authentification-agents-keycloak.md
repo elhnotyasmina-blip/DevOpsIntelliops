@@ -130,3 +130,4 @@ indiqué, puis mettre à jour cet ADR.
 | Version de Keycloak | 26.8.2, épinglée avec son empreinte | `docker-compose.yml` (ligne `image:`) |
 | Base de données de Keycloak en production | PostgreSQL séparé, `keycloak-db` | `docker-compose.prod.yml` |
 | Identité de l'orchestrateur | Propre identité, `intelliops-orchestrator` | `infra/keycloak/realm-intelliops.json`, `docker-compose*.yml`, `config/services.php` |
+| Lecture des mesures métier par Prometheus | Propre identité, `intelliops-prometheus`, droit `metrics:read` seulement (`docs/architecture/monitoring.md`) | `infra/keycloak/realm-intelliops.json`, `docker-compose*.yml`, `config/services.php`, `monitoring/prometheus/prometheus.yml` |

@@ -1,0 +1,44 @@
+# Prometheus central (vm-monitoring), quand la production est repartie sur plusieurs VM.
+# Remplace prometheus.yml. Les autres VM ne sont pas lues d'ici : leurs collecteurs
+# (monitoring/collecteurs/) envoient leurs mesures par la reception (monitoring/reception/).
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+storage:
+  tsdb:
+    # Apres une coupure du reseau, un collecteur envoie ses mesures en retard : acceptees
+    out_of_order_time_window: 2h
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+  - /etc/prometheus/rules-prod/*.yml
+  - /etc/prometheus/attendus/*.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+# Services de vm-monitoring seulement. Etiquettes ecrites ici : external_labels ne
+# s'applique pas aux mesures gardees sur place.
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+        labels: &vm { environment: prod, vm: monitoring }
+
+  - job_name: alertmanager
+    static_configs:
+      - targets: ["alertmanager:9093"]
+        labels: *vm
+
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:8080"]
+        labels: *vm
+
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]
+        labels: *vm

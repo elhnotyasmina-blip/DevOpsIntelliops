@@ -13,7 +13,7 @@ init: ## Cree .env depuis .env.example
 key: ## Genere une APP_KEY Laravel (a coller dans BACKEND_APP_KEY du .env)
 	@docker run --rm alpine:3.22 sh -c 'echo "base64:$$(head -c 32 /dev/urandom | base64)"'
 
-agent-secret: ## Genere un secret fort (AGENT_*_SECRET, ORCHESTRATOR_SECRET, KEYCLOAK_*_PASSWORD du .env de prod)
+agent-secret: ## Genere un secret fort (AGENT_*_SECRET, ORCHESTRATOR_SECRET, PROMETHEUS_CLIENT_SECRET, KEYCLOAK_*_PASSWORD du .env de prod)
 	@docker run --rm alpine:3.22 sh -c 'head -c 32 /dev/urandom | od -An -tx1 | tr -d " \n"; echo'
 
 # ------------------------------------------------------------------ developpement
@@ -25,6 +25,9 @@ up: init ## Demarre la stack (dev)
 
 up-llm: init ## Demarre la stack avec Ollama
 	$(COMPOSE) --profile llm up -d
+
+up-monitoring: init ## Demarre la stack avec le monitoring (Prometheus, Grafana, Alertmanager, exporters)
+	$(COMPOSE) --profile monitoring up -d
 
 down: ## Arrete la stack
 	$(COMPOSE) down
@@ -39,6 +42,7 @@ logs: ## Logs (tous, ou un service : make logs s=backend)
 db-init: ## (Re)joue l'initialisation PostgreSQL (roles, schemas, audit) sur un volume existant
 	$(COMPOSE) exec postgres sh /docker-entrypoint-initdb.d/01-roles-schemas.sh
 	$(COMPOSE) exec postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -f /docker-entrypoint-initdb.d/02-audit.sql'
+	$(COMPOSE) exec postgres sh /docker-entrypoint-initdb.d/03-monitoring.sh
 
 migrate: ## Migrations Laravel (dev)
 	$(COMPOSE) exec backend php artisan migrate
@@ -61,10 +65,13 @@ agents-lock: ## Regenere requirements.lock / requirements-dev.lock (apres modif 
 	  uv pip compile requirements-dev.txt --universal --python-version 3.12 --generate-hashes -c requirements.lock -o requirements-dev.lock'
 
 # ------------------------------------------------------------------ qualite
-test: $(addprefix test-,$(COMPONENTS)) test-db ## Chaine qualite des 3 composants (cible Docker "test") + base
+test: $(addprefix test-,$(COMPONENTS)) test-db test-monitoring ## Chaine qualite des 3 composants (cible Docker "test") + base + monitoring
 
 test-db: ## Tests de la base (journal d'audit) sur un PostgreSQL jetable
 	sh scripts/test-db.sh
+
+test-monitoring: ## Regles d'alerte, configuration Prometheus / Alertmanager, tableaux de bord
+	sh scripts/test-monitoring.sh
 
 test-backend: ## Pint + PHPStan + Deptrac + PHPUnit
 	docker build --target test -t intelliops/backend:test backend
@@ -95,4 +102,4 @@ clean: ## Supprime conteneurs ET volumes (donnees perdues)
 	$(COMPOSE) down -v
 
 .PHONY: help init key build up up-llm down ps logs db-init migrate audit-verify backend-shell backend-install \
-	agents-lock test test-backend test-frontend test-agents test-db scan prod prod-migrate prod-down clean
+	agents-lock test test-backend test-frontend test-agents test-db test-monitoring scan prod prod-migrate prod-down clean

@@ -1,6 +1,9 @@
 .env
 .env.*
 !.env.example
+# Secrets de production (monitoring) : seul le mode d'emploi est dans Git
+secrets/*
+!secrets/README.md
 __pycache__/
 *.py[cod]
 .venv/

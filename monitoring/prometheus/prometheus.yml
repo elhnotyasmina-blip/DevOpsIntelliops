@@ -2,10 +2,70 @@ global:
   scrape_interval: 15s
   evaluation_interval: 15s
 
+# Regles d'alerte (testees : monitoring/prometheus/tests/) et destinataire des alertes
+rule_files:
+  - /etc/prometheus/rules/*.yml
+  # Alertes de production : dossier monte seulement par docker-compose.prod.yml (vide en dev)
+  - /etc/prometheus/rules-prod/*.yml
+  - /etc/prometheus/attendus/*.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+# Cibles : aucune n'est publiee sur la machine, Prometheus les joint par les reseaux internes.
+# Jamais de donnee personnelle ni de secret dans les etiquettes (docs/architecture/monitoring.md).
 scrape_configs:
   - job_name: prometheus
     static_configs:
       - targets: ["localhost:9090"]
+
+  - job_name: alertmanager
+    static_configs:
+      - targets: ["alertmanager:9093"]
+
+  # Conteneurs : memoire, processeur, reseau, arrets par manque de memoire
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:8080"]
+
+  # PostgreSQL : en vie, connexions, taille, transactions
+  - job_name: postgres
+    static_configs:
+      - targets: ["postgres-exporter:9187"]
+
+  # Serveur : disque, memoire, processeur
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]
+
+  # backend-internal : mesures metier (evenements, incidents, approbations, notifications,
+  # securite) et requetes HTTP des agents. Route interne protegee, jeton Keycloak du client
+  # intelliops-prometheus (droit metrics:read). Toutes les 60 s : des comptages en base.
+  - job_name: backend-internal
+    scrape_interval: 60s
+    scrape_timeout: 10s
+    metrics_path: /api/v1/internal/metrics
+    oauth2:
+      client_id: intelliops-prometheus
+      client_secret_file: /run/secrets/prometheus_client_secret
+      token_url: http://keycloak:8080/realms/intelliops/protocol/openid-connect/token
+      scopes: ["metrics:read"]
+    static_configs:
+      - targets: ["backend-internal:8080"]
+
+  # Backend public : ses requetes HTTP (utilisateurs du tableau de bord), sur la porte dediee
+  # 9102 (jamais publiee, jamais derriere le frontend), avec le meme jeton Keycloak.
+  - job_name: backend-public
+    metrics_path: /metrics
+    oauth2:
+      client_id: intelliops-prometheus
+      client_secret_file: /run/secrets/prometheus_client_secret
+      token_url: http://keycloak:8080/realms/intelliops/protocol/openid-connect/token
+      scopes: ["metrics:read"]
+    static_configs:
+      - targets: ["backend:9102"]
 
   # FastAPI monte prometheus_client sur /metrics/
   - job_name: agents
