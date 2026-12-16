@@ -1,0 +1,10 @@
+---
+# VM monitoring : une seule supervision (Prometheus, Grafana) pour les deux environnements.
+deploy_compose_fichiers: [docker-compose.yml, docker-compose.prod.yml, docker-compose.vm-monitoring.yml]
+deploy_partage: true
+deploy_fichiers_annexes:
+  - monitoring # configuration Prometheus et Grafana du depot
+
+# Grafana : lie a l'IP privee (BIND_IP), donc reseau prive seulement ; VPN sur AWS (Livrable 1, 5.5.2).
+base_ports_conteneurs:
+  - { port: "{{ intelliops_ports_partages.grafana }}", depuis: any }

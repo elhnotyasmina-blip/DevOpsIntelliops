@@ -1,0 +1,22 @@
+---
+# MODELE. Copier en inventories/bootstrap/hosts.yml (ignore par Git) et remplir :
+#   ansible_host = IP DHCP decouverte apres l'allumage du clone (test T9)
+#   bootstrap_ip = IP prevue, la meme que dans terraform.tfvars
+all:
+  vars:
+    bootstrap_prefixe: 24
+    bootstrap_passerelle: 192.168.X.2 # A CONFIRMER : passerelle du NAT VMnet8
+    bootstrap_dns: [192.168.X.2]
+  hosts:
+    vm-app:
+      ansible_host: 192.168.X.128
+      bootstrap_ip: 192.168.X.11
+    vm-data:
+      ansible_host: 192.168.X.129
+      bootstrap_ip: 192.168.X.12
+    vm-llm:
+      ansible_host: 192.168.X.130
+      bootstrap_ip: 192.168.X.13
+    vm-monitoring:
+      ansible_host: 192.168.X.131
+      bootstrap_ip: 192.168.X.14

@@ -2,8 +2,10 @@
 
 namespace App\Modules\Agents\Providers;
 
+use App\Modules\Agents\Contracts\AgentsHealthReader;
 use App\Modules\Agents\Enums\LlmProvider;
 use App\Modules\Agents\Enums\ServiceStatus;
+use App\Modules\Agents\Services\DashboardAgentsHealthReader;
 use App\Modules\Users\Contracts\HasRole;
 use App\Shared\Support\ModuleServiceProvider;
 
@@ -16,6 +18,14 @@ use App\Shared\Support\ModuleServiceProvider;
  */
 class AgentsServiceProvider extends ModuleServiceProvider
 {
+    public function register(): void
+    {
+        $this->app->bind(
+            AgentsHealthReader::class,
+            DashboardAgentsHealthReader::class,
+        );
+    }
+
     protected function gates(): array
     {
         return [
