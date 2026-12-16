@@ -109,5 +109,5 @@ Détail complet (corps, réponses, erreurs) : `docs/openapi.yaml`, tags `Setting
   Les seuils affichés sont **toujours ceux des agents** (par exemple 0.7 aujourd'hui, pas le 0.9
   de la maquette) ; un seuil qu'ils n'utilisent pas encore est affiché vide (`null`).
 
-- **Secret de webhook des sources** (l'outil prouve qu'il est bien lui en envoyant une alerte) :
-  qui le garde et le vérifie, avec l'équipe IA, puisque l'agent 1 reçoit les webhooks.
+- ~~Secret de webhook des sources~~ : **décidé** (ADR 0006). Fichier sur le serveur, vérifié par
+  l'agent 1, jamais affiché dans Paramètres. Guide : `docs/architecture/sources.md`.

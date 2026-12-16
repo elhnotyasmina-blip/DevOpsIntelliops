@@ -1,6 +1,7 @@
-# Secrets de production (monitoring)
+# Secrets de production (monitoring, webhooks)
 
-Ce dossier contient les secrets lus par le monitoring **en production**. Seul ce fichier est
+Ce dossier contient les secrets lus par le monitoring et par l'agent 1 (webhooks des sources)
+**en production**. Seul ce fichier est
 dans Git : tout le reste est ignoré (`.gitignore`). Ne jamais copier un secret dans un ticket,
 un message ou un email.
 
@@ -15,6 +16,7 @@ un message ou un email.
 | `alertmanager/smtp_password` | Si `ALERT_SMTP_USERNAME` est renseigné | Mot de passe du compte email qui envoie les alertes | `chown 65534 ...` puis `chmod 400` (Alertmanager tourne sous `nobody`) |
 | `alertmanager/teams_webhook_url` | Non | Adresse du webhook Teams. Présent = les alertes partent aussi sur Teams | idem |
 | `alertmanager/watchdog_url` | Non | Adresse d'un service de surveillance externe qui doit recevoir la sentinelle | idem |
+| `webhooks/<source>` (`gitlab`, `trivy`…, en minuscules) | Pour chaque source branchée | Secret de la source : donné par GitLab (signing token), ou `make webhook-secret` pour les autres. Absent = source refusée | `chown 10001` puis `chmod 400` (les agents tournent sous l'utilisateur 10001) |
 
 Créer un fichier sans laisser le secret dans l'historique du terminal :
 
@@ -32,6 +34,15 @@ sudo install -d -m 700 -o 65534 secrets/alertmanager
 read -rs MDP && printf '%s' "$MDP" | sudo tee secrets/alertmanager/smtp_password >/dev/null && unset MDP
 sudo chown 65534 secrets/alertmanager/smtp_password && sudo chmod 400 secrets/alertmanager/smtp_password
 ```
+
+```sh
+# Webhook d'une source (ici GitLab) : le dossier aussi doit appartenir aux agents (10001)
+sudo install -d -m 700 -o 10001 secrets/webhooks
+read -rs SECRET && printf '%s\n' "$SECRET" | sudo tee secrets/webhooks/gitlab >/dev/null && unset SECRET
+sudo chown 10001 secrets/webhooks/gitlab && sudo chmod 400 secrets/webhooks/gitlab
+```
+
+Lu à chaque message, sans redémarrage. Remplacement : `docs/architecture/sources.md`.
 
 Le mot de passe de Grafana n'est lu qu'au **premier** démarrage. Pour le changer ensuite :
 

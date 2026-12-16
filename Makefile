@@ -16,6 +16,9 @@ key: ## Genere une APP_KEY Laravel (a coller dans BACKEND_APP_KEY du .env)
 agent-secret: ## Genere un secret fort (AGENT_*_SECRET, ORCHESTRATOR_SECRET, PROMETHEUS_CLIENT_SECRET, KEYCLOAK_*_PASSWORD du .env de prod)
 	@docker run --rm alpine:3.22 sh -c 'head -c 32 /dev/urandom | od -An -tx1 | tr -d " \n"; echo'
 
+webhook-secret: ## Genere le secret d'une source (a mettre dans secrets/webhooks/<source>, voir secrets/README.md)
+	@docker run --rm alpine:3.22 sh -c 'echo "whsec_$$(head -c 32 /dev/urandom | base64)"'
+
 # ------------------------------------------------------------------ developpement
 build: ## Construit les images (dev)
 	$(COMPOSE) build
@@ -28,6 +31,18 @@ up-llm: init ## Demarre la stack avec Ollama
 
 up-monitoring: init ## Demarre la stack avec le monitoring (Prometheus, Grafana, Alertmanager, exporters)
 	$(COMPOSE) --profile monitoring up -d
+
+webhooks-dev-secrets: ## Cree les secrets de dev manquants des 9 sources (secrets/webhooks/)
+	@sh scripts/dev-webhook-secrets.sh
+
+webhooks-check: ## Envoie un message de test a chaque source et verifie la reponse (dev)
+	@$(COMPOSE) --profile webhooks-check run --rm webhook-check
+
+webhooks: init webhooks-dev-secrets ## Ouvre l'entree des webhooks des 9 sources en local (http://127.0.0.1:8090/ingest/<source>)
+	$(COMPOSE) --profile webhooks up -d webhook-gateway
+
+webhooks-stop: ## Ferme l'entree des webhooks (dev)
+	$(COMPOSE) --profile webhooks stop webhook-gateway
 
 down: ## Arrete la stack
 	$(COMPOSE) down
@@ -65,13 +80,17 @@ agents-lock: ## Regenere requirements.lock / requirements-dev.lock (apres modif 
 	  uv pip compile requirements-dev.txt --universal --python-version 3.12 --generate-hashes -c requirements.lock -o requirements-dev.lock'
 
 # ------------------------------------------------------------------ qualite
-test: $(addprefix test-,$(COMPONENTS)) test-db test-monitoring ## Chaine qualite des 3 composants (cible Docker "test") + base + monitoring
+test: $(addprefix test-,$(COMPONENTS)) test-db test-monitoring test-webhooks ## Chaine qualite des 3 composants (cible Docker "test") + base + monitoring + webhooks
 
 test-db: ## Tests de la base (journal d'audit) sur un PostgreSQL jetable
 	sh scripts/test-db.sh
 
 test-monitoring: ## Regles d'alerte, configuration Prometheus / Alertmanager, tableaux de bord
 	sh scripts/test-monitoring.sh
+
+test-webhooks: ## Entree des webhooks (nginx + agent 1 reels) : adresses, signature, limites
+	docker build --target test -t intelliops/agents:test agents
+	sh scripts/test-webhooks.sh intelliops/agents:test
 
 test-backend: ## Pint + PHPStan + Deptrac + PHPUnit
 	docker build --target test -t intelliops/backend:test backend
@@ -95,6 +114,12 @@ prod: ## Demarre en mode production
 prod-migrate: ## Migrations Laravel (production)
 	$(PROD) exec backend php artisan migrate --force
 
+prod-webhooks: ## Ouvre l'entree des webhooks (apres HTTPS et secrets : docs/architecture/sources.md)
+	$(PROD) --profile webhooks up -d webhook-gateway
+
+prod-webhooks-stop: ## Ferme l'entree des webhooks (production)
+	$(PROD) --profile webhooks stop webhook-gateway
+
 prod-down: ## Arrete la production
 	$(PROD) down
 
@@ -102,4 +127,4 @@ clean: ## Supprime conteneurs ET volumes (donnees perdues)
 	$(COMPOSE) down -v
 
 .PHONY: help init key build up up-llm down ps logs db-init migrate audit-verify backend-shell backend-install \
-	agents-lock test test-backend test-frontend test-agents test-db test-monitoring scan prod prod-migrate prod-down clean
+	agents-lock webhook-secret webhooks webhooks-dev-secrets webhooks-check webhooks-stop test-webhooks prod-webhooks prod-webhooks-stop test test-backend test-frontend test-agents test-db test-monitoring scan prod prod-migrate prod-down clean

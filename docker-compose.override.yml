@@ -70,6 +70,25 @@ services:
       - ./agents/tests:/app/tests
       - ./agents/knowledge:/app/knowledge
 
+  webhook-gateway:
+    ports: ["127.0.0.1:${WEBHOOK_PORT:-8090}:8080"]
+    environment:
+      # Dev : les 9 sources ouvertes, port publie sur 127.0.0.1 seulement
+      WEBHOOK_SOURCES: >-
+        gitlab=any jenkins=any trivy=any zap=any sonarqube=any prometheus=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 docker=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 kubernetes=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 linux_logs=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+
+  # Envoie un message de test signe a chaque source (make webhooks-check)
+  webhook-check:
+    image: python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+    profiles: ["webhooks-check"]
+    command: ["python", "/scripts/check_webhooks.py", "http://webhook-gateway:8080", "/secrets"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./scripts:/scripts:ro
+      - ./secrets/webhooks:/secrets:ro
+    networks: [webhooks-net]
+
   agents-worker:
     build:
       target: development

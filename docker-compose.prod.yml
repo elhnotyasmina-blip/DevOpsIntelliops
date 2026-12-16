@@ -65,6 +65,18 @@ services:
       resources:
         limits: { cpus: "1.0", memory: 1g }
 
+  webhook-gateway:
+    <<: *hardening
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    # 127.0.0.1 par defaut : le proxy HTTPS de l'entreprise est place devant. Jamais 0.0.0.0 :
+    # ce port parle HTTP, sans chiffrement.
+    ports: ["${WEBHOOK_BIND:-127.0.0.1}:${WEBHOOK_PORT:-8090}:8080"]
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 64m }
+
   agents-worker:
     <<: *hardening
     read_only: true
