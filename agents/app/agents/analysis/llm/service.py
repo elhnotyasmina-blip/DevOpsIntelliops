@@ -12,6 +12,7 @@ from langchain_core.language_models import BaseChatModel
 
 from app.actions.models import CatalogueActions
 from app.catalogue.models import IncidentType
+from app.config import Settings
 from app.contracts.analyse import Criticality, CriticalityReason
 from app.contracts.event import Event
 
@@ -19,6 +20,7 @@ from ..correlation import Incident
 from .boucle import boucle_outils
 from .conclusion import conclure
 from .dossier import construire_dossier
+from .fournisseurs import creer_modele
 from .outils import LecteurDonnees, outils_de_lecture
 from .prompt import construire_messages
 from .schema import schema_pour
@@ -48,12 +50,19 @@ class LLMService:
         lecteur: LecteurDonnees,
         cibles_connues: frozenset[str],
         max_tours: int,
+        *,
+        fournisseur: str,
+        nom_modele: str,
+        seuil: float,
     ) -> None:
         self.modele = modele
         self.catalogue = catalogue
         self.lecteur = lecteur
         self.cibles_connues = cibles_connues
         self.max_tours = max_tours
+        self.fournisseur = fournisseur  # pour llm_meta de l'analyse
+        self.nom_modele = nom_modele  # pour llm_meta de l'analyse
+        self.seuil = seuil  # confiance minimale sans revue humaine
 
     def analyser(
         self,
@@ -95,3 +104,22 @@ class LLMService:
         return ResultatLLM(
             verifie, conclusion.tentatives, None, boucle.appels, boucle.limite_atteinte
         )
+
+
+def creer_service(
+    config: Settings,
+    catalogue: CatalogueActions,
+    cibles_connues: frozenset[str],
+    lecteur: LecteurDonnees,
+) -> LLMService:
+    """Le service tel que la configuration le décrit (au démarrage du worker)."""
+    return LLMService(
+        creer_modele(config),
+        catalogue,
+        lecteur,
+        cibles_connues,
+        config.llm_max_tours,
+        fournisseur=config.llm_provider,
+        nom_modele=config.llm_model,
+        seuil=config.llm_confidence_threshold,
+    )

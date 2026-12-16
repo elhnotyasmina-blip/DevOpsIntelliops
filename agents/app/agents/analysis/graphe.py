@@ -1,7 +1,7 @@
 """Sous-graphe LangGraph de l'Agent 2.
 
 Idempotence, empreinte, filtrage, corrélation, criticité, type d'incident, classification,
-analyse par la règle.
+analyse par la règle, puis analyse par le LLM quand les règles ne suffisent pas.
 """
 
 from typing import Any
@@ -11,9 +11,10 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
 from langgraph.types import Checkpointer
 
+from .analyse_llm import construire_analyse_llm
 from .analyse_regle import construire_analyse_regle
 from .classification.moteur import classifier
-from .classification.routage import choisir_route
+from .classification.routage import Route, choisir_route
 from .contexte import ContexteAgent2
 from .correlation import Action, correler
 from .criticite import calculer_criticite, maintenir
@@ -100,6 +101,36 @@ def noeud_analyse_regle(state: EtatAgent2, *, runtime: Runtime[ContexteAgent2]) 
     return {} if analyse is None else {"analyse": analyse}
 
 
+def noeud_analyse_llm(state: EtatAgent2, *, runtime: Runtime[ContexteAgent2]) -> dict[str, Any]:
+    """Analyse par le LLM (v1, ou v2 après une préliminaire). Sans LLM configuré : rien."""
+    contexte = runtime.context
+    if contexte.llm is None:
+        return {}
+    incident = contexte.incidents.obtenir(state["incident_id"])
+    resultat = contexte.llm.analyser(
+        state["evenement"],
+        incident,
+        state["type_incident"],
+        state["criticite"],
+        state["raisons_criticite"],
+    )
+    analyse = construire_analyse_llm(
+        evenement=state["evenement"],
+        incident=incident,
+        criticite=state["criticite"],
+        raisons=state["raisons_criticite"],
+        type_incident=state["type_incident"],
+        resultat=resultat,
+        precedente=state.get("analyse"),
+        fournisseur=contexte.llm.fournisseur,
+        modele=contexte.llm.nom_modele,
+        seuil=contexte.llm.seuil,
+        config_version=contexte.classification.revision,
+        maintenant=contexte.maintenant,
+    )
+    return {"analyse_llm": analyse}
+
+
 def apres_idempotence(etat: EtatAgent2) -> str:
     """Aiguillage : un doublon s'arrête ici, sinon on calcule son empreinte."""
     return END if etat["deja_traite"] else "empreinte"
@@ -113,6 +144,11 @@ def apres_filtrage(etat: EtatAgent2) -> str:
 def apres_classification(etat: EtatAgent2) -> str:
     """Aiguillage : un nouvel incident reçoit sa version 1 ; une mise à jour attend (v2 à venir)."""
     return "analyse_regle" if etat["correlation"] is Action.CREER else END
+
+
+def apres_analyse_regle(etat: EtatAgent2) -> str:
+    """Aiguillage : les règles ne suffisent pas, le LLM prend le relais."""
+    return "analyse_llm" if etat["route"] is Route.LLM else END
 
 
 def construire_graphe(
@@ -131,6 +167,7 @@ def construire_graphe(
     graphe.add_node("type_incident", noeud_type_incident)
     graphe.add_node("classification", noeud_classification)
     graphe.add_node("analyse_regle", noeud_analyse_regle)
+    graphe.add_node("analyse_llm", noeud_analyse_llm)
     graphe.add_edge(START, "idempotence")
     graphe.add_conditional_edges("idempotence", apres_idempotence, ["empreinte", END])
     graphe.add_edge("empreinte", "filtrage")
@@ -139,5 +176,6 @@ def construire_graphe(
     graphe.add_edge("criticite", "type_incident")
     graphe.add_edge("type_incident", "classification")
     graphe.add_conditional_edges("classification", apres_classification, ["analyse_regle", END])
-    graphe.add_edge("analyse_regle", END)
+    graphe.add_conditional_edges("analyse_regle", apres_analyse_regle, ["analyse_llm", END])
+    graphe.add_edge("analyse_llm", END)
     return graphe.compile(checkpointer=checkpointer)

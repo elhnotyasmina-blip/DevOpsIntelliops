@@ -48,7 +48,14 @@ def conclusion(**valeurs: Any) -> AIMessage:
 
 def service(modele: FauxModele, catalogue: CatalogueActions) -> LLMService:
     return LLMService(
-        modele, catalogue, LecteurSimule({"get_job_logs": LOGS}), frozenset({"backend"}), 3
+        modele,
+        catalogue,
+        LecteurSimule({"get_job_logs": LOGS}),
+        frozenset({"backend"}),
+        3,
+        fournisseur="openai",
+        nom_modele="openai/gpt-oss-120b",
+        seuil=0.7,
     )
 
 

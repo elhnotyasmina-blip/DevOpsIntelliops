@@ -9,6 +9,7 @@ from .classification.models import FichierClassification
 from .correlation import DepotIncidents
 from .filtrage.models import FichierRegles
 from .idempotence import DepotIdempotence
+from .llm.service import LLMService
 
 
 @dataclass(frozen=True)
@@ -25,3 +26,4 @@ class ContexteAgent2:
     classification: FichierClassification  # règles de classification
     actions: CatalogueActions  # catalogue fermé des actions
     maintenant: datetime  # date de création des analyses (fixe dans les tests)
+    llm: LLMService | None = None  # None : pas de LLM configuré, la route LLM s'arrête
