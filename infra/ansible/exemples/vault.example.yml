@@ -1,0 +1,20 @@
+---
+# MODELE des cles du coffre (aucune vraie valeur). Pour chaque environnement :
+#   ansible-vault create --vault-id staging@prompt inventories/staging/group_vars/all/vault.yml
+#   ansible-vault create --vault-id prod@prompt    inventories/prod/group_vars/all/vault.yml
+# puis y recopier ces cles avec de vraies valeurs, DIFFERENTES entre staging et prod.
+# Ne jamais copier ce fichier en clair dans group_vars/ : run.sh refuse un coffre non chiffre.
+vault_postgres_password: A_REMPLIR
+vault_backend_db_password: A_REMPLIR
+vault_agents_db_password: A_REMPLIR
+vault_backend_app_key: A_REMPLIR
+vault_agent_extraction_secret: A_REMPLIR
+vault_agent_analysis_secret: A_REMPLIR
+vault_agent_notification_secret: A_REMPLIR
+vault_orchestrator_secret: A_REMPLIR
+vault_keycloak_admin_password: A_REMPLIR
+vault_keycloak_db_password: A_REMPLIR
+vault_qdrant_api_key: A_REMPLIR
+vault_grafana_admin_password: A_REMPLIR
+vault_registre_utilisateur: A_REMPLIR
+vault_registre_jeton: A_REMPLIR

@@ -1,0 +1,45 @@
+# Modele SANS secret. A copier : cp terraform.tfvars.example terraform.tfvars
+# terraform.tfvars est ignore par Git. Le mot de passe vmrest ne va PAS ici :
+#   export TF_VAR_vmrest_password='...'
+
+# IP de l'hote Windows sur VMnet8 (ipconfig, carte "VMware Network Adapter VMnet8") + /api
+vmrest_url  = "http://IP_HOTE_VMNET8:8697/api"
+vmrest_user = "intelliops"
+
+# ID de la VM modele ETEINTE : curl -u intelliops http://IP_HOTE_VMNET8:8697/api/vms
+template_vm_id = "ID_DE_LA_VM_MODELE"
+
+# Dossier des VM de Workstation (antislashs doubles), sans antislash final
+vm_storage_path = "C:\\Users\\NOM_UTILISATEUR_WINDOWS\\Documents\\Virtual Machines"
+
+# Valeurs de depart a ajuster selon la RAM reelle du PC. Remplacer X par le sous-reseau VMnet8.
+vms = {
+  "vm-app" = {
+    role        = "app"
+    cpu         = 2
+    ram_mb      = 4096
+    ip          = "192.168.X.11"
+    description = "Application (Docker Compose puis k3s)"
+  }
+  "vm-data" = {
+    role        = "data"
+    cpu         = 2
+    ram_mb      = 4096
+    ip          = "192.168.X.12"
+    description = "Donnees (PostgreSQL, vector DB)"
+  }
+  "vm-llm" = {
+    role        = "llm"
+    cpu         = 4
+    ram_mb      = 8192
+    ip          = "192.168.X.13"
+    description = "LLM (Ollama)"
+  }
+  "vm-monitoring" = {
+    role        = "monitoring"
+    cpu         = 2
+    ram_mb      = 2048
+    ip          = "192.168.X.14"
+    description = "Supervision (Prometheus, Grafana)"
+  }
+}

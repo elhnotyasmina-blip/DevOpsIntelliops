@@ -1,0 +1,9 @@
+---
+- name: Redemarrer SSH
+  ansible.builtin.service:
+    name: ssh
+    state: restarted
+
+- name: Recharger ufw
+  community.general.ufw:
+    state: reloaded

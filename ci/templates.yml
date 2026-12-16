@@ -50,6 +50,8 @@ default:
 
 .rules-component:
   rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev" && $SONAR_ANALYSIS == "true"'
+      when: never
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
     - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev"'
@@ -61,6 +63,10 @@ default:
       when: never
     - changes: *component-changes
 
+.rules-sonar-test:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev" && $SONAR_ANALYSIS == "true"'
+    - !reference [.rules-component, rules]
 
 # ----------------------------------------------------------------- Docker
 # Construction d'images dans le job (Docker-in-Docker) + cache des couches
@@ -84,14 +90,14 @@ default:
 # memes fichiers verrouilles que les Dockerfiles (memes versions).
 # Le meme lint est refait dans la cible Docker "test" (identique en local).
 .lint:
-  extends: .rules-component
+  extends: .rules-sonar-test
   stage: lint
   needs: []
 
 # ----------------------------------------------------------------- test
 # Cible Docker "test" : lint + types + tests + couverture (/reports).
 .test:
-  extends: [.docker, .rules-component]
+  extends: [.docker, .rules-sonar-test]
   stage: test
   script:
     - >
@@ -172,6 +178,8 @@ default:
       - trivy-$COMPONENT.json
     expire_in: 1 week
   rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev" && $SONAR_ANALYSIS == "true"'
+      when: never
     - if: $CI_PIPELINE_SOURCE == "schedule"
       variables:
         SCAN_TAG: dev
@@ -195,6 +203,8 @@ default:
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
     - docker buildx imagetools create -t "$CI_REGISTRY_IMAGE/$COMPONENT:$PUBLISH_TAG" "$CI_REGISTRY_IMAGE/$COMPONENT:$IMAGE_TAG"
   rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev" && $SONAR_ANALYSIS == "true"'
+      when: never
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
     - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev"'

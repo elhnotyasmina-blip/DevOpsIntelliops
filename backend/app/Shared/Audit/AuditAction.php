@@ -46,6 +46,9 @@ enum AuditAction: string
     case NotificationRuleUpdated = 'NOTIFICATION_RULE_UPDATED';
     case NotificationRuleDeleted = 'NOTIFICATION_RULE_DELETED';
 
+    // Validation humaine (module Incidents)
+    case ApprovalDecided = 'APPROVAL_DECIDED';
+
     // Parametres IA (module Agents) : l'administrateur choisit le fournisseur du LLM
     // (echec : mot de passe incorrect ou fournisseur pas pret) et teste la connexion au LLM
     case LlmProviderChanged = 'LLM_PROVIDER_CHANGED';

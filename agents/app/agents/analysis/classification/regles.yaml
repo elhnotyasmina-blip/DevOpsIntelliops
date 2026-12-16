@@ -1,0 +1,49 @@
+# Règles de classification de l'Agent 2 : diagnostic des cas CONNUS, sans LLM.
+# Évaluées de haut en bas : la première règle qui correspond gagne.
+# Aucune règle ne correspond : l'analyse passe au RAG + LLM.
+# Toute modification passe par une Merge Request.
+#
+# id        : C- suivi de 3 chiffres, unique
+# version   : à augmenter à chaque modification de la règle
+# si        : conditions, toutes requises (mêmes champs que le filtrage)
+# alors     : cause (cause probable), action (id de actions.yaml, facultatif),
+#             confiance (0 à 1 ; sous le seuil, on demande aussi au LLM)
+# source    : d'où vient ce savoir (documentation, runbook, scénario, incident passé)
+#
+# Valeurs de confiance : provisoires, à calibrer sur des cas réels.
+
+version: 1
+
+regles:
+  # Message précis et documenté : la cause est sûre.
+  - id: C-001
+    version: 1
+    si:
+      message_contient: too many clients already
+    alors:
+      cause: Connexions à la base saturées (limite max_connections de PostgreSQL atteinte).
+      action: get_container_logs
+      confiance: 0.9
+    source: Documentation PostgreSQL, message d'erreur « too many clients already »
+
+  # Scénario A : la règle suffit, pas de LLM.
+  - id: C-002
+    version: 1
+    si:
+      event_type: PIPELINE_FAILURE
+    alors:
+      cause: Échec d'un job du pipeline ; les logs du job indiquent l'étape en cause.
+      action: get_job_logs
+      confiance: 0.8
+    source: Livrable 1, scénario A (échec de pipeline)
+
+  # Scénario B : la règle reconnaît la faille, le RAG cherche le correctif (confiance basse).
+  - id: C-003
+    version: 1
+    si:
+      event_type: VULNERABILITY
+    alors:
+      cause: Une dépendance de l'image contient une vulnérabilité connue (CVE).
+      action: get_image_info
+      confiance: 0.6
+    source: Livrable 1, scénario B (vulnérabilité d'image)
