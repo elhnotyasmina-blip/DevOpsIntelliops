@@ -2,6 +2,8 @@
 
 import json
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from itertools import count
 
 import pytest
 from langchain_core.messages import AIMessage
@@ -89,3 +91,19 @@ def test_route_regle_n_appelle_jamais_le_llm(evenement: Event, contexte: Context
 
     assert etat["analyse"].analysis_status is AnalysisStatus.COMPLETE
     assert "analyse_llm" not in etat
+
+
+def test_chaque_analyse_lit_l_horloge(panne: Event, contexte: ContexteAgent2) -> None:
+    """Le contexte vit aussi longtemps que le worker : la v2 ne reprend pas la date de la v1."""
+    secondes = count()
+
+    def horloge() -> datetime:  # avance d'une seconde à chaque lecture
+        return datetime(2026, 12, 2, 9, 0, tzinfo=UTC) + timedelta(seconds=next(secondes))
+
+    contexte_llm = replace(
+        avec_llm(contexte, faux_modele(AIMessage("PRÊT"), CONCLUSION)), horloge=horloge
+    )
+
+    etat = GRAPHE.invoke({"evenement": panne}, context=contexte_llm)
+
+    assert etat["analyse_llm"].created_at > etat["analyse"].created_at

@@ -39,7 +39,7 @@ def noeud_empreinte(state: EtatAgent2) -> dict[str, Any]:
 def noeud_filtrage(state: EtatAgent2, *, runtime: Runtime[ContexteAgent2]) -> dict[str, Any]:
     """Applique les règles de filtrage et garde la trace de la décision."""
     contexte = runtime.context
-    return {"filtrage": filtrer(state["evenement"], contexte.regles, contexte.aujourd_hui)}
+    return {"filtrage": filtrer(state["evenement"], contexte.regles, contexte.horloge().date())}
 
 
 def noeud_correlation(state: EtatAgent2, *, runtime: Runtime[ContexteAgent2]) -> dict[str, Any]:
@@ -96,7 +96,7 @@ def noeud_analyse_regle(state: EtatAgent2, *, runtime: Runtime[ContexteAgent2]) 
         actions=contexte.actions,
         cibles_connues=frozenset(contexte.composants),
         config_version=contexte.classification.revision,
-        maintenant=contexte.maintenant,
+        maintenant=contexte.horloge(),
     )
     return {} if analyse is None else {"analyse": analyse}
 
@@ -126,7 +126,7 @@ def noeud_analyse_llm(state: EtatAgent2, *, runtime: Runtime[ContexteAgent2]) ->
         modele=contexte.llm.nom_modele,
         seuil=contexte.llm.seuil,
         config_version=contexte.classification.revision,
-        maintenant=contexte.maintenant,
+        maintenant=contexte.horloge(),
     )
     return {"analyse_llm": analyse}
 

@@ -11,12 +11,11 @@ Dans l'ordre réel de la plateforme :
 """
 
 import json
-from datetime import UTC, date, datetime
 from pathlib import Path
 
 from app.actions.chargement import charger_actions
 from app.agents.analysis.classification.chargement import charger_classification
-from app.agents.analysis.contexte import ContexteAgent2
+from app.agents.analysis.contexte import ContexteAgent2, horloge_utc
 from app.agents.analysis.correlation import DepotIncidentsMemoire
 from app.agents.analysis.filtrage.chargement import charger_regles
 from app.agents.analysis.graphe import construire_graphe
@@ -52,10 +51,9 @@ print(json.dumps(donnees, ensure_ascii=False, indent=2))
 print("\n=== 3. LE WORKER LANCE L'AGENT 2 ===")
 evenement = valider_evenement(donnees)  # refuse un événement mal formé
 print("Événement valide (contrat Event).")
-contexte = ContexteAgent2(  # ce qui est déjà chargé, plus l'heure de ce traitement
+contexte = ContexteAgent2(  # ce qui est déjà chargé, plus l'horloge
     regles=regles,
     deja_vus=deja_vus,
-    aujourd_hui=date.today(),
     incidents=incidents,
     voisins=construire_voisins(catalogue),
     critiques=frozenset(
@@ -64,7 +62,7 @@ contexte = ContexteAgent2(  # ce qui est déjà chargé, plus l'heure de ce trai
     composants={c.id: c for c in catalogue.components},
     classification=classification,
     actions=actions,
-    maintenant=datetime.now(UTC),
+    horloge=horloge_utc,
 )
 
 print("\nCe que chaque nœud de l'Agent 2 écrit dans l'état :")
