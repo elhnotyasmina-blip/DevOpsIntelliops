@@ -43,6 +43,7 @@ jobs:
       ORCHESTRATOR_SECRET: ci-placeholder
       KEYCLOAK_ADMIN_PASSWORD: ci-placeholder
       KEYCLOAK_DB_PASSWORD: ci-placeholder
+      PROMETHEUS_CLIENT_SECRET: ci-placeholder
 
     steps:
       - name: Checkout source
@@ -86,9 +87,28 @@ jobs:
             -e ORCHESTRATOR_SECRET \
             -e KEYCLOAK_ADMIN_PASSWORD \
             -e KEYCLOAK_DB_PASSWORD \
+            -e PROMETHEUS_CLIENT_SECRET \
             "$DOCKER_CLI_IMAGE" sh -ec '
               docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.override.yml config --quiet
               docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+
+              for vm in app data llm monitoring; do
+                BIND_IP=10.0.0.10 MONITORING_IP=10.0.0.14 \
+                  docker compose --env-file .env.example \
+                  -f docker-compose.yml \
+                  -f docker-compose.prod.yml \
+                  -f "monitoring/compose/vm-$vm.yml" \
+                  config --quiet || exit 1
+              done
+
+              for f in docker-compose.override.yml docker-compose.prod.yml; do
+                CONFIG=$(docker compose --env-file .env.example -f docker-compose.yml -f "$f" config)
+
+                if printf "%s\n" "$CONFIG" | grep -Eq "^ +target: 9102$"; then
+                  echo "Internal metrics port 9102 must not be published"
+                  exit 1
+                fi
+              done
             '
 
   lint-shell:
@@ -272,3 +292,158 @@ jobs:
             -v "$GITHUB_WORKSPACE/.trivycache:/cache" \
             -w /workspace \
             "$TRIVY_IMAGE" config --severity HIGH,CRITICAL --exit-code 1 .
+
+  test-webhooks:
+    if: inputs.run_compose
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Load trusted tool versions
+        run: git show "$GITHUB_SHA:.github/ci.env" >> "$GITHUB_ENV"
+
+      - name: Webhook security tests
+        run: |
+          docker buildx build --target test --load \
+            -t intelliops/agents:test agents
+
+          sh scripts/test-webhooks.sh intelliops/agents:test
+
+  lint-monitoring:
+    if: inputs.run_shell
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Load trusted tool versions
+        run: git show "$GITHUB_SHA:.github/ci.env" >> "$GITHUB_ENV"
+
+      - name: Validate Prometheus
+        run: |
+          docker run --rm -i \
+            --entrypoint sh \
+            -v "$GITHUB_WORKSPACE:/workspace:ro" \
+            -w /workspace \
+            "$PROMETHEUS_IMAGE" -eu <<'SH'
+          promtool check config --syntax-only monitoring/prometheus/prometheus.yml
+          promtool check config --syntax-only monitoring/prometheus/central.yml
+
+          for f in monitoring/collecteurs/*.yml; do
+            promtool check config --agent --syntax-only "$f" || exit 1
+          done
+
+          promtool check rules monitoring/prometheus/rules/*.yml \
+            monitoring/prometheus/rules-prod/*.yml \
+            monitoring/prometheus/attendus/*.yml
+
+          promtool test rules monitoring/prometheus/tests/*.test.yml
+          SH
+
+  lint-alertmanager:
+    if: inputs.run_shell
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Load trusted tool versions
+        run: git show "$GITHUB_SHA:.github/ci.env" >> "$GITHUB_ENV"
+
+      - name: Validate Alertmanager
+        run: |
+          docker run --rm -i \
+            --entrypoint sh \
+            -v "$GITHUB_WORKSPACE:/workspace:ro" \
+            -w /workspace \
+            "$ALERTMANAGER_IMAGE" -eu <<'SH'
+          export ALERTMANAGER_MODELE_DIR=monitoring/alertmanager
+          export ALERTMANAGER_CONFIG=/tmp/alertmanager.yml
+          export ALERT_SMTP_SMARTHOST=smtp.example.com:587
+          export ALERT_EMAIL_FROM=alertes@example.com
+          export ALERT_EMAIL_TO=exploitation@example.com
+
+          ALERT_SMTP_SMARTHOST=mailpit:1025 \
+            ALERT_SMTP_REQUIRE_TLS=false \
+            sh monitoring/alertmanager/render.sh --verifier
+
+          mkdir -p /tmp/secrets
+          echo factice > /tmp/secrets/smtp_password
+          echo https://example.com/teams > /tmp/secrets/teams_webhook_url
+          echo https://example.com/ping > /tmp/secrets/watchdog_url
+
+          ALERT_SMTP_USERNAME=alertes@example.com \
+            ALERTMANAGER_SECRETS_DIR=/tmp/secrets \
+            sh monitoring/alertmanager/render.sh --verifier
+
+          if ALERT_EMAIL_TO="a@example.com', evil: '1" \
+            sh monitoring/alertmanager/render.sh --verifier; then
+            echo "Unsafe YAML input accepted"
+            exit 1
+          fi
+
+          if ALERT_EMAIL_TO="a@example.com|x" \
+            sh monitoring/alertmanager/render.sh --verifier; then
+            echo "Invalid email accepted"
+            exit 1
+          fi
+
+          if ALERT_SMTP_USERNAME=alertes \
+            sh monitoring/alertmanager/render.sh --verifier; then
+            echo "Missing SMTP secret accepted"
+            exit 1
+          fi
+          SH
+
+  lint-dashboards:
+    if: inputs.run_shell
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Load trusted tool versions
+        run: git show "$GITHUB_SHA:.github/ci.env" >> "$GITHUB_ENV"
+
+      - name: Validate Grafana dashboards
+        run: |
+          docker run --rm -i \
+            -v "$GITHUB_WORKSPACE:/workspace:ro" \
+            -w /workspace \
+            "$PYTHON_IMAGE" sh -eu <<'SH'
+          for f in monitoring/grafana/provisioning/dashboards/*.json; do
+            python -m json.tool "$f" >/dev/null
+
+            grep -q '"uid": "prometheus"' "$f"
+
+            if grep -qF '${DS_' "$f"; then
+              echo "Unresolved datasource in $f"
+              exit 1
+            fi
+          done
+          SH
