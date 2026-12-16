@@ -96,7 +96,7 @@ def main() -> None:
     except ConfigurationLLMInvalide as erreur:
         print(f"LLM non configuré : {erreur}")
         return
-    print(f"LLM : {config.llm_provider} / {config.llm_model}")
+    print(f"LLM : {llm.fournisseur} / {llm.nom_modele}")
 
     print("\n=== 2. TRAITEMENT d'un cas inconnu des règles ===")
     etat = lancer(construire_contexte(llm))

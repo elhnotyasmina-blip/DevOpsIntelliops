@@ -20,7 +20,7 @@ from ..correlation import Incident
 from .boucle import boucle_outils
 from .conclusion import conclure
 from .dossier import construire_dossier
-from .fournisseurs import creer_modele
+from .fournisseurs import creer_modele, nom_modele
 from .outils import LecteurDonnees, outils_de_lecture
 from .prompt import construire_messages
 from .schema import schema_pour
@@ -120,6 +120,6 @@ def creer_service(
         cibles_connues,
         config.llm_max_tours,
         fournisseur=config.llm_provider,
-        nom_modele=config.llm_model,
+        nom_modele=nom_modele(config),
         seuil=config.llm_confidence_threshold,
     )
