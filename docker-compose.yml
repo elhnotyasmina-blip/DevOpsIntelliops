@@ -44,8 +44,9 @@ x-backend: &backend
     MAIL_FROM_ADDRESS: ${SMTP_FROM:-intelliops@example.local}
     MAIL_FROM_NAME: IntelliOps
     AGENTS_API_URL: http://agents-api:8080
-    # Parametres > IA : test de connexion au LLM (meme adresse que les agents, jamais saisie dans l'ecran)
-    LLM_BASE_URL: ${LLM_BASE_URL:-http://ollama:11434}
+    # Parametres > IA : test de connexion au LLM local (meme adresse Ollama que les agents,
+    # jamais saisie dans l'ecran ; route /api/version propre a Ollama)
+    LLM_BASE_URL: ${LLM_OLLAMA_BASE_URL:-http://ollama:11434}
   depends_on:
     postgres:
       condition: service_healthy
@@ -80,9 +81,17 @@ x-agents: &agents
     AGENT_ANALYSIS_SECRET: &agent-analysis-secret ${AGENT_ANALYSIS_SECRET:-dev-only-analysis-secret}
     AGENT_NOTIFICATION_SECRET: &agent-notification-secret ${AGENT_NOTIFICATION_SECRET:-dev-only-notification-secret}
     ORCHESTRATOR_SECRET: &orchestrator-secret ${ORCHESTRATOR_SECRET:-dev-only-orchestrator-secret}
+    # LLM : les deux fournisseurs sont decrits, LLM_PROVIDER choisit l'actif au demarrage
     LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
-    LLM_MODEL: ${LLM_MODEL:-llama3.1:8b}
-    LLM_BASE_URL: ${LLM_BASE_URL:-http://ollama:11434}
+    LLM_OLLAMA_BASE_URL: ${LLM_OLLAMA_BASE_URL:-http://ollama:11434}
+    LLM_OLLAMA_MODEL: ${LLM_OLLAMA_MODEL:-llama3.1:8b}
+    # API externe compatible OpenAI (Groq...) : prete seulement avec l'autorisation ET la cle
+    LLM_EXTERNAL_BASE_URL: ${LLM_EXTERNAL_BASE_URL:-}
+    LLM_EXTERNAL_MODEL: ${LLM_EXTERNAL_MODEL:-}
+    LLM_API_KEY: ${LLM_API_KEY:-}
+    LLM_ALLOW_EXTERNAL: ${LLM_ALLOW_EXTERNAL:-false}
+    LLM_TIMEOUT_S: ${LLM_TIMEOUT_S:-60}
+    LLM_MAX_TOURS: ${LLM_MAX_TOURS:-3}
     LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0}
     LLM_CONFIDENCE_THRESHOLD: ${LLM_CONFIDENCE_THRESHOLD:-0.7}
     QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
