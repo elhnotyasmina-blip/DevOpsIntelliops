@@ -198,6 +198,8 @@ jobs:
       !cancelled()
 
     uses: ./.github/workflows/global.yml
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     with:
       ref: ${{ needs.prepare.outputs.ref }}
       run_gitleaks: false
