@@ -236,3 +236,4 @@ jobs:
     uses: ./.github/workflows/renovate.yml
     secrets:
       RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
+      RENOVATE_GITHUB_COM_TOKEN: ${{ secrets.RENOVATE_GITHUB_COM_TOKEN }}
