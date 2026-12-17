@@ -1,0 +1,72 @@
+name: Reusable component tests
+
+on:
+  workflow_call:
+    inputs:
+      component:
+        required: true
+        type: string
+      ref:
+        required: true
+        type: string
+      cache_mode:
+        required: false
+        type: string
+        default: "none"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test ${{ inputs.component }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Extract trusted CI configuration
+        shell: bash
+        run: |
+          TRUSTED_DIR=$(mktemp -d "$RUNNER_TEMP/intelliops-ci.XXXXXX")
+
+          git show "$GITHUB_SHA:.github/ci.env" > "$TRUSTED_DIR/ci.env"
+
+          git show "$GITHUB_SHA:.github/scripts/scan-image.sh" \
+            > "$TRUSTED_DIR/scan-image.sh"
+
+          git show "$GITHUB_SHA:.github/scripts/test-component.sh" \
+            > "$TRUSTED_DIR/test-component.sh"
+
+          echo "TRUSTED_CI_DIR=$TRUSTED_DIR" >> "$GITHUB_ENV"
+
+      - name: Configure Docker Buildx
+        if: inputs.cache_mode != 'none'
+        run: |
+          docker buildx create \
+            --name intelliops-ci \
+            --driver docker-container \
+            --use
+          docker buildx inspect --bootstrap
+
+
+      - name: Run component tests
+        env:
+          COMPONENT: ${{ inputs.component }}
+          CACHE_MODE: ${{ inputs.cache_mode }}
+        run: sh "$TRUSTED_CI_DIR/test-component.sh" "$COMPONENT"
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reports-${{ inputs.component }}
+          path: ${{ inputs.component }}/reports/
+          retention-days: 7
+          if-no-files-found: error

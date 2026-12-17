@@ -1,0 +1,183 @@
+name: Global security and quality
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        required: true
+        type: string
+      run_gitleaks:
+        required: true
+        type: boolean
+      run_sonar:
+        required: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    if: inputs.run_gitleaks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout full Git history
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Checkout trusted security configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          path: trusted-security
+          persist-credentials: false
+
+      - name: Load trusted Gitleaks version
+        shell: bash
+        run: |
+          IMAGE=$(sed -n 's/^GITLEAKS_IMAGE=//p' trusted-security/.github/ci.env)
+          [[ "$IMAGE" =~ @sha256:[a-f0-9]{64}$ ]]
+          echo "GITLEAKS_IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Verify Gitleaks canary
+        shell: bash
+        run: |
+          CANARY_DIR=$(mktemp -d)
+          trap 'rm -rf "$CANARY_DIR"' EXIT
+
+          RANDOM_PART=$(python3 -c 'import secrets; print("".join(secrets.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") for _ in range(16)))')
+
+          printf 'aws_access_key_id = %s%s\n' \
+            "AKIA" "$RANDOM_PART" > "$CANARY_DIR/canari.env"
+
+          STATUS=0
+
+          docker run --rm \
+            --entrypoint gitleaks \
+            -v "$GITHUB_WORKSPACE:/workspace:ro" \
+            -v "$CANARY_DIR:/canary:ro" \
+            "$GITLEAKS_IMAGE" \
+            dir --no-banner --redact \
+            --exit-code 42 \
+            --config /workspace/trusted-security/.gitleaks.toml \
+            /canary >/dev/null 2>&1 || STATUS=$?
+
+          if [ "$STATUS" -ne 42 ]; then
+            echo "Gitleaks canary verification failed (exit $STATUS)" >&2
+            exit 1
+          fi
+
+          echo "Canary detected successfully"
+
+      - name: Scan Git history for secrets
+        run: |
+          docker run --rm \
+            --entrypoint gitleaks \
+            -v "$GITHUB_WORKSPACE:/workspace:ro" \
+            -w /workspace \
+            "$GITLEAKS_IMAGE" \
+            git --redact --verbose \
+            --config trusted-security/.gitleaks.toml .
+
+  sonarqube:
+    if: >-
+      inputs.run_sonar &&
+      (github.event_name == 'push' ||
+       github.event_name == 'workflow_dispatch') &&
+      (github.ref == 'refs/heads/dev' ||
+       github.ref == 'refs/heads/main') &&
+      inputs.ref == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    continue-on-error: true
+
+    environment: sonar-analysis
+
+    steps:
+      - name: Checkout full Git history
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Load tool versions
+        run: cat .github/ci.env >> "$GITHUB_ENV"
+
+      - name: Download backend coverage
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: reports-backend
+          path: backend/reports
+
+      - name: Download frontend coverage
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: reports-frontend
+          path: frontend/reports
+
+      - name: Download agents coverage
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: reports-agents
+          path: agents/reports
+
+      - name: Prepare coverage reports
+        shell: bash
+        run: |
+          test -s backend/reports/coverage.xml
+          test -s frontend/reports/lcov.info
+          test -s agents/reports/coverage.xml
+
+          COVERAGE_DIR=$(mktemp -d)
+          SONAR_RUNTIME_DIR=$(mktemp -d)
+
+          mkdir -p "$SONAR_RUNTIME_DIR/home"
+          mkdir -p "$SONAR_RUNTIME_DIR/work"
+
+          sed 's|/var/www/html/|backend/|g' \
+            backend/reports/coverage.xml \
+            > "$COVERAGE_DIR/backend.xml"
+
+          sed 's|^SF:src/|SF:frontend/src/|' \
+            frontend/reports/lcov.info \
+            > "$COVERAGE_DIR/frontend.info"
+
+          sed 's|<source>/app/app</source>|<source>agents/app</source>|g' \
+            agents/reports/coverage.xml \
+            > "$COVERAGE_DIR/agents.xml"
+
+          echo "COVERAGE_DIR=$COVERAGE_DIR" >> "$GITHUB_ENV"
+          echo "SONAR_RUNTIME_DIR=$SONAR_RUNTIME_DIR" >> "$GITHUB_ENV"
+
+      - name: SonarQube Cloud analysis
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+        shell: bash
+        run: |
+          test -n "$SONAR_TOKEN"
+          test -n "$SONAR_HOST_URL"
+
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            --entrypoint sonar-scanner \
+            -e SONAR_TOKEN \
+            -e SONAR_HOST_URL \
+            -e HOME=/tmp \
+            -e SONAR_USER_HOME=/tmp/sonar-runtime/home \
+            -v "$GITHUB_WORKSPACE:/workspace:ro" \
+            -v "$COVERAGE_DIR:/coverage:ro" \
+            -v "$SONAR_RUNTIME_DIR:/tmp/sonar-runtime" \
+            -w /workspace \
+            "$SONAR_IMAGE" \
+            -Dsonar.working.directory=/tmp/sonar-runtime/work \
+            -Dsonar.php.coverage.reportPaths=/coverage/backend.xml \
+            -Dsonar.javascript.lcov.reportPaths=/coverage/frontend.info \
+            -Dsonar.python.coverage.reportPaths=/coverage/agents.xml \
+            -Dsonar.qualitygate.wait=true

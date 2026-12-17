@@ -1,0 +1,65 @@
+name: Renovate dependency maintenance
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  renovate:
+    if: >-
+      github.event_name == 'schedule' &&
+      github.ref == 'refs/heads/dev'
+
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    environment: renovate-maintenance
+
+    concurrency:
+      group: renovate-maintenance
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Run Renovate on GitLab
+        env:
+          RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
+          RENOVATE_PLATFORM: gitlab
+          RENOVATE_ENDPOINT: https://gitlab.com/api/v4/
+          RENOVATE_ONBOARDING: "false"
+          LOG_LEVEL: info
+          RENOVATE_ALLOW_SCRIPTS: "false"
+          RENOVATE_REQUIRE_CONFIG: ignored
+          RENOVATE_CONFIG_FILE: /workspace/renovate.json
+          RENOVATE_ALLOWED_COMMANDS: >-
+            ["^uv pip compile agents/requirements\\.txt --universal --python-version 3\\.12 --generate-hashes -o agents/requirements\\.lock$","^uv pip compile agents/requirements-dev\\.txt --universal --python-version 3\\.12 --generate-hashes -c agents/requirements\\.lock -o agents/requirements-dev\\.lock$"]
+
+        shell: bash
+        run: |
+          test -n "$RENOVATE_TOKEN"
+
+          docker run --rm \
+            --entrypoint bash \
+            -v "$GITHUB_WORKSPACE/renovate.json:/workspace/renovate.json:ro" \
+            -e RENOVATE_TOKEN \
+            -e RENOVATE_PLATFORM \
+            -e RENOVATE_ENDPOINT \
+            -e RENOVATE_ONBOARDING \
+            -e LOG_LEVEL \
+            -e RENOVATE_ALLOW_SCRIPTS \
+            -e RENOVATE_REQUIRE_CONFIG \
+            -e RENOVATE_CONFIG_FILE \
+            -e RENOVATE_ALLOWED_COMMANDS \
+            renovate/renovate:45.3.2@sha256:d0358088501c7665688673c8932474b02517941703a16e970e8b4fcf235299cb \
+            -ec '
+              install-tool python 3.12.16
+              install-tool uv 0.13.7
+              renovate yasmina-elhnot/intelliops
+            '
