@@ -2,6 +2,11 @@ name: Weekly security maintenance
 
 on:
   workflow_call:
+    secrets:
+      REGISTRY_READ_USER:
+        required: false
+      REGISTRY_READ_PASSWORD:
+        required: false
 
 permissions:
   contents: read

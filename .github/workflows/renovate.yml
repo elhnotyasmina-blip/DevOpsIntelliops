@@ -2,6 +2,9 @@ name: Renovate dependency maintenance
 
 on:
   workflow_call:
+    secrets:
+      RENOVATE_TOKEN:
+        required: false
 
 permissions:
   contents: read

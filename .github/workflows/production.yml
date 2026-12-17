@@ -2,6 +2,11 @@ name: Reusable production pipeline
 
 on:
   workflow_call:
+    secrets:
+      REGISTRY_PUBLISH_USER:
+        required: false
+      REGISTRY_PUBLISH_PASSWORD:
+        required: false
     inputs:
       component:
         required: true
