@@ -6,6 +6,8 @@ on:
     secrets:
       RENOVATE_TOKEN:
         required: false
+      RENOVATE_GITHUB_COM_TOKEN:
+        required: false
 
 permissions:
   contents: read
@@ -37,6 +39,7 @@ jobs:
       - name: Run Renovate on GitLab
         env:
           RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
+          RENOVATE_GITHUB_COM_TOKEN: ${{ secrets.RENOVATE_GITHUB_COM_TOKEN }}
           RENOVATE_PLATFORM: gitlab
           RENOVATE_ENDPOINT: https://gitlab.com/api/v4/
           RENOVATE_ONBOARDING: "false"
@@ -50,6 +53,7 @@ jobs:
         shell: bash
         run: |
           test -n "$RENOVATE_TOKEN"
+          test -n "$RENOVATE_GITHUB_COM_TOKEN"
 
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             export RENOVATE_DRY_RUN=full
@@ -59,6 +63,7 @@ jobs:
             --entrypoint bash \
             -v "$GITHUB_WORKSPACE/renovate.json:/workspace/renovate.json:ro" \
             -e RENOVATE_TOKEN \
+            -e RENOVATE_GITHUB_COM_TOKEN \
             -e RENOVATE_DRY_RUN \
             -e RENOVATE_PLATFORM \
             -e RENOVATE_ENDPOINT \
