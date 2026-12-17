@@ -272,8 +272,8 @@ jobs:
         env:
           COMPONENT: ${{ inputs.component }}
           PUBLISH_TAG: ${{ inputs.publish_tag }}
-          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
-          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+          REGISTRY_USER: ${{ secrets.REGISTRY_PUBLISH_USER }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PUBLISH_PASSWORD }}
         run: |
           set -eu
 
