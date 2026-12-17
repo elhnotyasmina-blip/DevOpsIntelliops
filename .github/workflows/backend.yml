@@ -2,6 +2,11 @@ name: Backend CI
 
 on:
   workflow_call:
+    secrets:
+      REGISTRY_PUBLISH_USER:
+        required: false
+      REGISTRY_PUBLISH_PASSWORD:
+        required: false
     inputs:
       ref:
         required: true
@@ -139,6 +144,9 @@ jobs:
     if: inputs.run_production
     needs: test-backend
     uses: ./.github/workflows/production.yml
+    secrets:
+      REGISTRY_PUBLISH_USER: ${{ secrets.REGISTRY_PUBLISH_USER }}
+      REGISTRY_PUBLISH_PASSWORD: ${{ secrets.REGISTRY_PUBLISH_PASSWORD }}
     with:
       component: backend
       ref: ${{ inputs.ref }}

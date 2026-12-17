@@ -129,6 +129,9 @@ jobs:
   backend:
     needs: [prepare, gitleaks]
     uses: ./.github/workflows/backend.yml
+    secrets:
+      REGISTRY_PUBLISH_USER: ${{ secrets.REGISTRY_PUBLISH_USER }}
+      REGISTRY_PUBLISH_PASSWORD: ${{ secrets.REGISTRY_PUBLISH_PASSWORD }}
     with:
       ref: ${{ needs.prepare.outputs.ref }}
       run_tests: >-
@@ -142,6 +145,9 @@ jobs:
   frontend:
     needs: [prepare, gitleaks]
     uses: ./.github/workflows/frontend.yml
+    secrets:
+      REGISTRY_PUBLISH_USER: ${{ secrets.REGISTRY_PUBLISH_USER }}
+      REGISTRY_PUBLISH_PASSWORD: ${{ secrets.REGISTRY_PUBLISH_PASSWORD }}
     with:
       ref: ${{ needs.prepare.outputs.ref }}
       run_tests: >-
@@ -155,6 +161,9 @@ jobs:
   agents:
     needs: [prepare, gitleaks]
     uses: ./.github/workflows/agents.yml
+    secrets:
+      REGISTRY_PUBLISH_USER: ${{ secrets.REGISTRY_PUBLISH_USER }}
+      REGISTRY_PUBLISH_PASSWORD: ${{ secrets.REGISTRY_PUBLISH_PASSWORD }}
     with:
       ref: ${{ needs.prepare.outputs.ref }}
       run_tests: >-
@@ -213,6 +222,9 @@ jobs:
       github.ref == 'refs/heads/dev'
 
     uses: ./.github/workflows/maintenance.yml
+    secrets:
+      REGISTRY_READ_USER: ${{ secrets.REGISTRY_READ_USER }}
+      REGISTRY_READ_PASSWORD: ${{ secrets.REGISTRY_READ_PASSWORD }}
 
   renovate:
     if: >-
@@ -222,3 +234,5 @@ jobs:
       github.ref == 'refs/heads/dev'
 
     uses: ./.github/workflows/renovate.yml
+    secrets:
+      RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
