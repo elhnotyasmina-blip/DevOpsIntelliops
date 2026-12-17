@@ -17,9 +17,9 @@ from app.catalogue.models import IncidentType
 
 ENTETE = """---
 id: conteneur_oom
-titre: Conteneur qui redémarre en boucle par manque de mémoire
+titre: Container restarting in a loop because it runs out of memory
 version: 1
-langue: fr
+langue: en
 types_incident: [INFRASTRUCTURE, BACKEND]
 sources_evenement: [DOCKER, KUBERNETES]
 actions: [get_container_state, update_memory_limit]
@@ -32,22 +32,22 @@ sources:
 """
 
 CORPS = """
-# Conteneur qui redémarre en boucle par manque de mémoire
+# Container restarting in a loop because it runs out of memory
 
-## Symptômes
-Le conteneur redémarre en boucle.
+## Symptoms
+The container restarts in a loop.
 
-## Vérifications
-Lire l'état du conteneur (get_container_state) : OOMKilled vaut true.
+## Checks
+Read the container state (get_container_state): OOMKilled is true.
 
-## Causes et déclencheurs
-La mémoire utilisée dépasse la limite du conteneur.
+## Causes and triggers
+The memory used exceeds the container memory limit.
 
-## Remédiations
-Chercher une fuite mémoire, puis augmenter la limite (update_memory_limit).
+## Remediations
+Check the application for a memory leak, then raise the limit (update_memory_limit).
 
-## À ne jamais faire
-Désactiver le tueur OOM (--oom-kill-disable).
+## Never do
+Disable the OOM killer (--oom-kill-disable).
 """
 
 FICHE = ENTETE + CORPS
@@ -67,11 +67,11 @@ def test_une_fiche_valide_donne_un_morceau_par_section(catalogue: CatalogueActio
 
 
 def test_chaque_morceau_garde_le_titre_de_la_fiche(catalogue: CatalogueActions) -> None:
-    """Sans le titre, « Augmenter la limite » ne dirait pas de quelle limite il s'agit."""
+    """Sans le titre, « raise the limit » ne dirait pas de quelle limite il s'agit."""
     remediations = lire_fiche(FICHE, catalogue).morceaux[3]
 
     assert remediations.texte.startswith(
-        "Conteneur qui redémarre en boucle par manque de mémoire — Remédiations\n"
+        "Container restarting in a loop because it runs out of memory — Remediations\n"
     )
     assert "update_memory_limit" in remediations.texte
 
@@ -105,7 +105,13 @@ def test_action_absente_du_catalogue_refusee(catalogue: CatalogueActions) -> Non
 
 def test_champ_inconnu_refuse(catalogue: CatalogueActions) -> None:
     with pytest.raises(FicheInvalide, match="en-tête invalide"):
-        lire_fiche(FICHE.replace("langue: fr", "langue: fr\nauteur: moi"), catalogue)
+        lire_fiche(FICHE.replace("langue: en", "langue: en\nauteur: moi"), catalogue)
+
+
+def test_fiche_en_francais_refusee(catalogue: CatalogueActions) -> None:
+    """Une seule langue pour toutes les fiches : la recherche par mots exacts en dépend."""
+    with pytest.raises(FicheInvalide, match="en-tête invalide"):
+        lire_fiche(FICHE.replace("langue: en", "langue: fr"), catalogue)
 
 
 @pytest.mark.parametrize("section", SECTIONS)
@@ -117,14 +123,14 @@ def test_section_manquante_refusee(catalogue: CatalogueActions, section: str) ->
 
 
 def test_section_vide_refusee(catalogue: CatalogueActions) -> None:
-    vide = FICHE.replace("Le conteneur redémarre en boucle.\n", "")
+    vide = FICHE.replace("The container restarts in a loop.\n", "")
 
-    with pytest.raises(FicheInvalide, match="section vide : Symptômes"):
+    with pytest.raises(FicheInvalide, match="section vide : Symptoms"):
         lire_fiche(vide, catalogue)
 
 
 def test_section_trop_longue_refusee(catalogue: CatalogueActions) -> None:
-    longue = FICHE.replace("Le conteneur redémarre en boucle.", "x" * (MAX_LONGUEUR_SECTION + 1))
+    longue = FICHE.replace("The container restarts in a loop.", "x" * (MAX_LONGUEUR_SECTION + 1))
 
     with pytest.raises(FicheInvalide, match="trop longue"):
         lire_fiche(longue, catalogue)

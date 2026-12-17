@@ -2,6 +2,8 @@
 
 Une fiche est un fichier Markdown : un en-tête YAML (métadonnées et sources officielles),
 puis un titre et cinq sections fixes. Chaque section devient un morceau à indexer.
+Le contenu est en anglais, la langue des documentations officielles et des événements :
+on garde les phrases d'origine, et la recherche par mots exacts retrouve les termes des logs.
 Une fiche invalide est refusée au chargement : jamais de connaissance douteuse dans le RAG.
 """
 
@@ -18,11 +20,11 @@ from app.catalogue.models import IncidentType
 from app.contracts.event import Source
 
 SECTIONS = (
-    "Symptômes",
-    "Vérifications",
-    "Causes et déclencheurs",
-    "Remédiations",
-    "À ne jamais faire",
+    "Symptoms",
+    "Checks",
+    "Causes and triggers",
+    "Remediations",
+    "Never do",
 )
 """Les sections obligatoires, dans cet ordre."""
 
@@ -60,7 +62,7 @@ class EnteteFiche(BaseModel):
     id: str = Field(max_length=100, pattern=r"^[a-z][a-z0-9_]*$")
     titre: str = Field(min_length=1, max_length=200)
     version: int = Field(ge=1)
-    langue: Literal["fr"]
+    langue: Literal["en"]  # une seule langue : la recherche par mots exacts en dépend
     types_incident: tuple[IncidentType, ...] = Field(min_length=1)
     sources_evenement: tuple[Source, ...] = Field(min_length=1)
     actions: tuple[str, ...] = ()
