@@ -154,3 +154,13 @@ def test_id_en_double_refuse(tmp_path: Path, catalogue: CatalogueActions) -> Non
 
     with pytest.raises(FicheInvalide, match="en double"):
         charger_fiches(tmp_path, catalogue)
+
+
+DOSSIER_PROJET = Path(__file__).parents[3] / "knowledge"
+"""Le dossier des fiches livrées avec l'Agent 2 (copié dans l'image Docker)."""
+
+
+def test_les_fiches_du_projet_sont_valides(catalogue: CatalogueActions) -> None:
+    fiches = charger_fiches(DOSSIER_PROJET, catalogue)
+
+    assert "conteneur_oom" in {fiche.entete.id for fiche in fiches}
