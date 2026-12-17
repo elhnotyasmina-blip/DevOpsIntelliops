@@ -1,0 +1,12 @@
+# Monitoring de STAGING, sur la VM app ou la VM data. A ajouter en DERNIER :
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
+#     -f docker-compose.vm-app.yml -f monitoring/compose/vm-app.yml \
+#     -f monitoring/compose/staging.yml up -d
+# La machine et les conteneurs (staging compris) sont deja lus par le collecteur de production :
+# un deuxieme cadvisor mesurerait deux fois la meme machine.
+x-hors-vm: &hors-vm
+  profiles: !override [hors-vm]
+
+services:
+  cadvisor: *hors-vm
+  node-exporter: *hors-vm

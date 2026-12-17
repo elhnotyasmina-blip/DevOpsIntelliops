@@ -1,51 +1,105 @@
 # Conteneurs et collecteurs attendus sur chaque VM (alertes ContainerMissing, CollectorSilent).
-# A CHANGER si le nombre de copies d'un service change, ou si un service n'est pas installe.
-# Suit le decoupage de docker-compose.vm-*.yml.
+# A CHANGER si le nombre de copies d'un service change, ou si un service n'est pas installe
+# (pour la production ET pour staging). Suit le decoupage de docker-compose.vm-*.yml.
 groups:
   - name: attendus
     rules:
+      # === Production : toujours attendue
       # --- vm-app
       - record: intelliops:containers_expected
         expr: vector(1)
-        labels: { vm: app, composant: intelliops/frontend }
+        labels: { environment: prod, vm: app, composant: intelliops/frontend }
       # backend, backend-internal, backend-worker, backend-scheduler
       - record: intelliops:containers_expected
         expr: vector(4)
-        labels: { vm: app, composant: intelliops/backend }
+        labels: { environment: prod, vm: app, composant: intelliops/backend }
       # agents-api, agents-worker
       - record: intelliops:containers_expected
         expr: vector(2)
-        labels: { vm: app, composant: intelliops/agents }
+        labels: { environment: prod, vm: app, composant: intelliops/agents }
       # Keycloak et sa base
       - record: intelliops:containers_expected
         expr: vector(1)
-        labels: { vm: app, composant: keycloak/keycloak }
+        labels: { environment: prod, vm: app, composant: keycloak/keycloak }
       - record: intelliops:containers_expected
         expr: vector(1)
-        labels: { vm: app, composant: library/postgres }
+        labels: { environment: prod, vm: app, composant: library/postgres }
       # --- vm-data
       - record: intelliops:containers_expected
         expr: vector(1)
-        labels: { vm: data, composant: library/postgres }
+        labels: { environment: prod, vm: data, composant: library/postgres }
       - record: intelliops:containers_expected
         expr: vector(1)
-        labels: { vm: data, composant: qdrant/qdrant }
-      # --- vm-llm : Ollama a sa propre VM, il n'est plus optionnel
+        labels: { environment: prod, vm: data, composant: qdrant/qdrant }
+      # --- vm-llm : Ollama a sa propre VM, il n'est plus optionnel (partage par prod et staging)
       - record: intelliops:containers_expected
         expr: vector(1)
-        labels: { vm: llm, composant: ollama/ollama }
-      # --- vm-monitoring
+        labels: { environment: prod, vm: llm, composant: ollama/ollama }
+      # --- vm-monitoring (partagee)
       - record: intelliops:containers_expected
         expr: vector(1)
-        labels: { vm: monitoring, composant: grafana/grafana }
+        labels: { environment: prod, vm: monitoring, composant: grafana/grafana }
 
-      # Un collecteur par VM surveillee (vm-monitoring : lue directement par le central)
+      # === Staging : allume a la demande, donc attendu seulement s'il est allume.
+      # Allume = son collecteur envoie des mesures (moins de 60 s) ET en envoyait deja il y a
+      # 5 minutes (le temps que tout demarre). Arret complet : plus rien d'attendu, aucune alerte.
+      - record: intelliops:staging_running
+        expr: |
+          count by (vm) (
+            timestamp(up{job="collecteur", environment="staging"}) > time() - 60
+            and (up{job="collecteur", environment="staging"} offset 5m) == 1
+          )
+      # --- vm-app
+      - record: intelliops:containers_expected
+        expr: vector(1) and on () intelliops:staging_running{vm="app"}
+        labels: { environment: staging, vm: app, composant: intelliops/frontend }
+      # backend, backend-internal, backend-worker, backend-scheduler
+      - record: intelliops:containers_expected
+        expr: vector(4) and on () intelliops:staging_running{vm="app"}
+        labels: { environment: staging, vm: app, composant: intelliops/backend }
+      # agents-api, agents-worker
+      - record: intelliops:containers_expected
+        expr: vector(2) and on () intelliops:staging_running{vm="app"}
+        labels: { environment: staging, vm: app, composant: intelliops/agents }
+      # Keycloak et sa base
+      - record: intelliops:containers_expected
+        expr: vector(1) and on () intelliops:staging_running{vm="app"}
+        labels: { environment: staging, vm: app, composant: keycloak/keycloak }
+      - record: intelliops:containers_expected
+        expr: vector(1) and on () intelliops:staging_running{vm="app"}
+        labels: { environment: staging, vm: app, composant: library/postgres }
+      # --- vm-data
+      - record: intelliops:containers_expected
+        expr: vector(1) and on () intelliops:staging_running{vm="data"}
+        labels: { environment: staging, vm: data, composant: library/postgres }
+      - record: intelliops:containers_expected
+        expr: vector(1) and on () intelliops:staging_running{vm="data"}
+        labels: { environment: staging, vm: data, composant: qdrant/qdrant }
+
+      # Un collecteur de production par VM surveillee (vm-monitoring : lue directement par le central)
       - record: intelliops:collectors_expected
         expr: vector(1)
-        labels: { vm: app }
+        labels: { environment: prod, vm: app }
       - record: intelliops:collectors_expected
         expr: vector(1)
-        labels: { vm: data }
+        labels: { environment: prod, vm: data }
       - record: intelliops:collectors_expected
         expr: vector(1)
-        labels: { vm: llm }
+        labels: { environment: prod, vm: llm }
+      # Staging : son collecteur est attendu tant que des conteneurs de staging tournent sur la VM
+      # (vus par le collecteur de production), depuis 5 minutes. Sans cela, un collecteur de staging
+      # bloque ferait croire que staging est eteint, et ses alertes disparaitraient en silence.
+      # 60 s, bien moins que les 3 minutes de CollectorSilent : un arret complet ne sonne pas.
+      # Lu directement, sans passer par containers_running : pas de retard entre deux calculs.
+      - record: intelliops:collectors_expected
+        expr: |
+          vector(1)
+            and on () (container_last_seen{environment="staging", vm="app", image!=""} > time() - 60)
+            and on () (container_last_seen{environment="staging", vm="app", image!=""} offset 5m)
+        labels: { environment: staging, vm: app }
+      - record: intelliops:collectors_expected
+        expr: |
+          vector(1)
+            and on () (container_last_seen{environment="staging", vm="data", image!=""} > time() - 60)
+            and on () (container_last_seen{environment="staging", vm="data", image!=""} offset 5m)
+        labels: { environment: staging, vm: data }

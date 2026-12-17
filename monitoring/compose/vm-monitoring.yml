@@ -2,6 +2,7 @@
 # A ajouter APRES docker-compose.vm-monitoring.yml (equipe infra) :
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
 #     -f docker-compose.vm-monitoring.yml -f monitoring/compose/vm-monitoring.yml up -d
+# Projet partage : une seule supervision pour prod et staging (INTELLIOPS_ENV=prod).
 # cadvisor et node-exporter tournent sur chaque VM : rien a ecrire ici.
 x-hors-vm: &hors-vm
   profiles: !override [hors-vm]

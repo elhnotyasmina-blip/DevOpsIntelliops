@@ -29,26 +29,32 @@ docker run --rm --entrypoint promtool -v "$ROOT/monitoring/prometheus:/etc/prome
     "$PROMETHEUS" test rules /etc/prometheus/tests/alerts.test.yml /etc/prometheus/tests/production.test.yml \
     /etc/prometheus/tests/vm.test.yml
 
-echo "== Production sur plusieurs VM : Prometheus central et collecteurs"
+echo "== Plusieurs VM, production et staging : Prometheus central et collecteurs"
 docker run --rm --entrypoint promtool -v "$ROOT/monitoring:/m:ro" "$PROMETHEUS" \
     check config --syntax-only /m/prometheus/central.yml
-for vm in app data llm; do
+for f in prod/app prod/data prod/llm staging/app staging/data; do
     docker run --rm --entrypoint promtool -v "$ROOT/monitoring:/m:ro" "$PROMETHEUS" \
-        check config --agent --syntax-only "/m/collecteurs/$vm.yml"
+        check config --agent --syntax-only "/m/collecteurs/$f.yml"
 done
 # Les collecteurs lisent les memes cibles que prometheus.yml : une cible modifiee d'un seul
-# cote serait surveillee en dev et oubliee en production
-bloc() { awk -v j="  - job_name: $2" '$0==j{p=1;print;next} p&&(/^  - /||/^  #/||/^$/){exit} p' "$1"; }
-for couple in app:backend-internal app:backend-public app:agents data:postgres \
-    app:cadvisor app:node data:cadvisor data:node llm:cadvisor llm:node; do
-    vm=${couple%%:*}; job=${couple#*:}
+# cote serait surveillee en dev et oubliee en production (ou testee autrement en staging).
+# metric_relabel_configs (prod ou staging, d'apres le dossier du conteneur) : plusieurs VM seulement
+bloc() {
+    awk -v j="  - job_name: $2" '$0==j{p=1;print;next}
+        p&&(/^  - /||/^  #/||/^$/||/^    metric_relabel_configs:/){exit} p' "$1"
+}
+for couple in prod/app:backend-internal prod/app:backend-public prod/app:agents prod/data:postgres \
+    prod/app:cadvisor prod/app:node prod/data:cadvisor prod/data:node prod/llm:cadvisor prod/llm:node \
+    staging/app:backend-internal staging/app:backend-public staging/app:agents staging/data:postgres; do
+    f=${couple%%:*}; job=${couple#*:}
     attendu=$(bloc "$ROOT/monitoring/prometheus/prometheus.yml" "$job")
-    if [ -z "$attendu" ] || [ "$attendu" != "$(bloc "$ROOT/monitoring/collecteurs/$vm.yml" "$job")" ]; then
-        echo "ECHEC : cible $job differente entre prometheus.yml et collecteurs/$vm.yml" >&2
+    if [ -z "$attendu" ] || [ "$attendu" != "$(bloc "$ROOT/monitoring/collecteurs/$f.yml" "$job")" ]; then
+        echo "ECHEC : cible $job differente entre prometheus.yml et collecteurs/$f.yml" >&2
         exit 1
     fi
 done
 echo "  ok    memes cibles que prometheus.yml"
+sh "$ROOT/scripts/test-monitoring-vm.sh"
 
 AM="docker run --rm --entrypoint /bin/sh -v $ROOT/monitoring/alertmanager:/etc/alertmanager/modele:ro"
 RENDER=/etc/alertmanager/modele/render.sh
@@ -66,6 +72,20 @@ $AM -e ALERT_SMTP_SMARTHOST=smtp.example.com:587 -e ALERT_EMAIL_FROM=alertes@exa
         && echo https://example.com/teams > /tmp/secrets/teams_webhook_url \
         && echo https://example.com/ping > /tmp/secrets/watchdog_url \
         && $RENDER --verifier"
+
+echo "== Alertmanager : staging sans email, production et machine commune par email"
+$AM -e ALERT_SMTP_SMARTHOST=smtp.example.com:587 -e ALERT_EMAIL_FROM=alertes@example.com \
+    -e ALERT_EMAIL_TO=a@example.com "$ALERTMANAGER" -c "
+        $RENDER --verifier >/dev/null || exit 1
+        route() { r=\$1; shift; amtool config routes test --config.file=/tmp/alertmanager.yml \
+            --verify.receivers=\$r \"\$@\" >/dev/null || { echo \"ECHEC : \$* ne va pas vers \$r\" >&2; exit 1; }
+            echo \"  ok    \$r : \$*\"; }
+        route grafana-seulement alertname=HttpErrorRateHigh severity=critical environment=staging
+        route grafana-seulement alertname=ContainerOomKilled severity=warning environment=staging vm=app
+        route exploitation alertname=HttpErrorRateHigh severity=critical environment=prod
+        route exploitation alertname=DiskFull severity=critical environment=prod vm=data
+        route exploitation alertname=TargetDown severity=critical
+        route sentinelle alertname=Watchdog severity=none"
 
 echo "== Alertmanager : valeurs piegees ou manquantes refusees"
 refuse() {

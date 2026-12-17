@@ -75,6 +75,9 @@ make test-monitoring        # règles d'alerte, configurations, tableaux de bord
 | **Serveur** | Le disque va-t-il être plein ? La mémoire et le processeur suffisent-ils ? |
 | **Backend HTTP** | Combien de requêtes ? Quelle part en erreur 500 ? Quelles routes sont lentes ou en erreur ? Côté utilisateurs (`backend-public`) et côté agents (`backend-internal`) |
 | **IntelliOps** | Combien d'incidents ouverts, de critiques ? Des actions attendent-elles une validation, certaines ont-elles expiré ? Les notifications partent-elles ? Une source n'envoie-t-elle plus rien ? Des tentatives d'injection, des connexions refusées en rafale ? |
+| **Alertes** | Quelles alertes sont en cours, en production et en staging ? Le seul endroit où voir celles de staging |
+
+Sur plusieurs VM, une liste **Environnement** en haut des tableaux choisit production, staging ou les deux.
 
 ### Mesures métier (`GET /api/v1/internal/metrics`)
 
@@ -249,130 +252,180 @@ Modifier un tableau de bord :
 | Un tableau de bord = un fichier ; se dire qui travaille sur lequel | Les conflits Git sur un JSON sont difficiles à résoudre |
 | Source de données `uid: prometheus` | Identifiant fixe : un tableau de bord exporté fonctionne partout (vérifié par la CI) |
 
-## Production sur plusieurs VM
+## Production et staging sur plusieurs VM
 
-L'équipe infra déploie la production sur 4 VM (`docker-compose.vm-*.yml`, Ansible) :
-app, data, llm et monitoring, séparées par un pare-feu. Prometheus ne peut donc plus lire
-directement les services des autres VM. Pour l'instant : **production seulement** (staging plus tard).
+4 VM (app, data, llm, monitoring), séparées par un pare-feu. **Production et staging tournent sur
+les mêmes VM** : la production toujours, staging **à la demande** (allumé pour tester, puis arrêté).
+Une seule supervision, sur vm-monitoring, pour les deux.
 
-### Principe : des collecteurs qui envoient
+### Principe
 
-Sur chaque VM surveillée, un **collecteur** (Prometheus en mode agent) lit les services de
-**sa** machine, puis envoie les mesures au Prometheus central, à travers une **réception**.
+Sur chaque VM, un **collecteur** (Prometheus en mode agent) lit les services de **sa** machine et
+**envoie** les mesures au Prometheus central, à travers une **réception** (nginx).
 
 ```
-vm-app   : backend, agents, Keycloak ─┐
-vm-data  : PostgreSQL ────────────────┼─▶ collecteur ── HTTPS + mot de passe ──▶ réception ─▶ Prometheus central
-vm-llm   : Ollama ────────────────────┘   (un par VM)        (port 9443)      (vm-monitoring)    ├─▶ Grafana
-                                                                                                └─▶ Alertmanager
+vm-app    collecteur prod     : backend, agents + machine et conteneurs ─┐
+          collecteur staging  : backend, agents ─────────────────────────┤
+vm-data   collecteur prod     : PostgreSQL + machine et conteneurs ──────┤ HTTPS + mot de passe
+          collecteur staging  : PostgreSQL ──────────────────────────────┼──▶ réception ─▶ Prometheus ─▶ Grafana
+vm-llm    collecteur prod     : machine et conteneurs (Ollama) ──────────┘   (port 9443)      central  └▶ Alertmanager
 ```
 
 | Choix | Pourquoi |
 |---|---|
-| **Les collecteurs envoient**, le central ne vient pas lire les autres VM | **Une seule porte** à ouvrir entre les VM. `backend-internal`, Keycloak et la porte 9102 restent fermés aux autres VM |
-| **Réception nginx** devant Prometheus | Une seule action possible : **envoyer** des mesures. Un mot de passe de collecteur volé ne permet ni de lire les mesures ni d'utiliser l'API de Prometheus |
-| HTTPS avec un certificat **connu d'avance** par les collecteurs | Personne ne peut se faire passer pour le central ; les mesures et le mot de passe sont chiffrés |
-| Étiquettes `vm` et `environment="prod"` sur chaque mesure | Savoir d'où vient une mesure ; staging s'ajoutera sans refaire les tableaux de bord |
-| cAdvisor et node-exporter **en conteneur sur chaque VM** | Déjà testés, aucun port à ouvrir, même version partout |
+| Les collecteurs **envoient**, le central ne lit jamais les autres VM | **Un seul port** entre les VM (9443). `backend-internal`, Keycloak, la porte 9102 et PostgreSQL restent fermés |
+| Une réception nginx devant Prometheus | Une seule action possible : **envoyer** des mesures. Un mot de passe volé ne permet pas de lire |
+| HTTPS avec un certificat **connu d'avance** | Personne ne peut se faire passer pour le central |
+| Un collecteur **par environnement** ; celui de production lit aussi la machine | Secrets et réseaux séparés. Staging s'arrête avec son collecteur, la machine reste surveillée |
+| Un mot de passe **par environnement** | Celui de staging fuit : on le change sans toucher à la production |
+| Un **dossier système par environnement** (`cgroup_parent`) | cAdvisor voit tous les conteneurs de la VM : ce dossier dit s'ils sont à prod ou à staging. Lui donner le socket Docker reviendrait à lui donner les droits administrateur |
+| Email seulement si la production est **touchée ou menacée** | Staging casse exprès pendant les tests. Ses alertes se lisent dans Grafana, tableau *Alertes* |
+| Staging lu aussi souvent que la production, avec une **limite** (5 000 mesures par lecture) | Tests réalistes, et un bug de staging ne peut pas effacer l'historique de la production. Maximum constaté : 1 114 |
 
-Mesuré en simulation (4 projets Compose séparés, le 15/12/2026) : un collecteur occupe environ
-**55 Mo**, la réception environ 10 Mo.
+### L'étiquette `environment`
 
-### Ce qui est vérifié
+Posée sur chaque mesure. Les calculs et les graphiques se font **par environnement**, jamais mélangés.
+Absente en dev et sur un seul serveur.
 
-| Vérification | Résultat |
+| Valeur | Sens |
 |---|---|
-| Les 4 VM arrivent au central avec leur étiquette `vm`, backend lu par le collecteur de vm-app (jeton Keycloak demandé sans sortir de la VM) | ✅ |
-| Réception : sans mot de passe ou mauvais mot de passe → 401 ; lecture, interface, `../` → 404 ou 403 ; TLS 1.1 refusé ; certificat inconnu refusé | ✅ |
-| Aucun secret dans `docker inspect` ; collecteur, réception et central en lecture seule, sans root | ✅ |
-| Collecteur arrêté → `CollectorSilent` en environ 3 min, **une** alerte pour la VM (pas une par conteneur) | ✅ |
-| Coupure de la réception → les mesures sont gardées par le collecteur, puis envoyées au retour | ✅ |
-| Alertes par email, avec le nom de la VM dans le sujet | ✅ |
-| Règles : `monitoring/prometheus/tests/vm.test.yml`, erreurs introduites exprès toutes détectées | ✅ |
-| **Sur les vraies VM d'Ansible** | ❌ pas encore : après les changements de l'équipe infra |
+| `prod` | Production, **et tout ce qui est commun** : machine, vm-llm, vm-monitoring |
+| `staging` | Staging. Aucun email |
+| `autre` | Conteneur de la VM rangé dans aucun des deux dossiers : étranger à IntelliOps, ou `cgroup_parent` oublié. Jamais compté comme « prod », sinon il cacherait une panne |
 
-### Nouvelle alerte
+### Alertes
 
-| Alerte | Quand | Gravité |
-|---|---|---|
-| `CollectorSilent` | Plus aucune mesure d'une VM depuis environ 3 min : VM éteinte, réseau coupé, collecteur arrêté, mot de passe ou certificat refusé. Toute la VM n'est plus surveillée | critique |
+| Cas | Ce qui se passe |
+|---|---|
+| Un service de production s'arrête | Email, même si le même service tourne en staging sur la même VM |
+| Un service de staging s'arrête | Visible dans Grafana, sans email |
+| Disque plein à cause de staging | Email : la machine est commune |
+| Staging éteint | Rien : c'est normal |
+| Le collecteur de staging se bloque, mais staging tourne | `CollectorSilent` (staging), dans Grafana seulement : sans elle, staging paraîtrait éteint |
+| Une VM muette (`CollectorSilent`) | Email en environ 3 minutes : VM éteinte, réseau coupé, mot de passe ou certificat refusé. Une seule alerte, pas une par conteneur |
 
-`ContainerMissing` compte maintenant **par VM** (`monitoring/prometheus/attendus/vm.yml`) :
-PostgreSQL de vm-app (base de Keycloak) ne cache plus l'arrêt de celui de vm-data. Sur
-vm-llm, Ollama est attendu (sa VM existe pour lui). Les alertes nomment la VM (« … sur vm-data »).
+Staging est « allumé » quand son collecteur envoie des mesures depuis 5 minutes. `AuditNotVerified` et
+`NoEventsReceived` (vérifications quotidiennes) ne le concernent pas. Pour tester une alerte qui attend
+10 minutes (`HttpSlow`), laisser staging allumé au moins 15 minutes.
 
 ### Fichiers
 
 | Fichier | Rôle |
 |---|---|
-| `monitoring/collecteurs/{app,data,llm}.yml` | Ce que lit le collecteur de chaque VM (mêmes cibles que `prometheus.yml`, vérifié par `make test-monitoring`) |
-| `monitoring/prometheus/central.yml` | Configuration du Prometheus central |
-| `monitoring/reception/nginx.conf` | La réception : HTTPS, mot de passe, envoi seulement |
-| `monitoring/compose/vm-*.yml` | Ajouts du monitoring à chaque VM, à placer **après** `docker-compose.vm-*.yml` |
-| `monitoring/prometheus/attendus/` | Conteneurs attendus : `serveur-unique.yml` (tout sur un serveur) ou `vm.yml` (plusieurs VM) |
-| `scripts/monitoring-secrets.sh` | Crée le mot de passe et le certificat (rien n'est affiché, refuse d'écraser) |
+| `monitoring/collecteurs/{prod,staging}/*.yml` | Ce que lit chaque collecteur (mêmes cibles que `prometheus.yml`, vérifié) |
+| `monitoring/compose/vm-*.yml` | Ajouts du monitoring à chaque VM, **après** `docker-compose.vm-*.yml` |
+| `monitoring/compose/staging.yml` | En plus, en **dernier**, pour staging : pas de deuxième cAdvisor ni node-exporter |
+| `monitoring/prometheus/central.yml` | Prometheus central |
+| `monitoring/reception/nginx.conf` | La réception |
+| `monitoring/prometheus/attendus/vm.yml` | Conteneurs attendus, en production et en staging. À changer avec le nombre de copies |
+| `scripts/monitoring-secrets.sh` | Crée et renouvelle mots de passe et certificat |
+| `scripts/test-monitoring-vm.sh` | Vérifie l'assemblage de chaque VM (aussi en CI) |
 
 ```sh
+# Production (sur vm-app)
 docker compose -f docker-compose.yml -f docker-compose.prod.yml \
   -f docker-compose.vm-app.yml -f monitoring/compose/vm-app.yml up -d
+# Staging (sur vm-app) : le meme assemblage, plus un fichier
+docker compose -f docker-compose.yml -f docker-compose.prod.yml \
+  -f docker-compose.vm-app.yml -f monitoring/compose/vm-app.yml \
+  -f monitoring/compose/staging.yml up -d
 ```
 
-Le dev et la production sur **un seul serveur** (`make prod`) ne changent pas.
+Le dev et la production sur **un seul serveur** (`make prod`) ne changent pas : `INTELLIOPS_ENV` vide.
 
 ### Pour l'équipe infra
 
-#### L'approche
+#### 1. Fichiers Compose, dans cet ordre
 
-Le monitoring suit le découpage en 4 VM (`docker-compose.vm-*.yml`), pour la production
-seulement ; staging viendra plus tard (l'étiquette `environment="prod"` est déjà posée).
-
-Chaque VM surveillée a un **collecteur** (Prometheus en mode agent) : il lit les services de
-**sa** machine, puis **envoie** les mesures au Prometheus central de vm-monitoring. Le central
-ne vient jamais lire les autres VM.
-
-| Élément | Où | Rôle |
+| VM | Projet | À ajouter après `docker-compose.vm-<vm>.yml` |
 |---|---|---|
-| Collecteur | vm-app, vm-data, vm-llm | Lit les services de sa VM et envoie au central. Sur vm-app, le jeton Keycloak du backend est demandé sans sortir de la VM |
-| Réception (nginx) | vm-monitoring | **Seule porte** du monitoring entre les VM, port 9443 : HTTPS, mot de passe, et une seule action possible, envoyer des mesures. Prometheus lui-même reste fermé |
-| cAdvisor et node-exporter | Les 4 VM, en conteneur | Conteneurs et machine |
-| postgres-exporter | vm-data | État de PostgreSQL, lu sur place : vm-monitoring ne joint jamais la base |
-| Prometheus central, Grafana, Alertmanager | vm-monitoring | Gardent les mesures, les affichent, envoient les alertes |
+| app | prod | `monitoring/compose/vm-app.yml` |
+| app | staging | `monitoring/compose/vm-app.yml`, puis `monitoring/compose/staging.yml` |
+| data | prod | `monitoring/compose/vm-data.yml` |
+| data | staging | `monitoring/compose/vm-data.yml`, puis `monitoring/compose/staging.yml` |
+| llm | partagé | `monitoring/compose/vm-llm.yml` |
+| monitoring | partagé | `monitoring/compose/vm-monitoring.yml` |
 
-Ainsi, `backend-internal`, Keycloak, la porte 9102 du backend et PostgreSQL ne sont jamais
-ouverts à vm-monitoring.
+Le dossier `monitoring/` entier est copié dans **chaque** projet (chemins relatifs). Pas de projet
+partagé en plus sur vm-app et vm-data.
 
-#### À savoir
+#### 2. Variables du `.env`
 
-| Sujet | Ce qu'il faut savoir |
+| Variable | Valeur |
 |---|---|
-| Fichiers Compose | Les ajouts de chaque VM sont dans `monitoring/compose/vm-<vm>.yml`, à placer **après** `docker-compose.vm-<vm>.yml`. Les fichiers de l'infra n'ont pas été modifiés |
-| Fichiers à copier | Le dossier `monitoring/` est lu sur les **4** VM (configuration des collecteurs, de la réception et du central) |
-| Réseau | Un seul flux : vm-app, vm-data et vm-llm vers vm-monitoring, port **9443**. Le port 9100 et celui de `agents-api` ne servent plus au monitoring |
-| Variables du `.env` | `MONITORING_IP` (IP privée de vm-monitoring, utilisée par les collecteurs) et `RECEPTION_PORT` (9443 par défaut). `MONITORING_DB_PASSWORD` et `ALERT_*` sont exigés par `docker-compose.prod.yml` sur **toutes** les VM : Compose lit tout le fichier |
-| Secrets | Des **fichiers**, jamais des variables, dans le dossier `secrets/` du projet Compose de chaque VM. Créés par `scripts/monitoring-secrets.sh`. Liste, VM et propriétaires : `secrets/README.md` |
-| Certificat | Autosigné, valable 825 jours, connu d'avance par les collecteurs. Après un renouvellement (`--renouveler`), redéployer les 4 VM ; expiré, l'alerte `CollectorSilent` sonne pour les 3 VM |
-| Ressources | Mesuré en simulation : un collecteur environ 55 Mo (limite 256 Mo), la réception environ 10 Mo (limite 64 Mo) |
-| État des tests | Testé en simulation (4 projets Compose séparés, avec les vrais `docker-compose.vm-*.yml` de `dev`) : mesures reçues, porte refusant tout le reste, alertes par email, mesures gardées pendant une coupure. **Pas encore testé sur les VM créées par Terraform et Ansible** |
+| `INTELLIOPS_ENV` | `prod` ou `staging` ; projets partagés (llm, monitoring) : `prod`. **Nouvelle** |
+| `MONITORING_IP` | IP privée de vm-monitoring. vm-app, vm-data, vm-llm |
+| `RECEPTION_PORT` | Ne pas changer : les collecteurs envoient au port `9443` |
+| `MONITORING_DB_PASSWORD` | Secret, différent en prod et en staging. Exigé sur toutes les VM (Compose lit tout le fichier) |
+| `PROMETHEUS_CLIENT_SECRET` | Secret, différent en prod et en staging. Idem |
+| `ALERT_SMTP_SMARTHOST`, `ALERT_EMAIL_FROM`, `ALERT_EMAIL_TO` | Utilisées sur vm-monitoring. Exigées partout : même valeur |
+| `ALERT_SMTP_USERNAME` | Si le serveur email demande un compte (avec le fichier `alertmanager/smtp_password`) |
 
-#### À décider par l'équipe infra
+#### 3. Fichiers secrets
 
-| Question | Pourquoi |
+Dans `secrets/`, à côté des fichiers Compose de **chaque projet**. Contenu exact, **sans retour à la ligne**.
+
+| Fichier | app prod | app staging | data prod | data staging | llm | monitoring | Propriétaire | Droits |
+|---|---|---|---|---|---|---|---|---|
+| `collecteur/password-prod` | ✅ | | ✅ | | ✅ | | 65534 | 0400 |
+| `collecteur/password-staging` | | ✅ | | ✅ | | | 65534 | 0400 |
+| `prometheus_client_secret` (= `PROMETHEUS_CLIENT_SECRET` du même environnement) | ✅ | ✅ | | | | | 65534 | 0400 |
+| `reception/reception.crt` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | root | 0444 |
+| `reception/reception.key` | | | | | | ✅ | 101 | 0400 |
+| `reception/htpasswd` (une ligne `prod`, une ligne `staging`) | | | | | | ✅ | 101 | 0400 |
+| `grafana_admin_password` | | | | | | ✅ | 472 | 0400 |
+| `alertmanager/smtp_password` (si compte email) | | | | | | ✅ | 65534 | 0400 |
+
+Dossiers : `secrets/`, `collecteur/` et `reception/` en `0755` ; `alertmanager/` en `0700`, propriétaire
+65534 (créé même vide). Docker garde l'ancien fichier tant que le conteneur n'est pas **recréé**.
+
+`sh scripts/monitoring-secrets.sh <dossier>` crée les 5 premiers fichiers de collecte et de réception,
+à mettre ensuite dans le coffre. `htpasswd` contient aussi l'empreinte de staging : vm-monitoring étant
+déployée par la production, il va dans le coffre de **prod**.
+
+#### 4. Pare-feu
+
+| Flux | Action |
 |---|---|
-| Qui branche le monitoring dans Ansible (liste des fichiers Compose, copie de `monitoring/`) : l'équipe infra ou l'équipe DevSecOps ? | Ce sont les fichiers de l'infra |
-| Où déclarer le port 9443 : dans `intelliops_ports_partages`, avec la réception dans `intelliops_services_par_groupe` ? | Le pare-feu, le `.env` et `verify.yml` sont calculés depuis cette table |
-| Fermer les ports 9100 et `agents-api` vers vm-monitoring ? | Ils ne servent plus au monitoring |
-| Comment le rôle `deploy` dépose les fichiers secrets (coffre, droits, propriétaires) ? | Il n'écrit aujourd'hui que le `.env` |
-| Comment adapter `scripts/verifier-compose-vm.sh` et `verify.yml` ? | Nouveaux services sur plusieurs VM (collecteur, cAdvisor, node-exporter), nouveau flux vers 9443 |
-| Qui renouvelle le certificat, et quand ? | Sans renouvellement, plus aucune mesure n'arrive après 825 jours |
-| Sur AWS : comment ouvrir le 9443 entre les instances (groupes de sécurité, VPN) ? | Même flux, autre fournisseur |
+| vm-app, vm-data, vm-llm → vm-monitoring, TCP **9443** | Ouvrir |
+| vm-monitoring → port 9100 des autres VM | Fermer |
+| vm-monitoring → `agents_api` de vm-app | Fermer |
+
+Aucun port de vm-app, vm-data ou vm-llm n'est ouvert à vm-monitoring.
+
+#### 5. Renouvellement
+
+| Quoi | Commande | Puis, dans cet ordre |
+|---|---|---|
+| Certificat (avant 825 jours) | `--renouveler certificat` | déposer `.crt` (tous les projets) et `.key`, recréer la réception, puis **tous** les collecteurs |
+| Mot de passe de staging | `--renouveler staging` | déposer `password-staging` et `htpasswd`, recréer la réception, puis les collecteurs de staging |
+| Mot de passe de production | `--renouveler prod` | pareil avec `password-prod` |
+
+Entre les deux, les collecteurs gardent leurs mesures et les envoient ensuite.
+
+#### 6. À vérifier sur les vraies VM
+
+| Vérification | Attendu |
+|---|---|
+| `docker info --format '{{.CgroupDriver}}'` | `systemd` ou `cgroupfs`. **Seul `cgroupfs` a été testé** |
+| `docker inspect -f '{{.HostConfig.CgroupParent}}' <conteneur>` | `intelliops-prod.slice` ou `intelliops-staging.slice` |
+| Grafana, tableau *Conteneurs*, liste Environnement | `prod` et `staging`, aucun conteneur d'IntelliOps dans `autre` |
+| Arrêter Qdrant de staging, puis de prod | Alerte dans Grafana pour les deux, email pour prod **seulement** |
+| Éteindre staging | Aucune alerte |
+| Depuis vm-monitoring | Aucun port des autres VM ne répond |
+
+`scripts/verifier-compose-vm.sh` ne connaît pas encore ces services : y ajouter nos fichiers et les
+services de monitoring de chaque VM (liste : `scripts/test-monitoring-vm.sh`).
 
 ### Limites
 
 | Limite | Raison |
 |---|---|
-| Message « out-of-order samples » toutes les 15 s dans les logs des collecteurs | cAdvisor date lui-même ses mesures et renvoie parfois la même ; le collecteur ignore le doublon. Rien n'est perdu (vérifié : une mesure toutes les 15 s arrive au central) |
-| Une VM entière en panne : une seule alerte `CollectorSilent`, pas le détail | Plus aucune mesure n'arrive de cette VM |
-| Certificat valable 825 jours | À renouveler : `sh scripts/monitoring-secrets.sh --renouveler`, puis redéployer les 4 VM. Expiré : `CollectorSilent` sur les 3 VM |
+| Production d'une VM entièrement arrêtée : la machine n'est plus surveillée non plus | Le collecteur de production lit la machine. `CollectorSilent` prévient |
+| Un mot de passe de collecteur volé permet d'envoyer de **fausses** mesures, même marquées « prod » | La réception vérifie qui envoie, pas le contenu. Il faut aussi être sur une VM autorisée par le pare-feu |
+| Message « out-of-order samples » toutes les 15 s dans les logs des collecteurs | cAdvisor date lui-même ses mesures et renvoie parfois la même : doublon ignoré, rien n'est perdu |
+| `TargetDown` peut apparaître au démarrage de staging, dans Grafana seulement | Keycloak met plusieurs minutes à créer sa base la première fois |
+| Un logiciel qui inspecte le HTTPS entre les VM (antivirus, proxy) bloque les mesures | Voulu : seul notre certificat est accepté |
 
 ## Guide des responsables de production
 
@@ -466,7 +519,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml exec grafana \
 
 - Seuils : `monitoring/prometheus/rules/alerts.yml` et `rules-prod/production.yml` (puis
   `make test-monitoring`).
-- **Nombre de conteneurs attendus** : en haut de `rules-prod/production.yml`. À changer si un service
+- **Nombre de conteneurs attendus** : `monitoring/prometheus/attendus/` (`serveur-unique.yml` ou `vm.yml`). À changer si un service
   passe à plusieurs copies, ou n'est pas installé (sinon `ContainerMissing` se tait ou sonne à tort).
 - Mise à jour de l'application : un service arrêté plus de 3 minutes déclenche `ContainerMissing`.
   Prévenir l'équipe, ou créer un silence dans Alertmanager avant.

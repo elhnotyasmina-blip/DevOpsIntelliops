@@ -1,4 +1,4 @@
-# Tests des alertes de production repartie sur plusieurs VM (collecteurs, etiquette vm).
+# Tests des alertes sur plusieurs VM, avec production et staging (etiquettes vm et environment).
 rule_files:
   - ../rules/alerts.yml
   - ../rules-prod/production.yml
@@ -7,50 +7,151 @@ rule_files:
 evaluation_interval: 1m
 
 tests:
-  # Tout tourne : silence
+  # Production seule, tout tourne, staging eteint : silence
   - interval: 1m
     input_series:
-      - series: 'up{job="cadvisor", instance="cadvisor:8080", vm="app"}'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="app"}'
         values: '1x40'
-      - series: 'up{job="collecteur", instance="localhost:9090", vm="app"}'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="app"}'
         values: '1x40'
-      - series: 'up{job="cadvisor", instance="cadvisor:8080", vm="data"}'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="data"}'
         values: '1x40'
-      - series: 'up{job="collecteur", instance="localhost:9090", vm="data"}'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="data"}'
         values: '1x40'
-      - series: 'up{job="cadvisor", instance="cadvisor:8080", vm="llm"}'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="llm"}'
         values: '1x40'
-      - series: 'up{job="collecteur", instance="localhost:9090", vm="llm"}'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="llm"}'
         values: '1x40'
-      - series: 'up{job="cadvisor", instance="cadvisor:8080", vm="monitoring"}'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="monitoring"}'
         values: '1x40'
-      - series: 'container_last_seen{name="app0", vm="app", image="docker.io/intelliops/frontend:1"}'
+      - series: 'container_last_seen{name="prod-app-f0", environment="prod", vm="app", image="docker.io/intelliops/frontend:1"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="app0", vm="app", image="docker.io/intelliops/backend:1"}'
+      - series: 'container_last_seen{name="prod-app-b0", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="app1", vm="app", image="docker.io/intelliops/backend:1"}'
+      - series: 'container_last_seen{name="prod-app-b1", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="app2", vm="app", image="docker.io/intelliops/backend:1"}'
+      - series: 'container_last_seen{name="prod-app-b2", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="app3", vm="app", image="docker.io/intelliops/backend:1"}'
+      - series: 'container_last_seen{name="prod-app-b3", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="app0", vm="app", image="docker.io/intelliops/agents:1"}'
+      - series: 'container_last_seen{name="prod-app-a0", environment="prod", vm="app", image="docker.io/intelliops/agents:1"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="app1", vm="app", image="docker.io/intelliops/agents:1"}'
+      - series: 'container_last_seen{name="prod-app-a1", environment="prod", vm="app", image="docker.io/intelliops/agents:1"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="app0", vm="app", image="docker.io/library/postgres:16"}'
+      - series: 'container_last_seen{name="prod-app-p0", environment="prod", vm="app", image="docker.io/library/postgres:16"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="app0", vm="app", image="docker.io/keycloak/keycloak:26"}'
+      - series: 'container_last_seen{name="prod-app-k0", environment="prod", vm="app", image="docker.io/keycloak/keycloak:26"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="data0", vm="data", image="docker.io/library/postgres:16"}'
+      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="docker.io/library/postgres:16"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="data0", vm="data", image="docker.io/qdrant/qdrant:v1"}'
+      - series: 'container_last_seen{name="prod-data-q0", environment="prod", vm="data", image="docker.io/qdrant/qdrant:v1"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="llm0", vm="llm", image="docker.io/ollama/ollama:0.40"}'
+      - series: 'container_last_seen{name="prod-llm-o0", environment="prod", vm="llm", image="docker.io/ollama/ollama:0.40"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="monitoring0", vm="monitoring", image="docker.io/grafana/grafana:13"}'
+      - series: 'container_last_seen{name="prod-monitoring-g0", environment="prod", vm="monitoring", image="docker.io/grafana/grafana:13"}'
         values: '0+60x40'
     alert_rule_test:
+      - eval_time: 3m
+        alertname: ContainerMissing
+      - eval_time: 3m
+        alertname: CollectorSilent
+      - eval_time: 3m
+        alertname: TargetDown
+      - eval_time: 20m
+        alertname: ContainerMissing
+      - eval_time: 20m
+        alertname: CollectorSilent
+      - eval_time: 20m
+        alertname: TargetDown
+      - eval_time: 40m
+        alertname: ContainerMissing
+      - eval_time: 40m
+        alertname: CollectorSilent
+      - eval_time: 40m
+        alertname: TargetDown
+
+  # Production et staging allumes, tout tourne : silence
+  - interval: 1m
+    input_series:
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="app"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="app"}'
+        values: '1x40'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="data"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="data"}'
+        values: '1x40'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="llm"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="llm"}'
+        values: '1x40'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="monitoring"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="staging", vm="app"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="staging", vm="data"}'
+        values: '1x40'
+      - series: 'container_last_seen{name="prod-app-f0", environment="prod", vm="app", image="docker.io/intelliops/frontend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-b0", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-b1", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-b2", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-b3", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-a0", environment="prod", vm="app", image="docker.io/intelliops/agents:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-a1", environment="prod", vm="app", image="docker.io/intelliops/agents:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-p0", environment="prod", vm="app", image="docker.io/library/postgres:16"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-k0", environment="prod", vm="app", image="docker.io/keycloak/keycloak:26"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="docker.io/library/postgres:16"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-data-q0", environment="prod", vm="data", image="docker.io/qdrant/qdrant:v1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-llm-o0", environment="prod", vm="llm", image="docker.io/ollama/ollama:0.40"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-monitoring-g0", environment="prod", vm="monitoring", image="docker.io/grafana/grafana:13"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-f0", environment="staging", vm="app", image="docker.io/intelliops/frontend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-b0", environment="staging", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-b1", environment="staging", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-b2", environment="staging", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-b3", environment="staging", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-a0", environment="staging", vm="app", image="docker.io/intelliops/agents:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-a1", environment="staging", vm="app", image="docker.io/intelliops/agents:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-p0", environment="staging", vm="app", image="docker.io/library/postgres:16"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-k0", environment="staging", vm="app", image="docker.io/keycloak/keycloak:26"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-data-p0", environment="staging", vm="data", image="docker.io/library/postgres:16"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-data-q0", environment="staging", vm="data", image="docker.io/qdrant/qdrant:v1"}'
+        values: '0+60x40'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ContainerMissing
+      - eval_time: 3m
+        alertname: CollectorSilent
+      - eval_time: 3m
+        alertname: TargetDown
+      - eval_time: 8m
+        alertname: ContainerMissing
+      - eval_time: 8m
+        alertname: CollectorSilent
+      - eval_time: 8m
+        alertname: TargetDown
       - eval_time: 20m
         alertname: ContainerMissing
       - eval_time: 20m
@@ -58,48 +159,161 @@ tests:
       - eval_time: 20m
         alertname: TargetDown
 
-  # PostgreSQL de vm-data s'arrete a 10 min : celui de vm-app (base de Keycloak) ne le cache pas
+  # Collecteur de STAGING de vm-data bloque a 10 min, ses conteneurs tournent : on est prevenu
+  # (sinon staging paraitrait eteint). La production et vm-app ne sont pas accusees
   - interval: 1m
     input_series:
-      - series: 'up{job="cadvisor", instance="cadvisor:8080", vm="app"}'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="app"}'
         values: '1x40'
-      - series: 'up{job="collecteur", instance="localhost:9090", vm="app"}'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="app"}'
         values: '1x40'
-      - series: 'up{job="cadvisor", instance="cadvisor:8080", vm="data"}'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="data"}'
         values: '1x40'
-      - series: 'up{job="collecteur", instance="localhost:9090", vm="data"}'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="data"}'
         values: '1x40'
-      - series: 'up{job="cadvisor", instance="cadvisor:8080", vm="llm"}'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="llm"}'
         values: '1x40'
-      - series: 'up{job="collecteur", instance="localhost:9090", vm="llm"}'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="llm"}'
         values: '1x40'
-      - series: 'up{job="cadvisor", instance="cadvisor:8080", vm="monitoring"}'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="monitoring"}'
         values: '1x40'
-      - series: 'container_last_seen{name="app0", vm="app", image="docker.io/intelliops/frontend:1"}'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="staging", vm="app"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="staging", vm="data"}'
+        values: '1x10'
+      - series: 'container_last_seen{name="prod-app-f0", environment="prod", vm="app", image="docker.io/intelliops/frontend:1"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="app0", vm="app", image="docker.io/intelliops/backend:1"}'
+      - series: 'container_last_seen{name="prod-app-b0", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="app1", vm="app", image="docker.io/intelliops/backend:1"}'
+      - series: 'container_last_seen{name="prod-app-b1", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="app2", vm="app", image="docker.io/intelliops/backend:1"}'
+      - series: 'container_last_seen{name="prod-app-b2", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="app3", vm="app", image="docker.io/intelliops/backend:1"}'
+      - series: 'container_last_seen{name="prod-app-b3", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="app0", vm="app", image="docker.io/intelliops/agents:1"}'
+      - series: 'container_last_seen{name="prod-app-a0", environment="prod", vm="app", image="docker.io/intelliops/agents:1"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="app1", vm="app", image="docker.io/intelliops/agents:1"}'
+      - series: 'container_last_seen{name="prod-app-a1", environment="prod", vm="app", image="docker.io/intelliops/agents:1"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="app0", vm="app", image="docker.io/library/postgres:16"}'
+      - series: 'container_last_seen{name="prod-app-p0", environment="prod", vm="app", image="docker.io/library/postgres:16"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="app0", vm="app", image="docker.io/keycloak/keycloak:26"}'
+      - series: 'container_last_seen{name="prod-app-k0", environment="prod", vm="app", image="docker.io/keycloak/keycloak:26"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="data0", vm="data", image="docker.io/library/postgres:16"}'
+      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="docker.io/library/postgres:16"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-data-q0", environment="prod", vm="data", image="docker.io/qdrant/qdrant:v1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-llm-o0", environment="prod", vm="llm", image="docker.io/ollama/ollama:0.40"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-monitoring-g0", environment="prod", vm="monitoring", image="docker.io/grafana/grafana:13"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-f0", environment="staging", vm="app", image="docker.io/intelliops/frontend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-b0", environment="staging", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-b1", environment="staging", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-b2", environment="staging", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-b3", environment="staging", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-a0", environment="staging", vm="app", image="docker.io/intelliops/agents:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-a1", environment="staging", vm="app", image="docker.io/intelliops/agents:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-p0", environment="staging", vm="app", image="docker.io/library/postgres:16"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-k0", environment="staging", vm="app", image="docker.io/keycloak/keycloak:26"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-data-p0", environment="staging", vm="data", image="docker.io/library/postgres:16"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-data-q0", environment="staging", vm="data", image="docker.io/qdrant/qdrant:v1"}'
+        values: '0+60x40'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: CollectorSilent
+      - eval_time: 14m
+        alertname: CollectorSilent
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              environment: staging
+              vm: data
+            exp_annotations:
+              summary: "Plus aucune mesure de vm-data (staging)"
+              description: "Le collecteur (staging) de vm-data n'envoie plus rien depuis environ 3 minutes : collecteur arrete ou bloque, alors que des conteneurs de staging tournent. Staging n'est plus surveille sur cette VM."
+      - eval_time: 14m
+        alertname: ContainerMissing
+
+  # PostgreSQL de PRODUCTION de vm-data s'arrete a 10 min : ni celui de vm-app (base de Keycloak),
+  # ni celui de staging sur la meme VM ne le cachent
+  - interval: 1m
+    input_series:
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="app"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="app"}'
+        values: '1x40'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="data"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="data"}'
+        values: '1x40'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="llm"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="llm"}'
+        values: '1x40'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="monitoring"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="staging", vm="app"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="staging", vm="data"}'
+        values: '1x40'
+      - series: 'container_last_seen{name="prod-app-f0", environment="prod", vm="app", image="docker.io/intelliops/frontend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-b0", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-b1", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-b2", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-b3", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-a0", environment="prod", vm="app", image="docker.io/intelliops/agents:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-a1", environment="prod", vm="app", image="docker.io/intelliops/agents:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-p0", environment="prod", vm="app", image="docker.io/library/postgres:16"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-k0", environment="prod", vm="app", image="docker.io/keycloak/keycloak:26"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="docker.io/library/postgres:16"}'
         values: '0+60x10 600x4 _x26'
-      - series: 'container_last_seen{name="data0", vm="data", image="docker.io/qdrant/qdrant:v1"}'
+      - series: 'container_last_seen{name="prod-data-q0", environment="prod", vm="data", image="docker.io/qdrant/qdrant:v1"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="llm0", vm="llm", image="docker.io/ollama/ollama:0.40"}'
+      - series: 'container_last_seen{name="prod-llm-o0", environment="prod", vm="llm", image="docker.io/ollama/ollama:0.40"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="monitoring0", vm="monitoring", image="docker.io/grafana/grafana:13"}'
+      - series: 'container_last_seen{name="prod-monitoring-g0", environment="prod", vm="monitoring", image="docker.io/grafana/grafana:13"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-f0", environment="staging", vm="app", image="docker.io/intelliops/frontend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-b0", environment="staging", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-b1", environment="staging", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-b2", environment="staging", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-b3", environment="staging", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-a0", environment="staging", vm="app", image="docker.io/intelliops/agents:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-a1", environment="staging", vm="app", image="docker.io/intelliops/agents:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-p0", environment="staging", vm="app", image="docker.io/library/postgres:16"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-k0", environment="staging", vm="app", image="docker.io/keycloak/keycloak:26"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-data-p0", environment="staging", vm="data", image="docker.io/library/postgres:16"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-data-q0", environment="staging", vm="data", image="docker.io/qdrant/qdrant:v1"}'
         values: '0+60x40'
     alert_rule_test:
       - eval_time: 14m
@@ -107,6 +321,7 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: critical
+              environment: prod
               vm: data
               composant: library/postgres
             exp_annotations:
@@ -115,49 +330,423 @@ tests:
       - eval_time: 14m
         alertname: CollectorSilent
 
+  # PostgreSQL de STAGING s'arrete a 10 min : alerte marquee staging (donc sans email)
+  - interval: 1m
+    input_series:
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="app"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="app"}'
+        values: '1x40'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="data"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="data"}'
+        values: '1x40'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="llm"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="llm"}'
+        values: '1x40'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="monitoring"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="staging", vm="app"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="staging", vm="data"}'
+        values: '1x40'
+      - series: 'container_last_seen{name="prod-app-f0", environment="prod", vm="app", image="docker.io/intelliops/frontend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-b0", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-b1", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-b2", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-b3", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-a0", environment="prod", vm="app", image="docker.io/intelliops/agents:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-a1", environment="prod", vm="app", image="docker.io/intelliops/agents:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-p0", environment="prod", vm="app", image="docker.io/library/postgres:16"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-k0", environment="prod", vm="app", image="docker.io/keycloak/keycloak:26"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="docker.io/library/postgres:16"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-data-q0", environment="prod", vm="data", image="docker.io/qdrant/qdrant:v1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-llm-o0", environment="prod", vm="llm", image="docker.io/ollama/ollama:0.40"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-monitoring-g0", environment="prod", vm="monitoring", image="docker.io/grafana/grafana:13"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-f0", environment="staging", vm="app", image="docker.io/intelliops/frontend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-b0", environment="staging", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-b1", environment="staging", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-b2", environment="staging", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-b3", environment="staging", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-a0", environment="staging", vm="app", image="docker.io/intelliops/agents:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-a1", environment="staging", vm="app", image="docker.io/intelliops/agents:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-p0", environment="staging", vm="app", image="docker.io/library/postgres:16"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-k0", environment="staging", vm="app", image="docker.io/keycloak/keycloak:26"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-data-p0", environment="staging", vm="data", image="docker.io/library/postgres:16"}'
+        values: '0+60x10 600x4 _x26'
+      - series: 'container_last_seen{name="staging-data-q0", environment="staging", vm="data", image="docker.io/qdrant/qdrant:v1"}'
+        values: '0+60x40'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: ContainerMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              environment: staging
+              vm: data
+              composant: library/postgres
+            exp_annotations:
+              summary: "Conteneur arrete (library/postgres) sur vm-data (staging)"
+              description: "Il manque 1 conteneur(s) library/postgres depuis environ 3 minutes. Pour savoir lequel : docker compose ps -a."
+
+  # Un conteneur non range (environment=autre) ne compte pas pour la production
+  - interval: 1m
+    input_series:
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="app"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="app"}'
+        values: '1x40'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="data"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="data"}'
+        values: '1x40'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="llm"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="llm"}'
+        values: '1x40'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="monitoring"}'
+        values: '1x40'
+      - series: 'container_last_seen{name="prod-app-f0", environment="prod", vm="app", image="docker.io/intelliops/frontend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-b0", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-b1", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-b2", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-b3", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-a0", environment="prod", vm="app", image="docker.io/intelliops/agents:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-a1", environment="prod", vm="app", image="docker.io/intelliops/agents:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-p0", environment="prod", vm="app", image="docker.io/library/postgres:16"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-k0", environment="prod", vm="app", image="docker.io/keycloak/keycloak:26"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="docker.io/library/postgres:16"}'
+        values: '0+60x10 600x4 _x26'
+      - series: 'container_last_seen{name="prod-data-q0", environment="prod", vm="data", image="docker.io/qdrant/qdrant:v1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-llm-o0", environment="prod", vm="llm", image="docker.io/ollama/ollama:0.40"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-monitoring-g0", environment="prod", vm="monitoring", image="docker.io/grafana/grafana:13"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="x", environment="autre", vm="data", image="docker.io/library/postgres:16"}'
+        values: '0+60x40'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: ContainerMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              environment: prod
+              vm: data
+              composant: library/postgres
+            exp_annotations:
+              summary: "Conteneur arrete (library/postgres) sur vm-data"
+              description: "Il manque 1 conteneur(s) library/postgres depuis environ 3 minutes. Pour savoir lequel : docker compose ps -a."
+
+  # Staging s'arrete completement a 10 min : AUCUNE alerte, meme si une derniere mesure valait 0
+  - interval: 1m
+    input_series:
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="app"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="app"}'
+        values: '1x40'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="data"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="data"}'
+        values: '1x40'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="llm"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="llm"}'
+        values: '1x40'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="monitoring"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="staging", vm="app"}'
+        values: '1x10 _x30'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="staging", vm="data"}'
+        values: '1x10 _x30'
+      - series: 'container_last_seen{name="prod-app-f0", environment="prod", vm="app", image="docker.io/intelliops/frontend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-b0", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-b1", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-b2", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-b3", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-a0", environment="prod", vm="app", image="docker.io/intelliops/agents:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-a1", environment="prod", vm="app", image="docker.io/intelliops/agents:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-p0", environment="prod", vm="app", image="docker.io/library/postgres:16"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-k0", environment="prod", vm="app", image="docker.io/keycloak/keycloak:26"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="docker.io/library/postgres:16"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-data-q0", environment="prod", vm="data", image="docker.io/qdrant/qdrant:v1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-llm-o0", environment="prod", vm="llm", image="docker.io/ollama/ollama:0.40"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-monitoring-g0", environment="prod", vm="monitoring", image="docker.io/grafana/grafana:13"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-f0", environment="staging", vm="app", image="docker.io/intelliops/frontend:1"}'
+        values: '0+60x10 _x30'
+      - series: 'container_last_seen{name="staging-app-b0", environment="staging", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x10 _x30'
+      - series: 'container_last_seen{name="staging-app-b1", environment="staging", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x10 _x30'
+      - series: 'container_last_seen{name="staging-app-b2", environment="staging", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x10 _x30'
+      - series: 'container_last_seen{name="staging-app-b3", environment="staging", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x10 _x30'
+      - series: 'container_last_seen{name="staging-app-a0", environment="staging", vm="app", image="docker.io/intelliops/agents:1"}'
+        values: '0+60x10 _x30'
+      - series: 'container_last_seen{name="staging-app-a1", environment="staging", vm="app", image="docker.io/intelliops/agents:1"}'
+        values: '0+60x10 _x30'
+      - series: 'container_last_seen{name="staging-app-p0", environment="staging", vm="app", image="docker.io/library/postgres:16"}'
+        values: '0+60x10 _x30'
+      - series: 'container_last_seen{name="staging-app-k0", environment="staging", vm="app", image="docker.io/keycloak/keycloak:26"}'
+        values: '0+60x10 _x30'
+      - series: 'container_last_seen{name="staging-data-p0", environment="staging", vm="data", image="docker.io/library/postgres:16"}'
+        values: '0+60x10 _x30'
+      - series: 'container_last_seen{name="staging-data-q0", environment="staging", vm="data", image="docker.io/qdrant/qdrant:v1"}'
+        values: '0+60x10 _x30'
+      - series: 'up{job="backend-public", instance="backend:9102", environment="staging", vm="app"}'
+        values: '1x9 0 _x30'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: ContainerMissing
+      - eval_time: 11m
+        alertname: CollectorSilent
+      - eval_time: 11m
+        alertname: TargetDown
+      - eval_time: 12m
+        alertname: ContainerMissing
+      - eval_time: 12m
+        alertname: CollectorSilent
+      - eval_time: 12m
+        alertname: TargetDown
+      - eval_time: 13m
+        alertname: ContainerMissing
+      - eval_time: 13m
+        alertname: CollectorSilent
+      - eval_time: 13m
+        alertname: TargetDown
+      - eval_time: 14m
+        alertname: ContainerMissing
+      - eval_time: 14m
+        alertname: CollectorSilent
+      - eval_time: 14m
+        alertname: TargetDown
+      - eval_time: 16m
+        alertname: ContainerMissing
+      - eval_time: 16m
+        alertname: CollectorSilent
+      - eval_time: 16m
+        alertname: TargetDown
+      - eval_time: 20m
+        alertname: ContainerMissing
+      - eval_time: 20m
+        alertname: CollectorSilent
+      - eval_time: 20m
+        alertname: TargetDown
+      - eval_time: 30m
+        alertname: ContainerMissing
+      - eval_time: 30m
+        alertname: CollectorSilent
+      - eval_time: 30m
+        alertname: TargetDown
+
+  # Staging demarre a 10 min, ses conteneurs arrivent 3 min apres son collecteur : pas de fausse alerte
+  - interval: 1m
+    input_series:
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="app"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="app"}'
+        values: '1x40'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="data"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="data"}'
+        values: '1x40'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="llm"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="llm"}'
+        values: '1x40'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="monitoring"}'
+        values: '1x40'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="staging", vm="app"}'
+        values: '_x10 1x30'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="staging", vm="data"}'
+        values: '_x10 1x30'
+      - series: 'container_last_seen{name="prod-app-f0", environment="prod", vm="app", image="docker.io/intelliops/frontend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-b0", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-b1", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-b2", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-b3", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-a0", environment="prod", vm="app", image="docker.io/intelliops/agents:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-a1", environment="prod", vm="app", image="docker.io/intelliops/agents:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-p0", environment="prod", vm="app", image="docker.io/library/postgres:16"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-app-k0", environment="prod", vm="app", image="docker.io/keycloak/keycloak:26"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="docker.io/library/postgres:16"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-data-q0", environment="prod", vm="data", image="docker.io/qdrant/qdrant:v1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-llm-o0", environment="prod", vm="llm", image="docker.io/ollama/ollama:0.40"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-monitoring-g0", environment="prod", vm="monitoring", image="docker.io/grafana/grafana:13"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="staging-app-f0", environment="staging", vm="app", image="docker.io/intelliops/frontend:1"}'
+        values: '_x13 780+60x27'
+      - series: 'container_last_seen{name="staging-app-b0", environment="staging", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '_x13 780+60x27'
+      - series: 'container_last_seen{name="staging-app-b1", environment="staging", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '_x13 780+60x27'
+      - series: 'container_last_seen{name="staging-app-b2", environment="staging", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '_x13 780+60x27'
+      - series: 'container_last_seen{name="staging-app-b3", environment="staging", vm="app", image="docker.io/intelliops/backend:1"}'
+        values: '_x13 780+60x27'
+      - series: 'container_last_seen{name="staging-app-a0", environment="staging", vm="app", image="docker.io/intelliops/agents:1"}'
+        values: '_x13 780+60x27'
+      - series: 'container_last_seen{name="staging-app-a1", environment="staging", vm="app", image="docker.io/intelliops/agents:1"}'
+        values: '_x13 780+60x27'
+      - series: 'container_last_seen{name="staging-app-p0", environment="staging", vm="app", image="docker.io/library/postgres:16"}'
+        values: '_x13 780+60x27'
+      - series: 'container_last_seen{name="staging-app-k0", environment="staging", vm="app", image="docker.io/keycloak/keycloak:26"}'
+        values: '_x13 780+60x27'
+      - series: 'container_last_seen{name="staging-data-p0", environment="staging", vm="data", image="docker.io/library/postgres:16"}'
+        values: '_x13 780+60x27'
+      - series: 'container_last_seen{name="staging-data-q0", environment="staging", vm="data", image="docker.io/qdrant/qdrant:v1"}'
+        values: '_x13 780+60x27'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: ContainerMissing
+      - eval_time: 11m
+        alertname: CollectorSilent
+      - eval_time: 11m
+        alertname: TargetDown
+      - eval_time: 12m
+        alertname: ContainerMissing
+      - eval_time: 12m
+        alertname: CollectorSilent
+      - eval_time: 12m
+        alertname: TargetDown
+      - eval_time: 13m
+        alertname: ContainerMissing
+      - eval_time: 13m
+        alertname: CollectorSilent
+      - eval_time: 13m
+        alertname: TargetDown
+      - eval_time: 14m
+        alertname: ContainerMissing
+      - eval_time: 14m
+        alertname: CollectorSilent
+      - eval_time: 14m
+        alertname: TargetDown
+      - eval_time: 15m
+        alertname: ContainerMissing
+      - eval_time: 15m
+        alertname: CollectorSilent
+      - eval_time: 15m
+        alertname: TargetDown
+      - eval_time: 16m
+        alertname: ContainerMissing
+      - eval_time: 16m
+        alertname: CollectorSilent
+      - eval_time: 16m
+        alertname: TargetDown
+      - eval_time: 17m
+        alertname: ContainerMissing
+      - eval_time: 17m
+        alertname: CollectorSilent
+      - eval_time: 17m
+        alertname: TargetDown
+      - eval_time: 20m
+        alertname: ContainerMissing
+      - eval_time: 20m
+        alertname: CollectorSilent
+      - eval_time: 20m
+        alertname: TargetDown
+
   # vm-data s'eteint a 10 min (plus aucune mesure) : UNE alerte CollectorSilent, pas une par
   # conteneur ; et TargetDown ne voit rien, d'ou cette alerte. Toujours active apres 5 min
   - interval: 1m
     input_series:
-      - series: 'up{job="cadvisor", instance="cadvisor:8080", vm="app"}'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="app"}'
         values: '1x40'
-      - series: 'up{job="collecteur", instance="localhost:9090", vm="app"}'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="app"}'
         values: '1x40'
-      - series: 'up{job="cadvisor", instance="cadvisor:8080", vm="data"}'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="data"}'
         values: '1x10 _x30'
-      - series: 'up{job="collecteur", instance="localhost:9090", vm="data"}'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="data"}'
         values: '1x10 _x30'
-      - series: 'up{job="cadvisor", instance="cadvisor:8080", vm="llm"}'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="llm"}'
         values: '1x40'
-      - series: 'up{job="collecteur", instance="localhost:9090", vm="llm"}'
+      - series: 'up{job="collecteur", instance="localhost:9090", environment="prod", vm="llm"}'
         values: '1x40'
-      - series: 'up{job="cadvisor", instance="cadvisor:8080", vm="monitoring"}'
+      - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="monitoring"}'
         values: '1x40'
-      - series: 'container_last_seen{name="app0", vm="app", image="docker.io/intelliops/frontend:1"}'
+      - series: 'container_last_seen{name="prod-app-f0", environment="prod", vm="app", image="docker.io/intelliops/frontend:1"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="app0", vm="app", image="docker.io/intelliops/backend:1"}'
+      - series: 'container_last_seen{name="prod-app-b0", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="app1", vm="app", image="docker.io/intelliops/backend:1"}'
+      - series: 'container_last_seen{name="prod-app-b1", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="app2", vm="app", image="docker.io/intelliops/backend:1"}'
+      - series: 'container_last_seen{name="prod-app-b2", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="app3", vm="app", image="docker.io/intelliops/backend:1"}'
+      - series: 'container_last_seen{name="prod-app-b3", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="app0", vm="app", image="docker.io/intelliops/agents:1"}'
+      - series: 'container_last_seen{name="prod-app-a0", environment="prod", vm="app", image="docker.io/intelliops/agents:1"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="app1", vm="app", image="docker.io/intelliops/agents:1"}'
+      - series: 'container_last_seen{name="prod-app-a1", environment="prod", vm="app", image="docker.io/intelliops/agents:1"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="app0", vm="app", image="docker.io/library/postgres:16"}'
+      - series: 'container_last_seen{name="prod-app-p0", environment="prod", vm="app", image="docker.io/library/postgres:16"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="app0", vm="app", image="docker.io/keycloak/keycloak:26"}'
+      - series: 'container_last_seen{name="prod-app-k0", environment="prod", vm="app", image="docker.io/keycloak/keycloak:26"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="data0", vm="data", image="docker.io/library/postgres:16"}'
+      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="docker.io/library/postgres:16"}'
         values: '0+60x10 _x30'
-      - series: 'container_last_seen{name="data0", vm="data", image="docker.io/qdrant/qdrant:v1"}'
+      - series: 'container_last_seen{name="prod-data-q0", environment="prod", vm="data", image="docker.io/qdrant/qdrant:v1"}'
         values: '0+60x10 _x30'
-      - series: 'container_last_seen{name="llm0", vm="llm", image="docker.io/ollama/ollama:0.40"}'
+      - series: 'container_last_seen{name="prod-llm-o0", environment="prod", vm="llm", image="docker.io/ollama/ollama:0.40"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="monitoring0", vm="monitoring", image="docker.io/grafana/grafana:13"}'
+      - series: 'container_last_seen{name="prod-monitoring-g0", environment="prod", vm="monitoring", image="docker.io/grafana/grafana:13"}'
         values: '0+60x40'
     alert_rule_test:
       - eval_time: 11m
@@ -167,19 +756,21 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: critical
+              environment: prod
               vm: data
             exp_annotations:
               summary: "Plus aucune mesure de vm-data"
-              description: "Le collecteur de vm-data n'envoie plus rien depuis environ 3 minutes : VM eteinte, reseau coupe ou collecteur arrete. Cette VM n'est plus surveillee."
+              description: "Le collecteur (prod) de vm-data n'envoie plus rien depuis environ 3 minutes : VM eteinte, reseau coupe ou collecteur arrete. Cette VM n'est plus surveillee."
       - eval_time: 30m
         alertname: CollectorSilent
         exp_alerts:
           - exp_labels:
               severity: critical
+              environment: prod
               vm: data
             exp_annotations:
               summary: "Plus aucune mesure de vm-data"
-              description: "Le collecteur de vm-data n'envoie plus rien depuis environ 3 minutes : VM eteinte, reseau coupe ou collecteur arrete. Cette VM n'est plus surveillee."
+              description: "Le collecteur (prod) de vm-data n'envoie plus rien depuis environ 3 minutes : VM eteinte, reseau coupe ou collecteur arrete. Cette VM n'est plus surveillee."
       - eval_time: 12m
         alertname: ContainerMissing
       - eval_time: 13m
@@ -191,10 +782,12 @@ tests:
       - eval_time: 14m
         alertname: TargetDown
 
-  # La VM est nommee dans les alertes communes
+  # La VM et l'environnement sont nommes dans les alertes communes
   - interval: 1m
     input_series:
-      - series: 'up{job="backend-public", instance="backend:9102", vm="app"}'
+      - series: 'up{job="backend-public", instance="backend:9102", environment="prod", vm="app"}'
+        values: '0x10'
+      - series: 'up{job="agents", instance="agents-api:8080", environment="staging", vm="app"}'
         values: '0x10'
     alert_rule_test:
       - eval_time: 5m
@@ -204,7 +797,94 @@ tests:
               severity: critical
               job: backend-public
               instance: backend:9102
+              environment: prod
               vm: app
             exp_annotations:
               summary: "Cible backend-public injoignable sur vm-app"
               description: "Prometheus n'arrive plus a lire backend:9102 depuis 2 minutes."
+          - exp_labels:
+              severity: critical
+              job: agents
+              instance: agents-api:8080
+              environment: staging
+              vm: app
+            exp_annotations:
+              summary: "Cible agents injoignable sur vm-app (staging)"
+              description: "Prometheus n'arrive plus a lire agents-api:8080 depuis 2 minutes."
+
+  # Erreurs 500 en staging seulement : la production, sans erreur, n'est pas accusee
+  - interval: 1m
+    input_series:
+      - series: 'intelliops_http_requests_total{job="backend-public", route="users.login", method="POST", status="2xx", environment="prod", vm="app"}'
+        values: '0+600x20'
+      - series: 'intelliops_http_requests_total{job="backend-public", route="users.login", method="POST", status="2xx", environment="staging", vm="app"}'
+        values: '0+10x20'
+      - series: 'intelliops_http_requests_total{job="backend-public", route="users.login", method="POST", status="5xx", environment="staging", vm="app"}'
+        values: '0+10x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HttpErrorRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: backend-public
+              environment: staging
+            exp_annotations:
+              summary: "Trop d'erreurs 500 (backend-public) (staging)"
+              description: "50% des requetes finissent en erreur serveur depuis 5 minutes. Routes en cause : tableau de bord Backend HTTP ; detail dans les logs du backend."
+
+  # Erreurs 500 en production, noyees dans le trafic sain de staging : l'alerte sonne quand meme
+  - interval: 1m
+    input_series:
+      - series: 'intelliops_http_requests_total{job="backend-public", route="users.login", method="POST", status="2xx", environment="staging", vm="app"}'
+        values: '0+6000x20'
+      - series: 'intelliops_http_requests_total{job="backend-public", route="users.login", method="POST", status="2xx", environment="prod", vm="app"}'
+        values: '0+10x20'
+      - series: 'intelliops_http_requests_total{job="backend-public", route="users.login", method="POST", status="5xx", environment="prod", vm="app"}'
+        values: '0+10x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HttpErrorRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: backend-public
+              environment: prod
+            exp_annotations:
+              summary: "Trop d'erreurs 500 (backend-public)"
+              description: "50% des requetes finissent en erreur serveur depuis 5 minutes. Routes en cause : tableau de bord Backend HTTP ; detail dans les logs du backend."
+
+  # Connexions a PostgreSQL : staging plein, production tranquille
+  - interval: 1m
+    input_series:
+      - series: 'pg_stat_activity_count{datname="intelliops", environment="prod", vm="data"}'
+        values: '10x20'
+      - series: 'pg_settings_max_connections{environment="prod", vm="data"}'
+        values: '100x20'
+      - series: 'pg_stat_activity_count{datname="intelliops", environment="staging", vm="data"}'
+        values: '90x20'
+      - series: 'pg_settings_max_connections{environment="staging", vm="data"}'
+        values: '100x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: PostgresTooManyConnections
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              environment: staging
+            exp_annotations:
+              summary: "Trop de connexions a PostgreSQL (staging)"
+              description: "90% des connexions autorisees sont utilisees."
+
+  # Verification du journal d'audit et evenements : jamais reclames a staging (souvent eteint)
+  - interval: 1m
+    input_series:
+      - series: 'intelliops_audit_last_verification_timestamp_seconds{environment="staging", vm="app"}'
+        values: '0x1700'
+      - series: 'intelliops_last_event_timestamp_seconds{environment="staging", vm="app", source_type="GITLAB"}'
+        values: '0x4500'
+    alert_rule_test:
+      - eval_time: 1600m
+        alertname: AuditNotVerified
+      - eval_time: 4400m
+        alertname: NoEventsReceived

@@ -2,6 +2,7 @@
 # A ajouter APRES docker-compose.vm-llm.yml (equipe infra) :
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
 #     -f docker-compose.vm-llm.yml -f monitoring/compose/vm-llm.yml up -d
+# Projet partage, deploye par la production (INTELLIOPS_ENV=prod).
 # cadvisor et node-exporter tournent sur chaque VM : rien a ecrire ici.
 x-hors-vm: &hors-vm
   profiles: !override [hors-vm]
@@ -13,5 +14,5 @@ services:
   collecteur:
     profiles: !reset []
     volumes:
-      - ./monitoring/collecteurs/llm.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/collecteurs/prod/llm.yml:/etc/prometheus/prometheus.yml:ro
     extra_hosts: ["reception:${MONITORING_IP:?MONITORING_IP manquant dans .env (IP privee de vm-monitoring)}"]
