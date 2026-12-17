@@ -74,6 +74,8 @@ LABEL org.opencontainers.image.title="intelliops-backend" \
     org.opencontainers.image.source="https://gitlab.com/yasmina-elhnot/intelliops"
 RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
 COPY docker/php/production.ini "$PHP_INI_DIR/conf.d/zz-production.ini"
+# Outils de compilation inutiles a l'execution : linux-libc-dev a deja bloque le scan plusieurs fois
+RUN apt-get purge -y --auto-remove linux-libc-dev
 #root
 #production: the one that faces the internet(strict security terms)
 COPY --from=build /var/www/html /var/www/html
