@@ -1,6 +1,7 @@
 name: Weekly security maintenance
 
 on:
+  workflow_dispatch:
   workflow_call:
     secrets:
       REGISTRY_READ_USER:
@@ -14,8 +15,10 @@ permissions:
 jobs:
   scan-images:
     if: >-
-      github.event_name == 'schedule' &&
-      github.ref == 'refs/heads/dev'
+      github.ref == 'refs/heads/dev' &&
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_dispatch' &&
+        github.workflow_ref == format('{0}/.github/workflows/maintenance.yml@{1}', github.repository, github.ref)))
 
     name: Weekly Trivy scan - ${{ matrix.component }}
     runs-on: ubuntu-24.04
@@ -100,8 +103,10 @@ jobs:
 
   audit-backend:
     if: >-
-      github.event_name == 'schedule' &&
-      github.ref == 'refs/heads/dev'
+      github.ref == 'refs/heads/dev' &&
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_dispatch' &&
+        github.workflow_ref == format('{0}/.github/workflows/maintenance.yml@{1}', github.repository, github.ref)))
     uses: ./.github/workflows/backend.yml
     with:
       ref: ${{ github.sha }}
@@ -111,8 +116,10 @@ jobs:
 
   audit-frontend:
     if: >-
-      github.event_name == 'schedule' &&
-      github.ref == 'refs/heads/dev'
+      github.ref == 'refs/heads/dev' &&
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_dispatch' &&
+        github.workflow_ref == format('{0}/.github/workflows/maintenance.yml@{1}', github.repository, github.ref)))
     uses: ./.github/workflows/frontend.yml
     with:
       ref: ${{ github.sha }}
@@ -122,8 +129,10 @@ jobs:
 
   audit-agents:
     if: >-
-      github.event_name == 'schedule' &&
-      github.ref == 'refs/heads/dev'
+      github.ref == 'refs/heads/dev' &&
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_dispatch' &&
+        github.workflow_ref == format('{0}/.github/workflows/maintenance.yml@{1}', github.repository, github.ref)))
     uses: ./.github/workflows/agents.yml
     with:
       ref: ${{ github.sha }}
@@ -133,8 +142,10 @@ jobs:
 
   scan-infrastructure:
     if: >-
-      github.event_name == 'schedule' &&
-      github.ref == 'refs/heads/dev'
+      github.ref == 'refs/heads/dev' &&
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_dispatch' &&
+        github.workflow_ref == format('{0}/.github/workflows/maintenance.yml@{1}', github.repository, github.ref)))
     uses: ./.github/workflows/infra.yml
     with:
       ref: ${{ github.sha }}

@@ -1,6 +1,7 @@
 name: Renovate dependency maintenance
 
 on:
+  workflow_dispatch:
   workflow_call:
     secrets:
       RENOVATE_TOKEN:
@@ -12,8 +13,10 @@ permissions:
 jobs:
   renovate:
     if: >-
-      github.event_name == 'schedule' &&
-      github.ref == 'refs/heads/dev'
+      github.ref == 'refs/heads/dev' &&
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_dispatch' &&
+        github.workflow_ref == format('{0}/.github/workflows/renovate.yml@{1}', github.repository, github.ref)))
 
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -48,10 +51,15 @@ jobs:
         run: |
           test -n "$RENOVATE_TOKEN"
 
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            export RENOVATE_DRY_RUN=full
+          fi
+
           docker run --rm \
             --entrypoint bash \
             -v "$GITHUB_WORKSPACE/renovate.json:/workspace/renovate.json:ro" \
             -e RENOVATE_TOKEN \
+            -e RENOVATE_DRY_RUN \
             -e RENOVATE_PLATFORM \
             -e RENOVATE_ENDPOINT \
             -e RENOVATE_ONBOARDING \
