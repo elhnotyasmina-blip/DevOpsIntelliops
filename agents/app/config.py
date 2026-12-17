@@ -23,10 +23,12 @@ class Settings(BaseSettings):
     llm_max_tours: int = Field(default=3, ge=1, le=5)
     llm_confidence_threshold: float = 0.7
     qdrant_url: str = "http://qdrant:6333"
-    qdrant_api_key: str = ""
+    qdrant_api_key: SecretStr | None = None  # vide = pas de clé (dev)
     rag_collection: str = "intelliops_knowledge"
     rag_knowledge_dir: str = "/app/knowledge"
     rag_top_k: int = 4
+    # Modèle d'embedding : doit être celui préchargé dans l'image (ARG du Dockerfile)
+    rag_embedding_model: str = "Qwen/Qwen3-Embedding-0.6B-Q"
 
 
 settings = Settings()
