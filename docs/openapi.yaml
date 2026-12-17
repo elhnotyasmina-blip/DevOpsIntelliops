@@ -68,6 +68,11 @@ tags:
       Only pending, non-expired approvals can be decided.
       Every decision is recorded in the audit log in the same transaction.
       Fixed values are UPPERCASE and timestamps are UTC with Z.
+  - name: Notifications
+    description: >
+      Notifications sent by agent 3. ADMIN supervises every send (result, attempts, error)
+      but marks nothing as read. IT users read the notifications sent to them.
+      Fixed values are UPPERCASE and timestamps are UTC with Z.
   - name: Dashboard
     description: >
       Read-only dashboard statistics for active accounts with a role.
@@ -2025,6 +2030,227 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/notifications:
+    get:
+      tags:
+        - Notifications
+      summary: List notifications
+      operationId: listNotifications
+      description: |
+        Newest first. ADMIN sees every notification (supervision).
+        IT users see only the notifications sent to them.
+
+        One alert sent to one person is ONE line, whatever the number of channels:
+        see deliveries. The same alert sent to two people is two lines for ADMIN.
+
+        FRONTEND: tabs map to filters. Unread = unread=1, Critical = severity=CRITICAL,
+        Approvals = has_approval=1. Show the "Mark as read" button only when
+        can_mark_read is true (never for ADMIN).
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: search
+          in: query
+          description: Case-insensitive, matches the subject or the message.
+          schema:
+            type: string
+            maxLength: 255
+        - name: unread
+          in: query
+          description: 1 = not read by the recipient, 0 = already read.
+          schema:
+            type: string
+            enum: ['1', '0']
+        - name: has_approval
+          in: query
+          description: 1 = linked to an approval request, 0 = not linked.
+          schema:
+            type: string
+            enum: ['1', '0']
+        - name: severity
+          in: query
+          schema:
+            $ref: '#/components/schemas/Severity'
+        - name: incident_type
+          in: query
+          schema:
+            $ref: '#/components/schemas/IncidentType'
+        - name: channel
+          in: query
+          description: At least one delivery used this channel.
+          schema:
+            $ref: '#/components/schemas/Channel'
+        - name: status
+          in: query
+          description: At least one delivery has this result. With channel, the same delivery must match both.
+          schema:
+            $ref: '#/components/schemas/NotificationStatus'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+            default: 1
+        - name: per_page
+          in: query
+          schema:
+            type: integer
+            enum: [10, 25, 50]
+            default: 25
+      responses:
+        '200':
+          description: Paginated notifications.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPage'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/notifications/unread-count:
+    get:
+      tags:
+        - Notifications
+      summary: Count my unread notifications
+      operationId: countUnreadNotifications
+      description: |
+        For the badge of the bell icon. Counts alerts addressed to the authenticated user,
+        so it is 0 for an ADMIN who receives no notification.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Number of unread notifications.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnreadCountResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/notifications/read-all:
+    post:
+      tags:
+        - Notifications
+      summary: Mark all my notifications as read
+      operationId: markAllNotificationsAsRead
+      description: |
+        Only the notifications addressed to the authenticated user. No request body.
+        Not written to the audit log.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema:
+            type: string
+          description: CSRF token obtained from the XSRF-TOKEN cookie.
+      responses:
+        '200':
+          description: Remaining number of unread notifications.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnreadCountResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/notifications/{notification}:
+    get:
+      tags:
+        - Notifications
+      summary: Get notification details
+      operationId: getNotification
+      description: |
+        ADMIN can consult every notification, IT users only those sent to them.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: notification
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: Notification details.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/notifications/{notification}/read:
+    post:
+      tags:
+        - Notifications
+      summary: Mark a notification as read
+      operationId: markNotificationAsRead
+      description: |
+        Recipient only: ADMIN receives 403. Every channel of the alert is marked.
+        Can be repeated: the first reading date is kept. No request body.
+        Not written to the audit log.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: notification
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema:
+            type: string
+          description: CSRF token obtained from the XSRF-TOKEN cookie.
+      responses:
+        '200':
+          description: Notification, now read.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/dashboard:
     get:
       tags:
@@ -2219,6 +2445,141 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ApprovalListItem'
+        links:
+          type: object
+          required: [first, last, prev, next]
+          properties:
+            first:
+              type: string
+            last:
+              type: string
+            prev:
+              type: [string, 'null']
+            next:
+              type: [string, 'null']
+        meta:
+          type: object
+          required: [current_page, from, last_page, path, per_page, to, total]
+          properties:
+            current_page:
+              type: integer
+            from:
+              type: [integer, 'null']
+            last_page:
+              type: integer
+            path:
+              type: string
+            per_page:
+              type: integer
+            to:
+              type: [integer, 'null']
+            total:
+              type: integer
+            links:
+              type: array
+              items:
+                type: object
+                properties:
+                  url:
+                    type: [string, 'null']
+                  label:
+                    type: string
+                  active:
+                    type: boolean
+
+    NotificationStatus:
+      type: string
+      description: FALLBACK_SENT = the planned channel failed, sent through the fallback channel.
+      enum: [PENDING, SENT, FALLBACK_SENT, FAILED]
+
+    NotificationDelivery:
+      type: object
+      description: One send through one channel. recipient, attempts and error are returned to ADMIN only.
+      required: [channel, status, sent_at]
+      properties:
+        channel:
+          $ref: '#/components/schemas/Channel'
+        status:
+          $ref: '#/components/schemas/NotificationStatus'
+        sent_at:
+          type: [string, 'null']
+          format: date-time
+        recipient:
+          type: string
+        attempts:
+          type: integer
+        error:
+          type: [string, 'null']
+
+    Notification:
+      type: object
+      required: [id, alert_id, incident_id, incident_type, severity, approval_id, user_id, subject, message, read_at, created_at, can_mark_read, deliveries]
+      properties:
+        id:
+          type: integer
+        alert_id:
+          type: string
+          format: uuid
+          description: Shared by every send of the same alert.
+        incident_id:
+          type: integer
+        incident_type:
+          $ref: '#/components/schemas/IncidentType'
+        severity:
+          $ref: '#/components/schemas/Severity'
+          description: Severity when the notification was sent. The incident may have changed since.
+        approval_id:
+          type: [integer, 'null']
+        user_id:
+          type: [integer, 'null']
+          description: Recipient account. Null when the message was not addressed to an account.
+        subject:
+          type: [string, 'null']
+        message:
+          type: string
+        read_at:
+          type: [string, 'null']
+          format: date-time
+          description: When the recipient read it.
+        created_at:
+          type: string
+          format: date-time
+        can_mark_read:
+          type: boolean
+          description: True only for the recipient of an unread notification.
+        deliveries:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/NotificationDelivery'
+
+    NotificationResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/Notification'
+
+    UnreadCountResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [unread_count]
+          properties:
+            unread_count:
+              type: integer
+              minimum: 0
+
+    NotificationPage:
+      type: object
+      required: [data, links, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
         links:
           type: object
           required: [first, last, prev, next]
