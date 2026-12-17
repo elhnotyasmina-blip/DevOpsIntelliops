@@ -2,6 +2,9 @@ name: Global security and quality
 
 on:
   workflow_call:
+    secrets:
+      SONAR_TOKEN:
+        required: false
     inputs:
       ref:
         required: true
