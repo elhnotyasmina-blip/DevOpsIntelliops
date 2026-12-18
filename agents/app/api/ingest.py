@@ -1,10 +1,10 @@
-
 """Endpoints de collecte des événements DevSecOps."""
 
 import logging
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
@@ -14,8 +14,12 @@ from pydantic import BaseModel
 
 from app.config import settings
 from app.contracts.event import Source
-from app.inbox_outbox.inbox import enqueue
-from app.security.delivery_identity import gitlab_delivery_key
+from app.inbox_outbox.inbox import enqueue, enqueue_many
+from app.security.delivery_identity import (
+    gitlab_delivery_key,
+    signed_delivery_key,
+    trivy_item_key,
+)
 from app.security.gitlab_sanitizer import sanitize_gitlab
 from app.security.json_validation import (
     InvalidJsonPayload,
@@ -23,6 +27,7 @@ from app.security.json_validation import (
 )
 from app.security.redaction import redact_with_metadata
 from app.security.request_limits import read_bounded_body
+from app.security.trivy_sanitizer import sanitize_trivy
 from app.security.webhooks import (
     WebhookRefuse,
     lire_secrets,
@@ -35,7 +40,7 @@ router = APIRouter(prefix="/ingest", tags=["Ingestion"])
 
 
 class IngestionResponse(BaseModel):
-    """Confirmation de la réception durable d'une livraison."""
+    """Confirmation de réception durable d'une livraison."""
 
     status: str
     source: str
@@ -44,19 +49,23 @@ class IngestionResponse(BaseModel):
     duplicate: bool
 
 
-@router.post(
-    "/gitlab",
-    response_model=IngestionResponse,
-    status_code=202,
-)
-async def receive_gitlab_event(
+class BatchIngestionResponse(BaseModel):
+    """Confirmation de réception d'un rapport multiélément."""
+
+    status: str
+    source: str
+    total: int
+    created: int
+    duplicates: int
+    items: list[IngestionResponse]
+
+
+async def prepare_signed_delivery(
     request: Request,
-) -> IngestionResponse:
-    """Authentifie, assainit et persiste une livraison GitLab."""
+    source: Source,
+) -> tuple[str, dict[str, Any], bool]:
+    """Applique les protections communes aux sources HMAC."""
 
-    received_at = datetime.now(UTC)
-
-    # 1. Vérification du type de contenu
     content_types = request.headers.getlist("Content-Type")
 
     if (
@@ -69,13 +78,11 @@ async def receive_gitlab_event(
             detail="Unsupported media type",
         )
 
-    # 2. Lecture bornée du corps HTTP
     body = await read_bounded_body(
         request,
         settings.ingestion_max_body_bytes,
     )
 
-    # 3. Vérification des en-têtes signés
     signed_headers = (
         "webhook-id",
         "webhook-timestamp",
@@ -91,39 +98,42 @@ async def receive_gitlab_event(
             detail="Webhook refused",
         )
 
-    # 4. Lecture des secrets de la source
     secrets = await run_in_threadpool(
         lire_secrets,
-        Source.GITLAB,
+        source,
         Path(settings.webhook_secrets_dir),
     )
 
-    # 5. Authentification HMAC du corps brut
     try:
         verifier_webhook(
-            Source.GITLAB,
+            source,
             request.headers,
             body,
             secrets,
             time.time(),
         )
     except WebhookRefuse as refus:
-        logger.warning("Webhook GitLab refusé : %s", refus)
+        logger.warning(
+            "Webhook %s refusé : %s",
+            source.value,
+            refus,
+        )
         raise HTTPException(
             status_code=401,
             detail="Webhook refused",
         ) from None
 
-    # 6. Identification de la livraison signée
     try:
-        dedup_key = gitlab_delivery_key(request.headers)
+        if source == Source.GITLAB:
+            dedup_key = gitlab_delivery_key(request.headers)
+        else:
+            dedup_key = signed_delivery_key(request.headers)
     except ValueError:
         raise HTTPException(
             status_code=422,
             detail="Invalid delivery identifier",
         ) from None
 
-    # 7. Validation sécurisée du payload JSON
     try:
         payload = parse_json_object(body)
     except InvalidJsonPayload:
@@ -132,10 +142,32 @@ async def receive_gitlab_event(
             detail="Invalid JSON payload",
         ) from None
 
-    # 8. Masquage des secrets
-    cleaned_payload, was_redacted = redact_with_metadata(payload)
+    cleaned_payload, was_redacted = redact_with_metadata(
+        payload,
+    )
 
-    # 9. Sélection des champs GitLab autorisés
+    return dedup_key, cleaned_payload, was_redacted
+
+
+@router.post(
+    "/gitlab",
+    response_model=IngestionResponse,
+    status_code=202,
+)
+async def receive_gitlab_event(
+    request: Request,
+) -> IngestionResponse:
+    """Authentifie, assainit et persiste une livraison GitLab."""
+
+    received_at = datetime.now(UTC)
+
+    dedup_key, cleaned_payload, was_redacted = (
+        await prepare_signed_delivery(
+            request,
+            Source.GITLAB,
+        )
+    )
+
     try:
         payload = sanitize_gitlab(cleaned_payload)
     except ValueError:
@@ -144,7 +176,6 @@ async def receive_gitlab_event(
             detail="Invalid GitLab event",
         ) from None
 
-    # 10. Persistance durable dans l'Inbox
     try:
         result = await run_in_threadpool(
             enqueue,
@@ -160,11 +191,90 @@ async def receive_gitlab_event(
             detail="Inbox temporarily unavailable",
         ) from None
 
-    # 11. Confirmation de réception durable
     return IngestionResponse(
         status="accepted",
         source="gitlab",
         inbox_id=result.id,
         trace_id=result.trace_id,
         duplicate=not result.created,
+    )
+
+
+@router.post(
+    "/trivy",
+    response_model=BatchIngestionResponse,
+    status_code=202,
+)
+async def receive_trivy_event(
+    request: Request,
+) -> BatchIngestionResponse:
+    """Authentifie, découpe et persiste un rapport Trivy."""
+
+    received_at = datetime.now(UTC)
+
+    delivery_key, cleaned_payload, was_redacted = (
+        await prepare_signed_delivery(
+            request,
+            Source.TRIVY,
+        )
+    )
+
+    items: list[tuple[str, dict[str, Any]]] = []
+
+    try:
+        vulnerabilities = sanitize_trivy(cleaned_payload)
+
+        for vulnerability in vulnerabilities:
+            item_key = trivy_item_key(
+                delivery_key,
+                vulnerability["result_index"],
+                vulnerability["vulnerability_index"],
+            )
+
+            items.append((
+                item_key,
+                {
+                    **vulnerability,
+                    "delivery_key": item_key,
+                },
+            ))
+
+    except ValueError:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid Trivy report",
+        ) from None
+
+    try:
+        results = await run_in_threadpool(
+            enqueue_many,
+            source=Source.TRIVY,
+            items=items,
+            secret_redacted=was_redacted,
+            received_at=received_at,
+        )
+    except (OperationalError, InterfaceError):
+        raise HTTPException(
+            status_code=503,
+            detail="Inbox temporarily unavailable",
+        ) from None
+
+    created = sum(result.created for result in results)
+
+    return BatchIngestionResponse(
+        status="accepted",
+        source="trivy",
+        total=len(results),
+        created=created,
+        duplicates=len(results) - created,
+        items=[
+            IngestionResponse(
+                status="accepted",
+                source="trivy",
+                inbox_id=result.id,
+                trace_id=result.trace_id,
+                duplicate=not result.created,
+            )
+            for result in results
+        ],
     )

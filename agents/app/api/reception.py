@@ -17,7 +17,6 @@ router = APIRouter(prefix="/ingest", tags=["Ingestion"])
 SOURCES_SANS_ADAPTER = (
     Source.JENKINS,
     Source.SONARQUBE,
-    Source.TRIVY,
     Source.ZAP,
     Source.DOCKER,
     Source.KUBERNETES,

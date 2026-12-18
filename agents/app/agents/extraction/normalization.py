@@ -5,11 +5,13 @@ from app.agents.extraction.adapters.base import (
     EventAdapter,
 )
 from app.agents.extraction.adapters.gitlab import GitLabAdapter
+from app.agents.extraction.adapters.trivy import TrivyAdapter
 from app.contracts.event import Event, Source
 from app.inbox_outbox.models import InboxRecord
 
 ADAPTERS: dict[Source, EventAdapter] = {
     Source.GITLAB: GitLabAdapter(),
+    Source.TRIVY: TrivyAdapter(),
 }
 
 
