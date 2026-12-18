@@ -2,7 +2,7 @@
 # A ajouter APRES docker-compose.vm-app.yml (equipe infra) :
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
 #     -f docker-compose.vm-app.yml -f monitoring/compose/vm-app.yml up -d
-# Staging : ajouter en plus -f monitoring/compose/staging.yml, a la fin.
+# Staging : ajouter en plus -f docker-compose.staging.yml, a la fin.
 # cadvisor et node-exporter tournent une fois par VM, avec la production : rien a ecrire ici.
 x-hors-vm: &hors-vm
   profiles: !override [hors-vm]

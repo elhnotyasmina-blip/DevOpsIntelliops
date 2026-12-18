@@ -1,0 +1,18 @@
+# =============================================================================
+# STAGING : seulement ce qui differe de la production. Tout le reste (durcissement, secrets,
+# reseaux) vient de docker-compose.prod.yml : staging teste la vraie configuration de prod.
+# A ajouter en DERNIER, sur vm-app et vm-data (INTELLIOPS_ENV=staging) :
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
+#     -f docker-compose.vm-app.yml -f monitoring/compose/vm-app.yml \
+#     -f docker-compose.staging.yml up -d
+# Oublie : staging tournerait avec les reglages de prod (deuxieme cAdvisor, memes limites...).
+# =============================================================================
+
+# --- Monitoring : la machine et tous ses conteneurs (staging compris) sont deja lus par le
+# collecteur de production. Un deuxieme cAdvisor mesurerait deux fois la meme machine.
+x-hors-vm: &hors-vm
+  profiles: !override [hors-vm]
+
+services:
+  cadvisor: *hors-vm
+  node-exporter: *hors-vm

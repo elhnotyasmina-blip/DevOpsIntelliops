@@ -10,7 +10,8 @@
 #    le rendrait invisible : ni "prod" ni "staging" dans les alertes ;
 # 3. chaque collecteur lit sa configuration et SON mot de passe (staging : jamais celui de prod) ;
 # 4. un seul serveur (INTELLIOPS_ENV vide) : rien ne change ;
-# 5. le reseau du monitoring est ferme (sans sortie) et chaque service n'a que ses reseaux.
+# 5. le reseau du monitoring est ferme (sans sortie) et chaque service n'a que ses reseaux ;
+# 6. les images d'IntelliOps viennent du registre indique (IMAGE_REGISTRY), sinon des images locales.
 # =============================================================================
 set -eu
 export MSYS_NO_PATHCONV=1
@@ -50,7 +51,7 @@ ferme_verifier() {
 assembler() {
     e=$1; vm=$2; shift 2
     set -- config "$@"
-    [ "$e" = staging ] && set -- -f monitoring/compose/staging.yml "$@"
+    [ "$e" = staging ] && set -- -f docker-compose.staging.yml "$@"
     INTELLIOPS_ENV=$e docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.prod.yml \
         -f "docker-compose.vm-$vm.yml" -f "monitoring/compose/vm-$vm.yml" "$@"
 }
@@ -102,3 +103,12 @@ reseaux_verifier "$unique" "un seul serveur" alertmanager "alertes-net monitorin
 reseaux_verifier "$unique" "un seul serveur" grafana "grafana-net monitoring-net"
 reseaux_verifier "$unique" "un seul serveur" cadvisor "monitoring-net"
 echo "  ok    ni dossier d'environnement, ni collecteur, ni reception ; monitoring-net ferme"
+
+echo "== Images d'IntelliOps"
+for registre in "" registry.example.com/groupe/intelliops; do
+    images=$(IMAGE_REGISTRY=$registre IMAGE_TAG=v9 assembler staging app | sed -n 's/^    image: //p' \
+        | grep -E '/(backend|agents|frontend):' | sort -u | paste -sd' ' -)
+    attendu="${registre:-intelliops}/agents:v9 ${registre:-intelliops}/backend:v9 ${registre:-intelliops}/frontend:v9"
+    [ "$images" = "$attendu" ] || echec "images \"$images\", attendu \"$attendu\""
+    echo "  ok    IMAGE_REGISTRY=${registre:-(vide)} : $images"
+done

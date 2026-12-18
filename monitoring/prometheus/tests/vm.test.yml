@@ -7,7 +7,8 @@ rule_files:
 evaluation_interval: 1m
 
 tests:
-  # Production seule, tout tourne, staging eteint : silence
+  # Production seule, tout tourne, staging eteint : silence. Le frontend vient du registre
+  # GitLab (nom long, comme sur les VM) : il est reconnu quand meme
   - interval: 1m
     input_series:
       - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="app"}'
@@ -24,7 +25,7 @@ tests:
         values: '1x40'
       - series: 'up{job="cadvisor", instance="cadvisor:8080", environment="prod", vm="monitoring"}'
         values: '1x40'
-      - series: 'container_last_seen{name="prod-app-f0", environment="prod", vm="app", image="docker.io/intelliops/frontend:1"}'
+      - series: 'container_last_seen{name="prod-app-f0", environment="prod", vm="app", image="registry.gitlab.com/groupe/intelliops/frontend:dev"}'
         values: '0+60x40'
       - series: 'container_last_seen{name="prod-app-b0", environment="prod", vm="app", image="docker.io/intelliops/backend:1"}'
         values: '0+60x40'

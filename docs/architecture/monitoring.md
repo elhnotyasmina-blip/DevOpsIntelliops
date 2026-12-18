@@ -328,7 +328,7 @@ Staging est « allumé » quand son collecteur envoie des mesures depuis 5 minut
 |---|---|
 | `monitoring/collecteurs/{prod,staging}/*.yml` | Ce que lit chaque collecteur (mêmes cibles que `prometheus.yml`, vérifié) |
 | `monitoring/compose/vm-*.yml` | Ajouts du monitoring à chaque VM, **après** `docker-compose.vm-*.yml` |
-| `monitoring/compose/staging.yml` | En plus, en **dernier**, pour staging : pas de deuxième cAdvisor ni node-exporter |
+| `docker-compose.staging.yml` | En plus, en **dernier**, pour staging : seulement ce qui diffère de la prod (ici : pas de deuxième cAdvisor ni node-exporter) |
 | `monitoring/prometheus/central.yml` | Prometheus central |
 | `monitoring/reception/nginx.conf` | La réception |
 | `monitoring/prometheus/attendus/vm.yml` | Conteneurs attendus, en production et en staging. À changer avec le nombre de copies |
@@ -342,7 +342,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml \
 # Staging (sur vm-app) : le meme assemblage, plus un fichier
 docker compose -f docker-compose.yml -f docker-compose.prod.yml \
   -f docker-compose.vm-app.yml -f monitoring/compose/vm-app.yml \
-  -f monitoring/compose/staging.yml up -d
+  -f docker-compose.staging.yml up -d
 ```
 
 Le dev ne change pas. La production sur **un seul serveur** (`make prod`) non plus, sauf `monitoring-net` fermé (voir le début) : `INTELLIOPS_ENV` vide.
@@ -354,9 +354,9 @@ Le dev ne change pas. La production sur **un seul serveur** (`make prod`) non pl
 | VM | Projet | À ajouter après `docker-compose.vm-<vm>.yml` |
 |---|---|---|
 | app | prod | `monitoring/compose/vm-app.yml` |
-| app | staging | `monitoring/compose/vm-app.yml`, puis `monitoring/compose/staging.yml` |
+| app | staging | `monitoring/compose/vm-app.yml`, puis `docker-compose.staging.yml` |
 | data | prod | `monitoring/compose/vm-data.yml` |
-| data | staging | `monitoring/compose/vm-data.yml`, puis `monitoring/compose/staging.yml` |
+| data | staging | `monitoring/compose/vm-data.yml`, puis `docker-compose.staging.yml` |
 | llm | partagé | `monitoring/compose/vm-llm.yml` |
 | monitoring | partagé | `monitoring/compose/vm-monitoring.yml` |
 

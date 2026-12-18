@@ -13,8 +13,10 @@
 name: intelliops
 
 # ----------------------------------------------------------------- backend
+# Images d'IntelliOps : construites sur le poste en dev (IMAGE_REGISTRY vide = "intelliops").
+# Sur les VM : IMAGE_REGISTRY = registre GitLab ou la CI les publie, IMAGE_TAG = version.
 x-backend: &backend
-  image: intelliops/backend:${IMAGE_TAG:-latest}
+  image: ${IMAGE_REGISTRY:-intelliops}/backend:${IMAGE_TAG:-latest}
   build:
     context: ./backend
     target: production
@@ -53,7 +55,7 @@ x-backend: &backend
 
 # ----------------------------------------------------------------- agents
 x-agents: &agents
-  image: intelliops/agents:${IMAGE_TAG:-latest}
+  image: ${IMAGE_REGISTRY:-intelliops}/agents:${IMAGE_TAG:-latest}
   build:
     context: ./agents
     target: production
@@ -107,7 +109,7 @@ x-agents: &agents
 services:
   # =============================================================== applications
   frontend:
-    image: intelliops/frontend:${IMAGE_TAG:-latest}
+    image: ${IMAGE_REGISTRY:-intelliops}/frontend:${IMAGE_TAG:-latest}
     build:
       context: ./frontend
       target: production
