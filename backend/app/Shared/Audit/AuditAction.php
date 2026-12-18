@@ -49,6 +49,9 @@ enum AuditAction: string
     // Validation humaine (module Incidents)
     case ApprovalDecided = 'APPROVAL_DECIDED';
 
+    // Incidents : un humain change le statut (pris en charge, resolu, clos, rouvert)
+    case IncidentStatusChanged = 'INCIDENT_STATUS_CHANGED';
+
     // Parametres IA (module Agents) : l'administrateur choisit le fournisseur du LLM
     // (echec : mot de passe incorrect ou fournisseur pas pret) et teste la connexion au LLM
     case LlmProviderChanged = 'LLM_PROVIDER_CHANGED';
