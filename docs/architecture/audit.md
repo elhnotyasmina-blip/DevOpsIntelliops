@@ -65,6 +65,7 @@ Fichiers :
 | `LLM_PROVIDER_CHANGED` | Paramètres > IA : l'administrateur choisit où partent les analyses (Ollama ou OpenAI) | L'administrateur | `before`, `after` (`llm_provider`) |
 | `LLM_PROVIDER_CHANGE_FAILED` | Choix refusé : mot de passe incorrect, ou fournisseur pas prêt dans les agents | L'administrateur | `reason` (`CURRENT_PASSWORD_INCORRECT` ou `PROVIDER_NOT_AVAILABLE`), et pour le second `llm_provider`, `agents_status`. Plusieurs échecs peuvent signaler une session volée |
 | `LLM_CONNECTION_TESTED` | Paramètres > IA : l'administrateur teste la connexion au LLM | L'administrateur | `status` (`ONLINE` ou `OFFLINE`), `latency_ms` |
+| `INCIDENT_STATUS_CHANGED` | Page Incidents : un humain change le statut (pris en charge, résolu, clos, rouvert) | L'administrateur ou un membre du rôle responsable | `incident_type`, `previous_status`, `new_status` (dans la même transaction) |
 | `AGENT_SCOPE_DENIED` | Un agent **reconnu** appelle une route sans en avoir le droit (`403`) | L'agent | `required_scope`, `method`, `path`, `trace_id` |
 | `AUDIT_VIEWED` | L'administrateur consulte le journal | L'administrateur | `filters` (une recherche) ou `log_id` (une ligne ouverte) |
 | `HTTP_REQUEST` | Filet de sécurité : modification sans ligne propre | L'utilisateur ou l'agent | `method`, `path`, `route`, `status` (+ `trace_id` pour un agent) |

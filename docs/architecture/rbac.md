@@ -28,7 +28,7 @@ Un nouvel utilisateur n'a **aucun rôle**, donc aucun droit, tant qu'un administ
 | Voir l'historique des notifications | ✅ tout | ✅ uniquement **ce qui lui a été envoyé** | ❌ |
 | Voir la liste brute des événements (toutes sources) | ✅ | ❌ (il les voit à travers les incidents de son espace) | ❌ |
 | Voir les sources et les paramètres IA (modèle, seuils, politiques verrouillées) | ✅ | ✅ (lecture) | ❌ |
-| Changer le statut d'un incident | ✅ | ✅ uniquement son espace | ❌ |
+| Changer le statut d'un incident (pris en charge, résolu, clos, rouvert : voir [`incidents.md`](incidents.md)) | ✅ | ✅ uniquement son espace | ❌ |
 | **Approuver ou refuser une action sensible** | ❌ | ✅ uniquement son espace, une seule fois (demande en attente) | ❌ |
 | Gérer les utilisateurs et attribuer les rôles | ✅ sauf sur son propre compte | ❌ | ❌ |
 | Gérer les sources | ✅ | ❌ | ❌ |
