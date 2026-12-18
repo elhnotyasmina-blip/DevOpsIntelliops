@@ -3,6 +3,8 @@
 # Seul le frontend (point d'entree, proxy /api) est publie. Grafana ecoute sur 127.0.0.1
 # par defaut (GRAFANA_BIND) : acces par tunnel SSH, VPN ou proxy HTTPS de l'entreprise.
 # Secrets du monitoring : fichiers dans secrets/ (jamais dans Git, voir secrets/README.md).
+# Reseau du monitoring FERME (monitoring-net, sans sortie) : seuls Alertmanager (email),
+# Grafana (son port, SSO) et la reception (son port) ont chacun leur propre reseau de sortie.
 # =============================================================================
 
 # Dossier systeme des conteneurs, un par environnement : seul moyen pour cAdvisor de distinguer
@@ -224,7 +226,8 @@ services:
     deploy:
       resources:
         limits: { cpus: "0.25", memory: 64m }
-    networks: [monitoring-net]
+    # reception-net : son port publie (Docker ne publie rien sur un reseau ferme)
+    networks: [monitoring-net, reception-net]
 
   grafana:
     <<: *hardening
@@ -265,6 +268,8 @@ services:
     # 127.0.0.1 par defaut : invisible depuis le reseau. GRAFANA_BIND = adresse du VPN ou du
     # reseau interne. Jamais 0.0.0.0 sans proxy HTTPS devant.
     ports: ["${GRAFANA_BIND:-127.0.0.1}:${GRAFANA_PORT:-3000}:3000"]
+    # grafana-net : son port publie et le SSO. Ne voit ni Alertmanager ni la reception dehors
+    networks: [monitoring-net, grafana-net]
     deploy:
       resources:
         limits: { cpus: "0.5", memory: 512m }
@@ -283,6 +288,9 @@ services:
     deploy:
       resources:
         limits: { cpus: "0.25", memory: 128m }
+    # alertes-net : seule sortie vers le serveur email (et Teams, la sentinelle). Vers OU il a le
+    # droit d'aller : pare-feu de la VM (equipe infra)
+    networks: [monitoring-net, alertes-net]
 
   cadvisor:
     <<: *hardening
@@ -312,6 +320,14 @@ networks:
   # Keycloak <-> sa base uniquement, sans sortie vers l'exterieur
   keycloak-db-net:
     internal: true
+  # Monitoring sans sortie : Prometheus, cAdvisor, node-exporter pirates ne joignent pas Internet.
+  # Le collecteur sort par backend-net (lecture du backend, envoi vers vm-monitoring).
+  monitoring-net:
+    internal: true
+  # Une sortie par service qui en a besoin, chacune separee des autres
+  alertes-net:
+  grafana-net:
+  reception-net:
 
 volumes:
   keycloak_pgdata:

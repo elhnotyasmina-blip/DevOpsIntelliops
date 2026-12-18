@@ -9,7 +9,8 @@
 # 2. chaque conteneur est range dans le dossier de son environnement (cgroup_parent). Un oubli
 #    le rendrait invisible : ni "prod" ni "staging" dans les alertes ;
 # 3. chaque collecteur lit sa configuration et SON mot de passe (staging : jamais celui de prod) ;
-# 4. un seul serveur (INTELLIOPS_ENV vide) : rien ne change.
+# 4. un seul serveur (INTELLIOPS_ENV vide) : rien ne change ;
+# 5. le reseau du monitoring est ferme (sans sortie) et chaque service n'a que ses reseaux.
 # =============================================================================
 set -eu
 export MSYS_NO_PATHCONV=1
@@ -25,6 +26,26 @@ export BIND_IP=10.0.0.10 MONITORING_IP=10.0.0.14
 unset COMPOSE_PROFILES COMPOSE_FILE COMPOSE_PROJECT_NAME
 
 echec() { echo "ECHEC : $*" >&2; exit 1; }
+# reseaux <config> <service> : ses reseaux, par ordre alphabetique
+reseaux() {
+    echo "$1" | awk -v s="  $2:" '$0 == s { x = 1; next }
+        x && /^ ? ?[^ ]/ { x = 0 }
+        x && /^    networks:/ { n = 1; next }
+        n && /^      [^ ]/ { sub(/^ +/, ""); sub(/:.*/, ""); print; next }
+        n { n = 0 }' | sort | paste -sd' ' -
+}
+# reseaux_verifier <config> <ou> <service> <reseaux attendus>
+reseaux_verifier() {
+    r=$(reseaux "$1" "$3")
+    [ "$r" = "$4" ] || echec "$2 : $3 sur \"$r\", attendu \"$4\""
+}
+# ferme_verifier <config> <ou> : monitoring-net sans sortie
+ferme_verifier() {
+    echo "$1" | awk '/^networks:/ { t = 1; next } t && /^[^ ]/ { t = 0 }
+        t && /^  monitoring-net:/ { m = 1; next } m && /^  [^ ]/ { m = 0 }
+        m && /^    internal: true$/ { ok = 1 } END { exit !ok }' \
+        || echec "$2 : monitoring-net n'est pas ferme (internal: true)"
+}
 # assembler <env> <vm> [arguments de "config"]
 assembler() {
     e=$1; vm=$2; shift 2
@@ -47,7 +68,19 @@ verifier() {
         echo "$config" | grep -q "source: .*collecteurs[/\\\\]$1[/\\\\]$2\.yml\$" || echec "vm-$2 ($1) : mauvaise configuration du collecteur"
         echo "$config" | grep -q "file: .*password-$1\$" || echec "vm-$2 ($1) : mauvais mot de passe du collecteur"
     fi
-    echo "  ok    vm-$2 ($1) : $trouves ; $total conteneurs ranges"
+    ferme_verifier "$config" "vm-$2 ($1)"
+    for s in $trouves; do
+        case $s in
+            alertmanager) attendu="alertes-net monitoring-net" ;;
+            grafana) attendu="grafana-net monitoring-net" ;;
+            reception) attendu="monitoring-net reception-net" ;;
+            collecteur) attendu="backend-net monitoring-net" ;;
+            postgres-exporter) attendu="backend-net" ;;
+            *) attendu="monitoring-net" ;;
+        esac
+        reseaux_verifier "$config" "vm-$2 ($1)" "$s" "$attendu"
+    done
+    echo "  ok    vm-$2 ($1) : $trouves ; $total conteneurs ranges ; reseaux"
 }
 
 echo "== Compose de chaque VM"
@@ -63,4 +96,9 @@ unique=$(INTELLIOPS_ENV='' docker compose --env-file .env.example -f docker-comp
     || echec "configuration de production invalide"
 if echo "$unique" | grep "cgroup_parent:" | grep -vq 'cgroup_parent: ""$'; then echec "cgroup_parent present sur un seul serveur"; fi
 if echo "$unique" | grep -qE "^  (collecteur|reception):"; then echec "collecteur ou reception actifs sur un seul serveur"; fi
-echo "  ok    ni dossier d'environnement, ni collecteur, ni reception"
+ferme_verifier "$unique" "un seul serveur"
+reseaux_verifier "$unique" "un seul serveur" prometheus "backend-net monitoring-net"
+reseaux_verifier "$unique" "un seul serveur" alertmanager "alertes-net monitoring-net"
+reseaux_verifier "$unique" "un seul serveur" grafana "grafana-net monitoring-net"
+reseaux_verifier "$unique" "un seul serveur" cadvisor "monitoring-net"
+echo "  ok    ni dossier d'environnement, ni collecteur, ni reception ; monitoring-net ferme"

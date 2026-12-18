@@ -36,7 +36,8 @@ lint-compose:
   script:
     - docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.override.yml config --quiet
     - docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.prod.yml config --quiet
-    # Plusieurs VM, production et staging : services, rangement par environnement, mots de passe
+    # Plusieurs VM, production et staging : services, rangement par environnement, mots de passe,
+    # reseau du monitoring ferme et reseaux de sortie
     - sh scripts/test-monitoring-vm.sh
     # Porte des mesures HTTP du backend (9102) : jamais publiee sur la machine (decision B2)
     - |

@@ -24,6 +24,8 @@ services:
     volumes:
       - ./monitoring/prometheus/central.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/prometheus/attendus/vm.yml:/etc/prometheus/attendus/attendus.yml:ro
+    # Ne lit que les services de cette VM : plus de backend-net, donc aucune sortie
+    networks: !override [monitoring-net]
 
   # SEUL port du monitoring ouvert aux autres VM, sur l'IP privee. Pare-feu : vm-app, vm-data
   # et vm-llm seulement.

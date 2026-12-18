@@ -30,13 +30,27 @@ Aucun de ces services n'a de port publié, sauf Grafana (`127.0.0.1` par défaut
 | Service | Rôle | Réseau |
 |---|---|---|
 | Prometheus | Collecte et garde les mesures, évalue les règles d'alerte | `backend-net`, `monitoring-net` |
-| Grafana | Tableaux de bord | `monitoring-net` |
-| Alertmanager | Regroupe et envoie les alertes | `monitoring-net` |
+| Grafana | Tableaux de bord | `monitoring-net` (+ `grafana-net` en production) |
+| Alertmanager | Regroupe et envoie les alertes | `monitoring-net` (+ `alertes-net` en production) |
 | cAdvisor | Mémoire, processeur, arrêts par manque de mémoire de chaque conteneur | `monitoring-net` |
 | postgres-exporter | Base en vie, connexions, taille, transactions | `backend-net` |
 | node-exporter | Disque, mémoire, processeur du serveur | `monitoring-net` |
 | backend-internal | Mesures métier et requêtes HTTP des agents : `GET /api/v1/internal/metrics` | `backend-net` |
 | backend (porte 9102) | Requêtes HTTP des utilisateurs : `GET /metrics`, porte dédiée jamais publiée | `backend-net`, `frontend-net` |
+
+**En production, `monitoring-net` est fermé** (`internal: true`) : un conteneur qui n'est que
+dedans ne peut pas joindre Internet. Seuls ceux qui doivent sortir ont **leur propre** réseau de sortie :
+
+| Réseau de sortie | Conteneur | Pourquoi |
+|---|---|---|
+| `alertes-net` | Alertmanager | Envoyer les emails (et Teams, la sentinelle) |
+| `grafana-net` | Grafana | Son port publié (Docker ne publie rien sur un réseau fermé) et le SSO |
+| `reception-net` | Réception (plusieurs VM) | Son port publié, 9443 |
+
+Prometheus piraté, cAdvisor ou node-exporter piratés : aucune sortie. Alertmanager piraté :
+il sort, mais sans voir le réseau de Grafana. Un réseau Docker décide **qui** sort, pas **vers où** :
+le pare-feu de la VM limite les destinations (email, Keycloak). Le dev ne change pas (Mailpit).
+Vérifié par `scripts/test-monitoring-vm.sh`.
 
 ## Développement
 
@@ -331,7 +345,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml \
   -f monitoring/compose/staging.yml up -d
 ```
 
-Le dev et la production sur **un seul serveur** (`make prod`) ne changent pas : `INTELLIOPS_ENV` vide.
+Le dev ne change pas. La production sur **un seul serveur** (`make prod`) non plus, sauf `monitoring-net` fermé (voir le début) : `INTELLIOPS_ENV` vide.
 
 ### Pour l'équipe infra
 
@@ -390,8 +404,11 @@ déployée par la production, il va dans le coffre de **prod**.
 | vm-app, vm-data, vm-llm → vm-monitoring, TCP **9443** | Ouvrir |
 | vm-monitoring → port 9100 des autres VM | Fermer |
 | vm-monitoring → `agents_api` de vm-app | Fermer |
+| vm-monitoring → Internet | Fermer, **sauf** vers le serveur email (port SMTP) et, si le SSO de Grafana est activé, vers Keycloak |
 
-Aucun port de vm-app, vm-data ou vm-llm n'est ouvert à vm-monitoring.
+Aucun port de vm-app, vm-data ou vm-llm n'est ouvert à vm-monitoring. Les deux protections se
+complètent : `monitoring-net` fermé décide **quel conteneur** peut sortir (Alertmanager, Grafana),
+le pare-feu décide **vers où**.
 
 #### 5. Renouvellement
 
@@ -426,6 +443,7 @@ services de monitoring de chaque VM (liste : `scripts/test-monitoring-vm.sh`).
 | Message « out-of-order samples » toutes les 15 s dans les logs des collecteurs | cAdvisor date lui-même ses mesures et renvoie parfois la même : doublon ignoré, rien n'est perdu |
 | `TargetDown` peut apparaître au démarrage de staging, dans Grafana seulement | Keycloak met plusieurs minutes à créer sa base la première fois |
 | Un logiciel qui inspecte le HTTPS entre les VM (antivirus, proxy) bloque les mesures | Voulu : seul notre certificat est accepté |
+| Sur un seul serveur, Prometheus peut encore sortir | Il lit le backend, donc il est aussi sur `backend-net`, qui a une sortie. Sur plusieurs VM, le Prometheus central n'est que sur `monitoring-net` |
 
 ## Guide des responsables de production
 
@@ -490,10 +508,32 @@ Règles : un compte par personne, jamais de compte partagé ; supprimer (ou dés
 de quelqu'un qui part ; un autre nom que `admin` pour l'administrateur (`GRAFANA_ADMIN_USER`).
 Un nouveau compte reçoit le rôle Viewer par défaut ; mots de passe forts obligatoires.
 
-**Sans SSO** (petite équipe) : *Administration > Users and access > Users > New user*, puis
-*Change role*.
+**Comptes d'IntelliOps** : écrits dans `monitoring/grafana/comptes.txt` (identifiant et rôle),
+appliqués par un script, sur vm-monitoring (ou le serveur), Grafana démarré :
 
-**Avec le SSO de l'entreprise** (Keycloak, Azure AD...) : remplir `GRAFANA_OAUTH_*` dans `.env`
+| Compte | Rôle |
+|---|---|
+| `fatine`, `rania` | Admin |
+| `aya`, `yasmina` | Viewer |
+
+```sh
+sh scripts/grafana-comptes.sh                   # cree les comptes manquants, applique les roles
+sh scripts/grafana-comptes.sh --desactiver NOM  # depart : desactive le compte, ferme ses sessions
+```
+
+| Étape | Détail |
+|---|---|
+| Nouveau compte | Mot de passe aléatoire dans `secrets/grafana/comptes/<nom>`, lisible par vous seul, **jamais affiché** |
+| Le remettre | En main propre ou par tunnel SSH (`scp`), **jamais par email ni message** |
+| Première connexion | La personne change son mot de passe (*Profil > Change password*), puis on efface son fichier |
+| Changer un rôle | Modifier `comptes.txt`, relancer le script. Un compte existant ne change pas, sauf son rôle |
+| Compte hors liste | Signalé par le script, jamais supprimé tout seul |
+
+Le script passe par l'API de Grafana **depuis son conteneur** : le mot de passe admin ne le
+quitte jamais. Le compte `admin` n'est plus utilisé au quotidien : il sert en cas d'urgence
+(plus aucun Admin ne peut entrer), mot de passe dans le coffre.
+
+**Avec le SSO de l'entreprise cliente** (son annuaire : Azure AD, son propre Keycloak...) : remplir `GRAFANA_OAUTH_*` dans `.env`
 (`GRAFANA_OAUTH_ENABLED=true`, identifiant et secret du client, adresses d'autorisation, de
 jeton et d'informations utilisateur). Les rôles viennent des groupes de l'annuaire :
 
@@ -506,6 +546,10 @@ jeton et d'informations utilisateur). Les rôles viennent des groupes de l'annua
 
 Autres noms de groupes : `GRAFANA_OAUTH_ROLE_ATTRIBUTE_PATH`. Avec le SSO, quelqu'un qui
 quitte l'entreprise perd aussi l'accès à Grafana.
+
+**Pas le Keycloak d'IntelliOps** : il ne délivre que les jetons des agents et de Prometheus
+(ADR 0004), et reste invisible depuis les navigateurs. L'ouvrir aux personnes exposerait le
+serveur qui décide quels agents peuvent agir.
 
 **Mot de passe administrateur** : lu au **premier** démarrage seulement. Le changer ensuite dans
 `.env` ou le fichier ne fait rien :

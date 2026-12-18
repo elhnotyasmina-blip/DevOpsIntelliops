@@ -8,6 +8,7 @@ un message ou un email.
 | Fichier | Obligatoire | Contenu | Propriétaire et droits |
 |---|---|---|---|
 | `grafana_admin_password` | **Oui** | Mot de passe du compte administrateur de Grafana (12 caractères minimum, majuscule, minuscule, chiffre, symbole) | `chown 472:0` puis `chmod 400` (Grafana tourne sous l'utilisateur 472) |
+| `grafana/comptes/<nom>` | Créé par `scripts/grafana-comptes.sh` | Mot de passe initial d'un compte Grafana nominatif (`monitoring/grafana/comptes.txt`). À remettre en main propre, **effacé** une fois changé par la personne | Créé en `600`, au nom de celui qui lance le script (lu par lui seul) |
 | `prometheus_client_secret` | **Oui** | Secret du client Keycloak `intelliops-prometheus` : **la même valeur** que `PROMETHEUS_CLIENT_SECRET` du `.env` (lue par Keycloak) | `chown 65534` puis `chmod 400` (Prometheus tourne sous `nobody`) |
 | `collecteur/password-prod` | Plusieurs VM | Mot de passe d'envoi des mesures de **production** (vm-app, vm-data, vm-llm). Créé par `scripts/monitoring-secrets.sh` | `chown 65534` puis `chmod 400` (le collecteur tourne sous `nobody`) |
 | `collecteur/password-staging` | Plusieurs VM, avec staging | Mot de passe d'envoi des mesures de **staging**, dans le projet de staging seulement (vm-app, vm-data) | idem |
