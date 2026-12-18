@@ -13,6 +13,57 @@
 x-hors-vm: &hors-vm
   profiles: !override [hors-vm]
 
+# --- Emails : AUCUN ne sort du staging. Backend et agents envoient tout a la boite de test
+# (mailpit), quel que soit le destinataire, meme si le .env donne le vrai serveur email.
+x-mail-staging: &mail-staging
+  MAIL_HOST: mailpit
+  MAIL_PORT: "1025"
+  MAIL_USERNAME: ""
+  MAIL_PASSWORD: ""
+  MAIL_REQUIRE_TLS: "false"
+
 services:
   cadvisor: *hors-vm
   node-exporter: *hors-vm
+
+  backend-migrate:
+    environment: *mail-staging
+  backend:
+    environment: *mail-staging
+  backend-internal:
+    environment: *mail-staging
+  backend-worker:
+    environment: *mail-staging
+  backend-scheduler:
+    environment: *mail-staging
+  agents-api:
+    environment: &smtp-staging
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+  agents-worker:
+    environment: *smtp-staging
+
+  # Boite de test : garde les 500 derniers emails, en memoire, sans jamais les relayer.
+  # Lecture : http://127.0.0.1:8025 sur la VM (tunnel SSH ou VPN), avec le mot de passe de
+  # l'equipe (secrets/mailpit/htpasswd, voir secrets/README.md).
+  mailpit:
+    image: axllent/mailpit:v1.34.0@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e
+    cgroup_parent: ${INTELLIOPS_ENV:+intelliops-${INTELLIOPS_ENV}.slice}
+    restart: unless-stopped
+    user: "65534:65534"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      MP_UI_AUTH_FILE: /run/secrets/mailpit/htpasswd
+      MP_MAX_MESSAGES: "500"
+      MP_DISABLE_VERSION_CHECK: "true"
+    volumes:
+      - ./secrets/mailpit:/run/secrets/mailpit:ro
+    ports:
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 128m }
+    networks: [backend-net]

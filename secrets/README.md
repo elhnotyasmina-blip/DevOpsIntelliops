@@ -21,6 +21,7 @@ un message ou un email.
 | `edge/dns_token` | Mode `acme` (défaut) | Jeton du fournisseur DNS, limité à la zone des noms d'IntelliOps (droit « modifier les enregistrements DNS » seulement). `docs/architecture/https.md` | `chown root` puis `chmod 400` (le portier tourne sous root, sans aucune capacité) |
 | `edge/prod.crt`, `edge/prod.key` | Mode `fichiers` | Certificat (chaîne complète) et clé du nom de l'application | `.crt` en `444`, `.key` : `chown root`, `chmod 400` |
 | `edge/staging.crt`, `edge/staging.key` | Mode `fichiers`, si le staging a un nom | idem pour le staging. La clé d'une autorité de test (`scripts/edge-certificat.sh`) ne va **jamais** sur un serveur | idem |
+| `mailpit/htpasswd` | Staging (vm-app) | Mot de passe de l'équipe pour lire la boîte de test du staging (`docs/architecture/emails.md`) | `chown 65534` puis `chmod 400` (Mailpit tourne sous `nobody`) |
 | `webhooks/<source>` (`gitlab`, `trivy`…, en minuscules) | Pour chaque source branchée | Secret de la source : donné par GitLab (signing token), ou `make webhook-secret` pour les autres. Absent = source refusée | `chown 10001` puis `chmod 400` (les agents tournent sous l'utilisateur 10001) |
 
 Créer un fichier sans laisser le secret dans l'historique du terminal :
@@ -38,6 +39,14 @@ sudo chown 65534 secrets/prometheus_client_secret && sudo chmod 400 secrets/prom
 sudo install -d -m 700 -o 65534 secrets/alertmanager
 read -rs MDP && printf '%s' "$MDP" | sudo tee secrets/alertmanager/smtp_password >/dev/null && unset MDP
 sudo chown 65534 secrets/alertmanager/smtp_password && sudo chmod 400 secrets/alertmanager/smtp_password
+```
+
+```sh
+# Boite de test du staging : empreinte du mot de passe, jamais le mot de passe lui-meme
+sudo install -d -m 700 -o 65534 secrets/mailpit
+read -rs MDP && printf 'equipe:%s\n' "$(printf '%s' "$MDP" | openssl passwd -6 -stdin)" \
+  | sudo tee secrets/mailpit/htpasswd >/dev/null && unset MDP
+sudo chown 65534 secrets/mailpit/htpasswd && sudo chmod 400 secrets/mailpit/htpasswd
 ```
 
 ```sh

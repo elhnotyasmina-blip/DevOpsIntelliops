@@ -154,6 +154,33 @@ reseaux_verifier "$unique_edge" "un seul serveur" webhook-gateway "edge webhooks
 echo "  ok    ni dossier d'environnement, ni collecteur, ni reception ; monitoring-net ferme"
 echo "  ok    ports publies : $p (Grafana sur 127.0.0.1)"
 
+echo "== Emails"
+# Prod : sans serveur email, refus de demarrer (sinon invitations et mots de passe oublies perdus)
+if SMTP_HOST='' docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.prod.yml \
+    config --quiet 2>/dev/null; then
+    echec "production acceptee sans SMTP_HOST"
+fi
+prod_mail=$(SMTP_HOST=smtp.vrai.example assembler prod app)
+n=$(echo "$prod_mail" | grep -c '^      MAIL_REQUIRE_TLS: "true"$')
+[ "$n" -ge 4 ] || echec "prod : chiffrement des emails exige par $n services du backend, attendu 4 ou plus"
+echo "$prod_mail" | grep -q '^      MAIL_REQUIRE_TLS: "false"$' && echec "prod : un service du backend envoie sans chiffrement"
+# Staging : meme si le .env donne le vrai serveur, aucun service ne le recoit
+st_mail=$(SMTP_HOST=smtp.vrai.example SMTP_PASSWORD=mdp-du-vrai-serveur assembler staging app)
+fuite=$(echo "$st_mail" | awk '/^services:/ { x = 1; next } /^[a-z]/ { x = 0 }
+    x && /^  [a-z0-9-]+:$/ { s = $1 } x && /smtp\.vrai\.example|mdp-du-vrai-serveur/ { print s }' | sort -u | paste -sd' ' -)
+[ -z "$fuite" ] || echec "staging : vrai serveur email transmis a $fuite"
+mp=$(echo "$st_mail" | awk '/^  mailpit:$/ { x = 1; print; next } x && /^  [^ ]/ { x = 0 } x')
+[ -n "$mp" ] || echec "staging : boite de test (mailpit) absente"
+echo "$mp" | grep -qx '        host_ip: 127.0.0.1' || echec "staging : mailpit publie ailleurs que sur 127.0.0.1"
+echo "$mp" | grep -qx '    read_only: true' || echec "staging : mailpit pas en lecture seule"
+echo "$mp" | grep -qx '    user: 65534:65534' || echec "staging : mailpit pas sous nobody"
+echo "$mp" | grep -qx '      MP_UI_AUTH_FILE: /run/secrets/mailpit/htpasswd' || echec "staging : mailpit sans mot de passe"
+echo "$mp" | grep -q 'MP_SMTP_RELAY' && echec "staging : mailpit relaie les emails vers l'exterieur"
+reseaux_verifier "$st_mail" "staging" mailpit "backend-net"
+echo "$prod_mail" | grep -qx '  mailpit:' && echec "prod : boite de test presente"
+echo "  ok    prod : serveur email obligatoire, chiffrement exige"
+echo "  ok    staging : tout va dans la boite de test (127.0.0.1, mot de passe, sans relais), meme avec le vrai serveur dans le .env"
+
 echo "== Images d'IntelliOps"
 for registre in "" registry.example.com/groupe/intelliops; do
     images=$(IMAGE_REGISTRY=$registre IMAGE_TAG=v9 assembler staging app | sed -n 's/^    image: //p' \

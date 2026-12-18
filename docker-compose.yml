@@ -43,6 +43,8 @@ x-backend: &backend
     MAIL_MAILER: smtp
     MAIL_HOST: ${SMTP_HOST:-mailpit}
     MAIL_PORT: ${SMTP_PORT:-1025}
+    MAIL_USERNAME: ${SMTP_USERNAME:-}
+    MAIL_PASSWORD: ${SMTP_PASSWORD:-}
     MAIL_FROM_ADDRESS: ${SMTP_FROM:-intelliops@example.local}
     MAIL_FROM_NAME: IntelliOps
     AGENTS_API_URL: http://agents-api:8080
