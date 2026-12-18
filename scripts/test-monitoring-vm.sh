@@ -197,6 +197,22 @@ done
 grep -qx 'LOG_LEVEL=INFO' .env.example || echec ".env.example : LOG_LEVEL doit valoir INFO (majuscules)"
 echo "  ok    APP_ENV=production en prod et en staging, LOG_LEVEL du .env transmis au backend et aux agents"
 
+echo "== Donnees du staging"
+# Base et application du staging attendent le controle "verif-staging" (nom de base, dossier)
+for vm in app data; do
+    c=$(assembler staging "$vm")
+    attendus=postgres; [ "$vm" = app ] && attendus="agents-api agents-worker backend-migrate"
+    for s in $attendus; do
+        echo "$c" | awk -v s="  $s:" '$0 == s { x = 1; next } x && /^  [^ ]/ { x = 0 }
+            x && /^      verif-staging:$/ { d = 1 } x && d && /condition: service_completed_successfully/ { ok = 1 }
+            END { exit !ok }' || echec "vm-$vm (staging) : $s demarre sans attendre verif-staging"
+    done
+    echo "$c" | awk '/^  verif-staging:$/ { x = 1; next } x && /^  [^ ]/ { x = 0 } x && /^    network_mode: none$/ { ok = 1 } END { exit !ok }' \
+        || echec "vm-$vm (staging) : verif-staging relie a un reseau"
+done
+assembler prod app --services | grep -qx verif-staging && echec "prod : verif-staging present"
+echo "  ok    base et application du staging attendent verif-staging (sans reseau) ; absent en prod"
+
 echo "== Images d'IntelliOps"
 for registre in "" registry.example.com/groupe/intelliops; do
     images=$(IMAGE_REGISTRY=$registre IMAGE_TAG=v9 assembler staging app | sed -n 's/^    image: //p' \
