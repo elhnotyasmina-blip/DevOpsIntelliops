@@ -1,0 +1,64 @@
+# A copier dans le .gitlab-ci.yml du projet SURVEILLE (pas celui d'IntelliOps), avec
+# scripts/send_webhook.py copie dans ci/send_webhook.py.
+#
+# Variables du projet (Settings > CI/CD > Variables) :
+#   WEBHOOK_SECRET_TRIVY, WEBHOOK_SECRET_ZAP : "Masked" ET "Protected", une valeur par source
+#   INTELLIOPS_URL : https://<domaine>          ZAP_TARGET : adresse de test de l'application
+# Protected : lisibles seulement depuis les branches protegees, d'ou les "rules".
+
+.intelliops-envoi:
+  image: python:3.12-slim
+  needs: []
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  # IntelliOps arrete ne doit pas bloquer la livraison de l'application
+  allow_failure: true
+
+trivy-scan:
+  stage: test
+  image:
+    name: aquasec/trivy:0.76.2
+    entrypoint: [""]
+  variables:
+    TRIVY_USERNAME: $CI_REGISTRY_USER
+    TRIVY_PASSWORD: $CI_REGISTRY_PASSWORD
+  script:
+    # HIGH,CRITICAL : un rapport complet peut depasser la limite de 5 Mo
+    - trivy image --format json --severity HIGH,CRITICAL --output trivy.json "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"
+  artifacts:
+    paths: [trivy.json]
+    expire_in: 1 week
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+trivy-intelliops:
+  extends: .intelliops-envoi
+  stage: deploy
+  needs: [trivy-scan]
+  variables:
+    WEBHOOK_SECRET: $WEBHOOK_SECRET_TRIVY
+  script:
+    - python ci/send_webhook.py "$INTELLIOPS_URL/ingest/trivy" trivy.json
+
+# Scan passif. Ne viser qu'une application dont vous etes responsable.
+zap-scan:
+  stage: test
+  image: ghcr.io/zaproxy/zaproxy:stable
+  script:
+    - mkdir -p /zap/wrk
+    - zap-baseline.py -t "$ZAP_TARGET" -J zap.json -I
+    - cp /zap/wrk/zap.json zap.json
+  artifacts:
+    paths: [zap.json]
+    expire_in: 1 week
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+zap-intelliops:
+  extends: .intelliops-envoi
+  stage: deploy
+  needs: [zap-scan]
+  variables:
+    WEBHOOK_SECRET: $WEBHOOK_SECRET_ZAP
+  script:
+    - python ci/send_webhook.py "$INTELLIOPS_URL/ingest/zap" zap.json

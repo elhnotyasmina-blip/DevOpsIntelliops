@@ -1,15 +1,14 @@
 """Tests du masquage et de la sélection des données d'ingestion."""
 
 from copy import deepcopy
+from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
 
-from app.config import settings
 from app.inbox_outbox.models import EnqueueResult
 from app.main import app
 from app.security.gitlab_sanitizer import sanitize_gitlab
@@ -17,8 +16,8 @@ from app.security.redaction import (
     SECRET_MASK,
     redact_with_metadata,
 )
+from tests.webhook_helpers import SignedTestClient
 
-TEST_TOKEN = "test-webhook-token"  # noqa: S105
 FAKE_VALUE = "fake-sensitive-value"
 
 
@@ -43,18 +42,9 @@ def pipeline() -> dict[str, Any]:
 
 
 @pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    """Client HTTP avec authentification de test."""
-    monkeypatch.setattr(
-        settings,
-        "gitlab_webhook_token",
-        SecretStr(TEST_TOKEN),
-    )
+def client(gitlab_secret_dir: Path) -> TestClient:
+    return SignedTestClient(app)
 
-    return TestClient(
-        app,
-        headers={"X-Gitlab-Token": TEST_TOKEN},
-    )
 
 @pytest.fixture
 def enqueue_mock(monkeypatch: pytest.MonkeyPatch) -> Mock:
@@ -354,7 +344,6 @@ def test_invalid_status(
 
     with pytest.raises(ValueError):
         sanitize_gitlab(pipeline)
-
 
 
 # ============================================================

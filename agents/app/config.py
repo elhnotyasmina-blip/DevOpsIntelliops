@@ -1,6 +1,6 @@
 """Configuration centralisee (variables d'environnement)."""
 
-from pydantic import Field, SecretStr
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -9,8 +9,6 @@ class Settings(BaseSettings):
 
     app_env: str = "dev"
     log_level: str = "INFO"
-    # Authentification des webhooks GitLab
-    gitlab_webhook_token: SecretStr | None = None
 
     # Limitation de taille des requêtes d'ingestion
     ingestion_max_body_bytes: int = Field(
@@ -28,6 +26,9 @@ class Settings(BaseSettings):
     rag_collection: str = "intelliops_knowledge"
     rag_knowledge_dir: str = "/app/knowledge"
     rag_top_k: int = 4
+
+    # Un fichier par source (secrets/README.md), dossier monte en lecture seule
+    webhook_secrets_dir: str = "/run/secrets/webhooks"
 
 
 settings = Settings()

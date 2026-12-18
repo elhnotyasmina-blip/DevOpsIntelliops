@@ -1,6 +1,10 @@
+
 """Endpoints de collecte des événements DevSecOps."""
 
+import logging
+import time
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
@@ -11,7 +15,6 @@ from pydantic import BaseModel
 from app.config import settings
 from app.contracts.event import Source
 from app.inbox_outbox.inbox import enqueue
-from app.security.authentication import verify_shared_token
 from app.security.delivery_identity import gitlab_delivery_key
 from app.security.gitlab_sanitizer import sanitize_gitlab
 from app.security.json_validation import (
@@ -20,6 +23,13 @@ from app.security.json_validation import (
 )
 from app.security.redaction import redact_with_metadata
 from app.security.request_limits import read_bounded_body
+from app.security.webhooks import (
+    WebhookRefuse,
+    lire_secrets,
+    verifier_webhook,
+)
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/ingest", tags=["Ingestion"])
 
@@ -46,28 +56,7 @@ async def receive_gitlab_event(
 
     received_at = datetime.now(UTC)
 
-    # 1. Vérification de la configuration serveur
-    expected_token = settings.gitlab_webhook_token
-
-    if expected_token is None or not expected_token.get_secret_value():
-        raise HTTPException(
-            status_code=503,
-            detail="GitLab ingestion unavailable",
-        )
-
-    # 2. Authentification avant lecture du corps
-    received_tokens = request.headers.getlist("X-Gitlab-Token")
-
-    if len(received_tokens) != 1 or not verify_shared_token(
-        received_tokens[0],
-        expected_token,
-    ):
-        raise HTTPException(
-            status_code=401,
-            detail="Unauthorized",
-        )
-
-    # 3. Vérification du type de contenu
+    # 1. Vérification du type de contenu
     content_types = request.headers.getlist("Content-Type")
 
     if (
@@ -80,34 +69,52 @@ async def receive_gitlab_event(
             detail="Unsupported media type",
         )
 
-    # 4. Lecture bornée du corps HTTP
+    # 2. Lecture bornée du corps HTTP
     body = await read_bounded_body(
         request,
         settings.ingestion_max_body_bytes,
     )
 
-    # 5. Validation sécurisée du payload JSON
-    try:
-        payload = parse_json_object(body)
-    except InvalidJsonPayload:
+    # 3. Vérification des en-têtes signés
+    signed_headers = (
+        "webhook-id",
+        "webhook-timestamp",
+        "webhook-signature",
+    )
+
+    if any(
+        len(request.headers.getlist(name)) != 1
+        for name in signed_headers
+    ):
         raise HTTPException(
-            status_code=422,
-            detail="Invalid JSON payload",
+            status_code=401,
+            detail="Webhook refused",
+        )
+
+    # 4. Lecture des secrets de la source
+    secrets = await run_in_threadpool(
+        lire_secrets,
+        Source.GITLAB,
+        Path(settings.webhook_secrets_dir),
+    )
+
+    # 5. Authentification HMAC du corps brut
+    try:
+        verifier_webhook(
+            Source.GITLAB,
+            request.headers,
+            body,
+            secrets,
+            time.time(),
+        )
+    except WebhookRefuse as refus:
+        logger.warning("Webhook GitLab refusé : %s", refus)
+        raise HTTPException(
+            status_code=401,
+            detail="Webhook refused",
         ) from None
 
-    # 6. Masquage des secrets
-    cleaned_payload, was_redacted = redact_with_metadata(payload)
-
-    # 7. Sélection des champs GitLab autorisés
-    try:
-        payload = sanitize_gitlab(cleaned_payload)
-    except ValueError:
-        raise HTTPException(
-            status_code=422,
-            detail="Invalid GitLab event",
-        ) from None
-
-    # 8. Identification de la livraison
+    # 6. Identification de la livraison signée
     try:
         dedup_key = gitlab_delivery_key(request.headers)
     except ValueError:
@@ -116,7 +123,28 @@ async def receive_gitlab_event(
             detail="Invalid delivery identifier",
         ) from None
 
-    # 9. Persistance durable dans l'Inbox
+    # 7. Validation sécurisée du payload JSON
+    try:
+        payload = parse_json_object(body)
+    except InvalidJsonPayload:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid JSON payload",
+        ) from None
+
+    # 8. Masquage des secrets
+    cleaned_payload, was_redacted = redact_with_metadata(payload)
+
+    # 9. Sélection des champs GitLab autorisés
+    try:
+        payload = sanitize_gitlab(cleaned_payload)
+    except ValueError:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid GitLab event",
+        ) from None
+
+    # 10. Persistance durable dans l'Inbox
     try:
         result = await run_in_threadpool(
             enqueue,
@@ -132,7 +160,7 @@ async def receive_gitlab_event(
             detail="Inbox temporarily unavailable",
         ) from None
 
-    # 10. Confirmation de réception
+    # 11. Confirmation de réception durable
     return IngestionResponse(
         status="accepted",
         source="gitlab",

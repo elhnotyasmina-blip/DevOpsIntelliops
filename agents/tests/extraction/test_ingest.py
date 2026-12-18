@@ -4,22 +4,21 @@ import json
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from psycopg import InterfaceError, OperationalError
-from pydantic import SecretStr
 
 from app.config import settings
 from app.contracts.event import Source
 from app.inbox_outbox.models import EnqueueResult
 from app.main import app
+from tests.webhook_helpers import SignedTestClient
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures" / "gitlab"
 
 # Secret fictif réservé aux tests.
-TEST_TOKEN = "test-token"  # noqa: S105
 
 
 @pytest.fixture(autouse=True)
@@ -37,19 +36,8 @@ def enqueue_mock(monkeypatch: pytest.MonkeyPatch) -> Mock:
 
 
 @pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch):
-    """Client HTTP authentifié pour les tests de collecte."""
-    monkeypatch.setattr(
-        settings,
-        "gitlab_webhook_token",
-        SecretStr(TEST_TOKEN),
-    )
-
-    with TestClient(
-        app,
-        headers={"X-Gitlab-Token": TEST_TOKEN},
-    ) as test_client:
-        yield test_client
+def client(gitlab_secret_dir: Path) -> TestClient:
+    return SignedTestClient(app)
 
 
 def load_payload(filename: str) -> dict[str, Any]:
@@ -87,7 +75,7 @@ def test_gitlab_delivery_accepted(
     assert arguments["source"] == Source.GITLAB
     assert arguments["payload"]["object_kind"] == kind
     assert arguments["received_at"].utcoffset() is not None
-    assert arguments["dedup_key"].startswith("generated:")
+    assert arguments["dedup_key"] == f'delivery:{response.request.headers["webhook-id"]}'
     if kind == "pipeline":
         assert arguments["payload"]["object_attributes"]["id"] == 3140206476
     else:
@@ -117,37 +105,33 @@ def test_gitlab_repeated_delivery(client: TestClient, enqueue_mock: Mock):
         EnqueueResult(id=inbox_id, trace_id=trace_id, created=False),
     ]
     payload = load_payload("pipeline_failed.json")
-    headers = {"Idempotency-Key": "delivery-test-123"}
+    headers = {"webhook-id": "delivery-test-123"}
     first = client.post("/ingest/gitlab", json=payload, headers=headers)
     second = client.post("/ingest/gitlab", json=payload, headers=headers)
     assert first.status_code == second.status_code == 202
     assert first.json()["duplicate"] is False
     assert second.json()["duplicate"] is True
-    assert first.json()["inbox_id"] == second.json()["inbox_id"] == str(inbox_id)
-    assert first.json()["trace_id"] == second.json()["trace_id"] == str(trace_id)
+    assert first.json()["inbox_id"] == second.json()[
+        "inbox_id"] == str(inbox_id)
+    assert first.json()["trace_id"] == second.json()[
+        "trace_id"] == str(trace_id)
     assert enqueue_mock.call_count == 2
     for call in enqueue_mock.call_args_list:
         assert call.kwargs["dedup_key"] == "delivery:delivery-test-123"
 
 
-def test_gitlab_missing_delivery_id(client: TestClient, enqueue_mock: Mock):
-    payload = load_payload("pipeline_failed.json")
-    first = client.post("/ingest/gitlab", json=payload)
-    second = client.post("/ingest/gitlab", json=payload)
-    assert first.status_code == second.status_code == 202
-    assert enqueue_mock.call_count == 2
-    first_key, second_key = [call.kwargs["dedup_key"] for call in enqueue_mock.call_args_list]
-    assert first_key != second_key
-    for key in (first_key, second_key):
-        assert key.startswith("generated:")
-        UUID(key.removeprefix("generated:"))
+def test_gitlab_missing_delivery_id(gitlab_secret_dir: Path, enqueue_mock: Mock):
+    response = TestClient(app).post(
+        "/ingest/gitlab", json=load_payload("pipeline_failed.json"))
+    assert response.status_code == 401
+    enqueue_mock.assert_not_called()
 
 
 def test_gitlab_invalid_delivery_id(client: TestClient, enqueue_mock: Mock):
     response = client.post(
         "/ingest/gitlab",
         json=load_payload("pipeline_failed.json"),
-        headers={"Idempotency-Key": "invalid identifier"},
+        headers={"webhook-id": "invalid identifier"},
     )
     assert response.status_code == 422
     assert response.json() == {"detail": "Invalid delivery identifier"}
@@ -159,7 +143,8 @@ def test_gitlab_inbox_unavailable(
     client: TestClient, enqueue_mock: Mock, error: type[Exception],
 ):
     enqueue_mock.side_effect = error("Database unavailable")
-    response = client.post("/ingest/gitlab", json=load_payload("pipeline_failed.json"))
+    response = client.post(
+        "/ingest/gitlab", json=load_payload("pipeline_failed.json"))
     assert response.status_code == 503
     assert response.json() == {"detail": "Inbox temporarily unavailable"}
     enqueue_mock.assert_called_once()
@@ -200,130 +185,51 @@ def test_gitlab_malformed_json(client: TestClient):
 # ============================================================
 
 
-@pytest.mark.parametrize("configured_token", [None, ""])
-def test_gitlab_server_token_unavailable(
-    client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
-    configured_token: str | None,
-):
-    """Refuse les requêtes si le secret serveur est absent ou vide."""
-    secret = (
-        SecretStr(configured_token)
-        if configured_token is not None
-        else None
-    )
-
-    monkeypatch.setattr(settings, "gitlab_webhook_token", secret)
-
+@pytest.mark.parametrize("empty", [True, False])
+def test_gitlab_server_secret_unavailable(client, gitlab_secret_dir, enqueue_mock, empty):
+    path = gitlab_secret_dir / "gitlab"
+    if empty:
+        path.write_text("", encoding="utf-8")
+    else:
+        path.unlink()
     response = client.post(
-        "/ingest/gitlab",
-        json=load_payload("pipeline_failed.json"),
-    )
-
-    assert response.status_code == 503
-    assert response.json() == {
-        "detail": "GitLab ingestion unavailable",
-    }
-
-
-def test_gitlab_missing_token(client: TestClient):
-    """Refuse une requête sans en-tête d'authentification."""
-    client.headers.pop("X-Gitlab-Token", None)
-
-    response = client.post(
-        "/ingest/gitlab",
-        json=load_payload("pipeline_failed.json"),
-    )
-
+        "/ingest/gitlab", json=load_payload("pipeline_failed.json"))
     assert response.status_code == 401
-    assert response.json() == {"detail": "Unauthorized"}
-
-
-@pytest.mark.parametrize("received_token", ["wrong-token", ""])
-def test_gitlab_invalid_token(
-    client: TestClient,
-    received_token: str,
-):
-    """Refuse un token incorrect ou vide."""
-    response = client.post(
-        "/ingest/gitlab",
-        json=load_payload("pipeline_failed.json"),
-        headers={"X-Gitlab-Token": received_token},
-    )
-
-    assert response.status_code == 401
-    assert response.json() == {"detail": "Unauthorized"}
-
-
-def test_gitlab_duplicate_token_headers(client: TestClient):
-    """Refuse plusieurs en-têtes, même si les tokens sont valides."""
-    client.headers.pop("X-Gitlab-Token", None)
-
-    response = client.post(
-        "/ingest/gitlab",
-        json=load_payload("pipeline_failed.json"),
-        headers=[
-            ("X-Gitlab-Token", TEST_TOKEN),
-            ("X-Gitlab-Token", TEST_TOKEN),
-        ],
-    )
-
-    assert response.status_code == 401
-    assert response.json() == {"detail": "Unauthorized"}
-
-
-def test_gitlab_authentication_before_body_reading(
-    client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """Vérifie que le corps n'est pas lu avant authentification."""
-    body_mock = Mock(
-        side_effect=AssertionError("Unexpected body reading"),
-    )
-
-    monkeypatch.setattr(
-        "app.api.ingest.read_bounded_body",
-        body_mock,
-    )
-
-    response = client.post(
-        "/ingest/gitlab",
-        content='{"object_kind":',
-        headers={
-            "Content-Type": "application/json",
-            "X-Gitlab-Token": "wrong-token",
-        },
-    )
-
-    assert response.status_code == 401
-    assert response.json() == {"detail": "Unauthorized"}
-
-    body_mock.assert_not_called()
-
-def test_gitlab_unauthorized_request_never_persisted(
-    client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """Vérifie qu'une requête refusée n'atteint pas le repository."""
-    enqueue_mock = Mock(
-        side_effect=AssertionError("Unexpected persistence"),
-    )
-
-    monkeypatch.setattr(
-        "app.api.ingest.enqueue",
-        enqueue_mock,
-    )
-
-    response = client.post(
-        "/ingest/gitlab",
-        json=load_payload("pipeline_failed.json"),
-        headers={"X-Gitlab-Token": "wrong-token"},
-    )
-
-    assert response.status_code == 401
-    assert response.json() == {"detail": "Unauthorized"}
-
     enqueue_mock.assert_not_called()
+
+
+@pytest.mark.parametrize("signature", ["v1,wrong", ""])
+def test_gitlab_invalid_signature(client, enqueue_mock, signature):
+    response = client.post(
+        "/ingest/gitlab", json=load_payload("pipeline_failed.json"),
+        headers={"webhook-signature": signature},
+    )
+    assert response.status_code == 401
+    enqueue_mock.assert_not_called()
+
+
+@pytest.mark.parametrize("name", ["webhook-id", "webhook-timestamp", "webhook-signature"])
+def test_gitlab_duplicate_signed_headers(client, enqueue_mock, name):
+    response = client.post(
+        "/ingest/gitlab", json=load_payload("pipeline_failed.json"),
+        headers=[(name, "one"), (name, "two")],
+    )
+    assert response.status_code == 401
+    enqueue_mock.assert_not_called()
+
+
+def test_gitlab_authentication_before_json_parsing(client, monkeypatch, enqueue_mock):
+    parser = Mock(side_effect=AssertionError("Unexpected JSON parsing"))
+    monkeypatch.setattr("app.api.ingest.parse_json_object", parser)
+    response = client.post(
+        "/ingest/gitlab", content=b'{"object_kind":',
+        headers={"Content-Type": "application/json",
+                 "webhook-signature": "v1,wrong"},
+    )
+    assert response.status_code == 401
+    parser.assert_not_called()
+    enqueue_mock.assert_not_called()
+
 
 # ============================================================
 # Tests de sécurité : limitation de taille HTTP
@@ -470,7 +376,7 @@ def test_gitlab_oversized_body_never_persisted(
     enqueue_mock.assert_not_called()
 
 
-def test_gitlab_authentication_before_size_validation(
+def test_gitlab_size_validation_before_authentication(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -485,12 +391,12 @@ def test_gitlab_authentication_before_size_validation(
         content=b"a" * 17,
         headers={
             "Content-Type": "application/json",
-            "X-Gitlab-Token": "wrong-token",
+            "webhook-signature": "v1,wrong",
         },
     )
 
-    assert response.status_code == 401
-    assert response.json() == {"detail": "Unauthorized"}
+    assert response.status_code == 413
+    assert response.json() == {"detail": "Request body too large"}
 
 
 # ============================================================

@@ -3,6 +3,7 @@
 namespace App\Modules\Audit\Providers;
 
 use App\Modules\Audit\Contracts\UserAccountHistory;
+use App\Modules\Audit\Metrics\SecurityMetrics;
 use App\Modules\Audit\Services\DatabaseUserAccountHistory;
 use App\Shared\Support\ModuleServiceProvider;
 
@@ -15,6 +16,11 @@ use App\Shared\Support\ModuleServiceProvider;
  */
 class AuditServiceProvider extends ModuleServiceProvider
 {
+    protected function metricsCollectors(): array
+    {
+        return [SecurityMetrics::class];
+    }
+
     public function register(): void
     {
         $this->app->bind(

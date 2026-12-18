@@ -1,0 +1,19 @@
+# Monitoring sur la VM app : collecteur (backend, agents).
+# A ajouter APRES docker-compose.vm-app.yml (equipe infra) :
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
+#     -f docker-compose.vm-app.yml -f monitoring/compose/vm-app.yml up -d
+# cadvisor et node-exporter tournent sur chaque VM : rien a ecrire ici.
+x-hors-vm: &hors-vm
+  profiles: !override [hors-vm]
+
+services:
+  alertmanager: *hors-vm
+  postgres-exporter: *hors-vm
+
+  collecteur:
+    profiles: !reset []
+    volumes:
+      - ./monitoring/collecteurs/app.yml:/etc/prometheus/prometheus.yml:ro
+    extra_hosts: ["reception:${MONITORING_IP:?MONITORING_IP manquant dans .env (IP privee de vm-monitoring)}"]
+    # Jeton Keycloak pour lire les mesures du backend, demande sans sortir de la VM
+    secrets: [prometheus_client_secret]

@@ -1,21 +1,18 @@
 """Validation de la chaine d'ingestion et de normalisation."""
 
 import json
-import secrets
 from pathlib import Path
 from uuid import UUID
 
-import pytest
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
 
 from app.agents.extraction.normalization import normalize_delivery
-from app.config import settings
 from app.contracts.event import Event, EventType, Source
 from app.inbox_outbox.database import get_connection
 from app.inbox_outbox.models import InboxRecord
 from app.main import app
 from app.worker import process_next
+from tests.webhook_helpers import entetes_signes
 
 FIXTURE_PATH = (
     Path(__file__).resolve().parents[1]
@@ -27,37 +24,28 @@ FIXTURE_PATH = (
 
 
 def test_gitlab_ingestion_to_normalized_event(
-    monkeypatch: pytest.MonkeyPatch,
+    gitlab_secret_dir: Path,
 ) -> None:
-    token = secrets.token_hex(32)
-
-    monkeypatch.setattr(
-        settings,
-        "gitlab_webhook_token",
-        SecretStr(token),
-    )
-
     capture = json.loads(
         FIXTURE_PATH.read_text(encoding="utf-8")
     )
 
     payload = capture["payload"]
 
-    headers = {
-        "X-Gitlab-Token": token,
-        "Idempotency-Key": "integration-pipeline-001",
-    }
+    body = json.dumps(payload).encode("utf-8")
+    headers = entetes_signes(body, identifiant="integration-pipeline-001")
+    headers["Content-Type"] = "application/json"
 
     with TestClient(app) as client:
         response = client.post(
             "/ingest/gitlab",
-            json=payload,
+            content=body,
             headers=headers,
         )
 
         duplicate = client.post(
             "/ingest/gitlab",
-            json=payload,
+            content=body,
             headers=headers,
         )
 

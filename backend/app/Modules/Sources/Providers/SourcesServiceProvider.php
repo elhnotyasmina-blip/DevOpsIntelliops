@@ -4,6 +4,7 @@ namespace App\Modules\Sources\Providers;
 
 use App\Modules\Sources\Contracts\EventDashboardReader;
 use App\Modules\Sources\Enums\SourceType;
+use App\Modules\Sources\Metrics\EventMetrics;
 use App\Modules\Sources\Models\Event;
 use App\Modules\Sources\Models\Source;
 use App\Modules\Sources\Policies\EventPolicy;
@@ -26,6 +27,11 @@ class SourcesServiceProvider extends ModuleServiceProvider
         return [
             'source_types' => SourceType::class,
         ];
+    }
+
+    protected function metricsCollectors(): array
+    {
+        return [EventMetrics::class];
     }
 
     public function register(): void

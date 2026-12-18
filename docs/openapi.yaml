@@ -1310,6 +1310,75 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/internal/metrics:
+    get:
+      tags:
+        - Internal (agents)
+      summary: Business metrics for Prometheus
+      operationId: internalGetMetrics
+      description: >
+        Read by Prometheus every 60 s (client intelliops-prometheus, scope metrics:read),
+        never by the agents. Counts only, labelled with fixed enum values: no identifier,
+        email, IP nor free text. A module whose metrics cannot be read is reported with
+        intelliops_metrics_collector_success{collector="..."} 0, the error itself goes to
+        the logs only. Also includes the HTTP request metrics of backend-internal (agents'
+        calls). Not audited (read only). See docs/architecture/monitoring.md.
+      security:
+        - agentToken: [metrics:read]
+      responses:
+        '200':
+          description: Prometheus text exposition format, version 0.0.4.
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: |
+                # HELP intelliops_incidents Incidents, par gravite et par statut.
+                # TYPE intelliops_incidents gauge
+                intelliops_incidents{severity="CRITICAL",status="OPEN"} 1
+                # HELP intelliops_metrics_collector_success Lecture des mesures reussie (1) ou en erreur (0), par fournisseur.
+                # TYPE intelliops_metrics_collector_success gauge
+                intelliops_metrics_collector_success{collector="incidents"} 1
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /metrics:
+    get:
+      tags:
+        - Internal (agents)
+      summary: HTTP request metrics of the public backend (Prometheus, port 9102 only)
+      operationId: getPublicBackendHttpMetrics
+      description: >
+        Served by the public backend container on its dedicated port 9102 only (Apache
+        virtual host, never published, never proxied by the frontend). The same path on the
+        application port 8080 answers 404, whatever the Host header. Only the Keycloak client
+        intelliops-prometheus is accepted on the public backend (scope metrics:read); agent
+        tokens are refused (401). Request counts and durations only, labelled by route NAME,
+        method and status family: no address, identifier, user nor IP. Business metrics are
+        not repeated here (GET /api/v1/internal/metrics). Not audited (read only).
+      servers:
+        - url: http://backend:9102
+          description: Public backend, metrics port (internal networks only)
+      security:
+        - agentToken: [metrics:read]
+      responses:
+        '200':
+          description: Prometheus text exposition format, version 0.0.4.
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: |
+                # HELP intelliops_http_requests_total Requetes HTTP terminees, par route, methode et famille de statut.
+                # TYPE intelliops_http_requests_total counter
+                intelliops_http_requests_total{route="incidents.show",method="GET",status="2xx"} 42
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          description: Not the metrics port (port 8080), whatever the Host header.
+
   /api/v1/settings/llm/test:
     post:
       tags:
@@ -3674,7 +3743,8 @@ components:
         intelliops-agent-extraction (events:write),
         intelliops-agent-analysis (events:ignore, incidents:write, settings:read),
         intelliops-agent-notification (recipients:read, notifications:write),
-        intelliops-orchestrator (approvals:write, actions:report).
+        intelliops-orchestrator (approvals:write, actions:report),
+        intelliops-prometheus (metrics:read, monitoring only).
         The backend checks signature, expiry, issuer, audience intelliops-backend,
         allowed client and the scope required by the route (403 if missing).
         Internal routes only (ADR 0004, exchange contract section 4).
@@ -3690,3 +3760,4 @@ components:
             notifications:write: "Agent 3: record the result of a notification"
             approvals:write: "Orchestrator: request a human approval for a sensitive action"
             actions:report: "Orchestrator: report the result of an automatic or approved action"
+            metrics:read: "Prometheus: read the business metrics (GET /api/v1/internal/metrics)"

@@ -56,6 +56,12 @@
       "description": "Orchestrateur : resultat d'une action, automatique ou approuvee",
       "protocol": "openid-connect",
       "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+    },
+    {
+      "name": "metrics:read",
+      "description": "Prometheus : lire les mesures metier (comptages, sans donnee personnelle) : GET /api/v1/internal/metrics",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
     }
   ],
   "defaultDefaultClientScopes": [],
@@ -155,6 +161,32 @@
       "frontchannelLogout": false,
       "fullScopeAllowed": false,
       "defaultClientScopes": ["approvals:write", "actions:report"],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "audience-intelliops-backend",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.custom.audience": "intelliops-backend", "access.token.claim": "true", "id.token.claim": "false", "introspection.token.claim": "true" }
+        }
+      ]
+    },
+    {
+      "clientId": "intelliops-prometheus",
+      "name": "Prometheus (monitoring)",
+      "description": "Lit les mesures metier du backend pour les tableaux de bord et les alertes des exploitants",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${PROMETHEUS_CLIENT_SECRET}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": ["metrics:read"],
       "optionalClientScopes": [],
       "protocolMappers": [
         {

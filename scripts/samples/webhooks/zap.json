@@ -1,0 +1,27 @@
+{
+  "@version": "2.16.0",
+  "site": [
+    {
+      "@name": "https://shop.example",
+      "@host": "shop.example",
+      "@port": "443",
+      "@ssl": "true",
+      "alerts": [
+        {
+          "pluginid": "10038",
+          "alert": "Content Security Policy (CSP) Header Not Set",
+          "riskcode": "2",
+          "confidence": "3",
+          "riskdesc": "Medium (High)",
+          "count": "1",
+          "instances": [
+            {
+              "uri": "https://shop.example/",
+              "method": "GET"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

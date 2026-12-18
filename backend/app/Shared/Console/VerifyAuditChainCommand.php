@@ -3,12 +3,14 @@
 namespace App\Shared\Console;
 
 use App\Shared\Audit\AuditChain;
+use App\Shared\Audit\AuditVerificationLog;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 
 /**
  * Verifie que personne n'a modifie ni supprime de ligne du journal d'audit.
- * Code de sortie 1 et log CRITICAL si une ligne est alteree : a brancher sur une alerte.
+ * Code de sortie 1 et log CRITICAL si une ligne est alteree. Le resultat est garde pour
+ * Prometheus (AuditVerificationLog) : alertes AuditLogAltered et AuditNotVerified.
  */
 class VerifyAuditChainCommand extends Command
 {
@@ -16,11 +18,12 @@ class VerifyAuditChainCommand extends Command
 
     protected $description = "Verifie l'integrite du journal d'audit (lignes modifiees ou supprimees)";
 
-    public function handle(AuditChain $chain): int
+    public function handle(AuditChain $chain, AuditVerificationLog $verifications): int
     {
         $problems = $chain->problems();
 
         if ($problems === []) {
+            $verifications->record(0);
             $this->info(sprintf("Journal d'audit intact (%d lignes).", $chain->count()));
 
             return self::SUCCESS;
@@ -35,6 +38,8 @@ class VerifyAuditChainCommand extends Command
             fn (array $problem): array => ['id' => $problem['id'], 'problem' => $problem['problem']->value],
             $problems,
         )]);
+        // Apres le log : il doit exister meme si le cache est indisponible
+        $verifications->record(count($problems));
 
         return self::FAILURE;
     }
