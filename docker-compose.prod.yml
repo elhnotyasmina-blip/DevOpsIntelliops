@@ -1,7 +1,9 @@
 # =============================================================================
-# Production : docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
-# Seul le frontend (point d'entree, proxy /api) est publie. Grafana ecoute sur 127.0.0.1
-# par defaut (GRAFANA_BIND) : acces par tunnel SSH, VPN ou proxy HTTPS de l'entreprise.
+# Production : docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile edge up -d
+# (make prod). SEULE entree publique : le portier HTTPS (traefik, profil "edge", ports 80 et 443),
+# qui joint le frontend et l'entree des webhooks par le reseau "edge" : eux ne publient aucun port.
+# Guide HTTPS : docs/architecture/https.md. Grafana ecoute sur 127.0.0.1 par defaut
+# (GRAFANA_BIND) : acces par tunnel SSH ou VPN, jamais par le portier public.
 # Secrets du monitoring : fichiers dans secrets/ (jamais dans Git, voir secrets/README.md).
 # Reseau du monitoring FERME (monitoring-net, sans sortie) : seuls Alertmanager (email),
 # Grafana (son port, SSO) et la reception (son port) ont chacun leur propre reseau de sortie.
@@ -19,14 +21,60 @@ x-hardening: &hardening
   security_opt: ["no-new-privileges:true"]
 
 services:
+  # Portier HTTPS : seule entree publique. Routes dans un FICHIER (infra/edge/routes.yml) : pas de
+  # socket Docker, donc pirate il ne prend pas la main sur la machine. Plusieurs VM : un seul par
+  # VM app, dans le projet partage (infra/edge/compose/partage.yml), pour prod et staging.
+  traefik:
+    <<: *hardening
+    image: traefik:v3.8.3@sha256:1701c98c915dcfb1e7b38d2aac9b0ac9e0383c7f6fbc5a41bea5a8b5bef183ec
+    profiles: ["edge"]
+    read_only: true
+    tmpfs: [/tmp]
+    # Ports 8080 et 8443 dans le conteneur : aucun droit particulier necessaire
+    cap_drop: [ALL]
+    entrypoint: ["/bin/sh", "/etc/traefik/demarrer.sh"]
+    environment:
+      EDGE_CERTIFICATS: ${EDGE_CERTIFICATS:-acme}
+      EDGE_APP_DOMAINE: ${EDGE_APP_DOMAINE:-}
+      EDGE_STAGING_DOMAINE: ${EDGE_STAGING_DOMAINE:-}
+      EDGE_STAGING_IP_AUTORISEES: ${EDGE_STAGING_IP_AUTORISEES:-}
+      EDGE_HOOKS_DOMAINE: ${EDGE_HOOKS_DOMAINE:-}
+      EDGE_ACME_EMAIL: ${EDGE_ACME_EMAIL:-}
+      EDGE_ACME_SERVEUR: ${EDGE_ACME_SERVEUR:-}
+      EDGE_DNS_FOURNISSEUR: ${EDGE_DNS_FOURNISSEUR:-}
+      EDGE_DNS_VARIABLE: ${EDGE_DNS_VARIABLE:-}
+      EDGE_HTTPS_PORT: ${EDGE_HTTPS_PORT:-443}
+    volumes:
+      - ./infra/edge:/etc/traefik:ro
+      # Jeton DNS ou certificats deposes (secrets/README.md)
+      - ./secrets/edge:/run/secrets/edge:ro
+      # Certificats obtenus par Let's Encrypt (cles privees) : gardes entre deux redemarrages
+      - edge_acme:/data
+    ports:
+      - "${EDGE_BIND:-0.0.0.0}:${EDGE_HTTP_PORT:-80}:8080"
+      - "${EDGE_BIND:-0.0.0.0}:${EDGE_HTTPS_PORT:-443}:8443"
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping", "--ping.entrypoint=ping", "--entrypoints.ping.address=127.0.0.1:8082"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 128m }
+    networks: [edge]
+
+  # Plus de port publie : seul le portier le joint, par le reseau edge, sous le nom frontend-<env>
   frontend:
     <<: *hardening
     read_only: true
     tmpfs: [/tmp]
-    ports: ["${FRONTEND_PORT:-80}:8080"]
     deploy:
       resources:
         limits: { cpus: "0.5", memory: 256m }
+    networks:
+      frontend-net: {}
+      edge:
+        aliases: ["frontend-${INTELLIOPS_ENV:-prod}"]
 
   backend-migrate:
     <<: *dossier
@@ -36,6 +84,8 @@ services:
     <<: *hardening
     environment:
       LARAVEL_CACHE: "true"
+      # Cookie de session envoye seulement en HTTPS (le portier chiffre tout)
+      SESSION_SECURE_COOKIE: "true"
     deploy:
       resources:
         limits: { cpus: "1.0", memory: 512m }
@@ -83,12 +133,14 @@ services:
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
-    # 127.0.0.1 par defaut : le proxy HTTPS de l'entreprise est place devant. Jamais 0.0.0.0 :
-    # ce port parle HTTP, sans chiffrement.
-    ports: ["${WEBHOOK_BIND:-127.0.0.1}:${WEBHOOK_PORT:-8090}:8080"]
+    # Plus de port publie : le portier HTTPS la joint (nom webhooks-<env>, domaine EDGE_HOOKS_DOMAINE)
     deploy:
       resources:
         limits: { cpus: "0.25", memory: 64m }
+    networks:
+      webhooks-net: {}
+      edge:
+        aliases: ["webhooks-${INTELLIOPS_ENV:-prod}"]
 
   agents-worker:
     <<: *hardening
@@ -150,9 +202,13 @@ services:
     # backend-net pour les agents et le backend, keycloak-db-net pour sa base
     networks: [backend-net, keycloak-db-net]
 
+  # Memoire des agents (RAG). Cle OBLIGATOIRE : sans elle, toute machine qui joint Qdrant (sur
+  # plusieurs VM : vm-app par le reseau prive) pourrait lire ou effacer. Meme valeur que celle des
+  # agents (QDRANT_API_KEY), une par environnement. Dev : sans cle, sur 127.0.0.1 seulement.
   qdrant:
-    <<: *dossier
-    restart: unless-stopped
+    <<: *hardening
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?QDRANT_API_KEY manquant dans .env (make agent-secret)}
 
   ollama:
     <<: *dossier
@@ -320,6 +376,10 @@ networks:
   # Keycloak <-> sa base uniquement, sans sortie vers l'exterieur
   keycloak-db-net:
     internal: true
+  # Portier HTTPS <-> frontend et entree des webhooks, rien d'autre. Un par environnement : le
+  # frontend de staging ne voit pas celui de prod. Plusieurs VM : cree par le projet partage.
+  edge:
+    name: intelliops-edge-${INTELLIOPS_ENV:-prod}
   # Monitoring sans sortie : Prometheus, cAdvisor, node-exporter pirates ne joignent pas Internet.
   # Le collecteur sort par backend-net (lecture du backend, envoi vers vm-monitoring).
   monitoring-net:
@@ -332,6 +392,7 @@ networks:
 volumes:
   keycloak_pgdata:
   collecteur_data:
+  edge_acme:
 
 secrets:
   # Cree par les responsables de production (secrets/README.md)

@@ -1,7 +1,7 @@
-# Secrets de production (monitoring, webhooks)
+# Secrets de production (monitoring, webhooks, HTTPS)
 
-Ce dossier contient les secrets lus par le monitoring et par l'agent 1 (webhooks des sources)
-**en production**. Seul ce fichier est
+Ce dossier contient les secrets lus par le monitoring, par l'agent 1 (webhooks des sources) et
+par le portier HTTPS **en production**. Seul ce fichier est
 dans Git : tout le reste est ignoré (`.gitignore`). Ne jamais copier un secret dans un ticket,
 un message ou un email.
 
@@ -18,6 +18,9 @@ un message ou un email.
 | `alertmanager/smtp_password` | Si `ALERT_SMTP_USERNAME` est renseigné | Mot de passe du compte email qui envoie les alertes | `chown 65534 ...` puis `chmod 400` (Alertmanager tourne sous `nobody`) |
 | `alertmanager/teams_webhook_url` | Non | Adresse du webhook Teams. Présent = les alertes partent aussi sur Teams | idem |
 | `alertmanager/watchdog_url` | Non | Adresse d'un service de surveillance externe qui doit recevoir la sentinelle | idem |
+| `edge/dns_token` | Mode `acme` (défaut) | Jeton du fournisseur DNS, limité à la zone des noms d'IntelliOps (droit « modifier les enregistrements DNS » seulement). `docs/architecture/https.md` | `chown root` puis `chmod 400` (le portier tourne sous root, sans aucune capacité) |
+| `edge/prod.crt`, `edge/prod.key` | Mode `fichiers` | Certificat (chaîne complète) et clé du nom de l'application | `.crt` en `444`, `.key` : `chown root`, `chmod 400` |
+| `edge/staging.crt`, `edge/staging.key` | Mode `fichiers`, si le staging a un nom | idem pour le staging. La clé d'une autorité de test (`scripts/edge-certificat.sh`) ne va **jamais** sur un serveur | idem |
 | `webhooks/<source>` (`gitlab`, `trivy`…, en minuscules) | Pour chaque source branchée | Secret de la source : donné par GitLab (signing token), ou `make webhook-secret` pour les autres. Absent = source refusée | `chown 10001` puis `chmod 400` (les agents tournent sous l'utilisateur 10001) |
 
 Créer un fichier sans laisser le secret dans l'historique du terminal :

@@ -1,0 +1,47 @@
+# Banc d'essai du portier HTTPS (scripts/test-edge.sh), ajoute apres docker-compose.prod.yml :
+# vrai Traefik, vraie configuration nginx du frontend ; backend et webhooks remplaces par un echo.
+# Aucun port publie : le client du test est sur le reseau edge. Fichiers dans des volumes remplis
+# par le test (docker cp), jamais montes depuis le poste.
+x-nginx: &nginx
+  image: nginx/nginx-unprivileged:1.30.7-alpine-slim@sha256:8432c57ac86f178741af2b89948bd9087cb9df1c415bc1ab4d23735c4f0e3e61
+  build: !reset null
+  pull_policy: missing
+
+services:
+  traefik:
+    ports: !reset []
+    volumes: !override
+      - test-config:/etc/traefik:ro
+      - test-secrets:/run/secrets/edge:ro
+      - edge_acme:/data
+
+  frontend:
+    <<: *nginx
+    volumes:
+      - test-frontend:/etc/nginx/conf.d:ro
+    networks:
+      edge:
+        aliases: [frontend-staging]
+
+  backend:
+    <<: *nginx
+    entrypoint: !override ["nginx", "-g", "daemon off;"]
+    command: !reset []
+    healthcheck: !reset {}
+    read_only: true
+    tmpfs: [/tmp]
+    volumes:
+      - test-echo:/etc/nginx/conf.d:ro
+    networks:
+      edge:
+        aliases: [webhooks-prod]
+
+networks:
+  edge:
+    name: intelliops-test-edge
+
+volumes:
+  test-config: { external: true, name: intelliops-test-edge-config }
+  test-secrets: { external: true, name: intelliops-test-edge-secrets }
+  test-frontend: { external: true, name: intelliops-test-edge-frontend }
+  test-echo: { external: true, name: intelliops-test-edge-echo }

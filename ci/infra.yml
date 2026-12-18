@@ -33,9 +33,11 @@ lint-compose:
     PROMETHEUS_CLIENT_SECRET: ci-placeholder
     KEYCLOAK_ADMIN_PASSWORD: ci-placeholder
     KEYCLOAK_DB_PASSWORD: ci-placeholder
+    QDRANT_API_KEY: ci-placeholder
   script:
     - docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.override.yml config --quiet
     - docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+    - docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.prod.yml --profile edge config --quiet
     # Plusieurs VM, production et staging : services, rangement par environnement, mots de passe,
     # reseau du monitoring ferme et reseaux de sortie
     - sh scripts/test-monitoring-vm.sh
@@ -56,6 +58,7 @@ lint-compose:
           - .env.example
           - ci/infra.yml
           - monitoring/compose/**/*
+          - infra/edge/compose/**/*
           - scripts/test-monitoring-vm.sh
         compare_to: refs/heads/dev
     - if: *feature-push
@@ -111,6 +114,38 @@ test-db:
     - if: *feature-push
       when: never
     - changes: *db-changes
+
+# Portier HTTPS : un VRAI Traefik (meme image, memes fichiers qu'en production) avec un certificat
+# de test : redirection, HSTS, TLS 1.2 minimum, vraie adresse du client, staging reserve, webhooks.
+# Une erreur ici exposerait le staging ou ferait passer l'application en HTTP.
+test-edge:
+  stage: test
+  needs: []
+  image: $DOCKER_CLI_IMAGE
+  services:
+    - $DOCKER_DIND_IMAGE      # joignable sous le nom "docker"
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  script:
+    - sh scripts/test-edge.sh
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: *feature-push
+      changes:
+        paths: &edge-changes
+          - infra/edge/**/*
+          - scripts/test-edge.sh
+          - scripts/test-edge/**/*
+          - scripts/edge-certificat.sh
+          - frontend/docker/nginx.conf
+          - docker-compose.yml
+          - docker-compose.prod.yml
+          - ci/infra.yml
+        compare_to: refs/heads/dev
+    - if: *feature-push
+      when: never
+    - changes: *edge-changes
 
 # Entree des webhooks : nginx et agent 1 reels. Une erreur ici ouvrirait les agents a Internet.
 # Image des agents : reprend le cache de test-agents (lecture seule), sans tout reconstruire.

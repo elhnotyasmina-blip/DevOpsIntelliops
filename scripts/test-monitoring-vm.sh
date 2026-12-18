@@ -12,6 +12,9 @@
 # 4. un seul serveur (INTELLIOPS_ENV vide) : rien ne change ;
 # 5. le reseau du monitoring est ferme (sans sortie) et chaque service n'a que ses reseaux ;
 # 6. les images d'IntelliOps viennent du registre indique (IMAGE_REGISTRY), sinon des images locales.
+# 7. Qdrant (vm-data) exige une cle ;
+# 8. portier HTTPS : un seul sur vm-app (projet partage, reseaux edge des deux environnements),
+#    aucun ailleurs ; sur un seul serveur, seuls le portier (80, 443) et Grafana publient un port.
 # =============================================================================
 set -eu
 export MSYS_NO_PATHCONV=1
@@ -20,7 +23,7 @@ cd "$(dirname "$0")/.."
 # Valeurs factices pour les variables obligatoires, jamais le vrai .env
 for v in BACKEND_APP_KEY BACKEND_DB_PASSWORD AGENTS_DB_PASSWORD POSTGRES_PASSWORD GRAFANA_ADMIN_PASSWORD \
     AGENT_EXTRACTION_SECRET AGENT_ANALYSIS_SECRET AGENT_NOTIFICATION_SECRET ORCHESTRATOR_SECRET \
-    PROMETHEUS_CLIENT_SECRET KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_DB_PASSWORD MONITORING_DB_PASSWORD; do
+    PROMETHEUS_CLIENT_SECRET KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_DB_PASSWORD MONITORING_DB_PASSWORD QDRANT_API_KEY; do
     export "$v=factice"
 done
 export BIND_IP=10.0.0.10 MONITORING_IP=10.0.0.14
@@ -33,6 +36,7 @@ reseaux() {
         x && /^ ? ?[^ ]/ { x = 0 }
         x && /^    networks:/ { n = 1; next }
         n && /^      [^ ]/ { sub(/^ +/, ""); sub(/:.*/, ""); print; next }
+        n && /^       / { next }
         n { n = 0 }' | sort | paste -sd' ' -
 }
 # reseaux_verifier <config> <ou> <service> <reseaux attendus>
@@ -52,8 +56,14 @@ assembler() {
     e=$1; vm=$2; shift 2
     set -- config "$@"
     [ "$e" = staging ] && set -- -f docker-compose.staging.yml "$@"
+    [ "$vm" = app ] && set -- -f infra/edge/compose/vm-app.yml "$@"
     INTELLIOPS_ENV=$e docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.prod.yml \
         -f "docker-compose.vm-$vm.yml" -f "monitoring/compose/vm-$vm.yml" "$@"
+}
+# ports_publies <config> : "service:port" publies, par ordre alphabetique
+ports_publies() {
+    echo "$1" | awk '/^  [a-z0-9-]+:$/ { s = $1; sub(/:$/, "", s) }
+        /^        published: / { p = $2; gsub(/"/, "", p); print s ":" p }' | sort | paste -sd' ' -
 }
 
 # verifier <env> <vm> <services de monitoring attendus, par ordre alphabetique>
@@ -70,6 +80,9 @@ verifier() {
         echo "$config" | grep -q "file: .*password-$1\$" || echec "vm-$2 ($1) : mauvais mot de passe du collecteur"
     fi
     ferme_verifier "$config" "vm-$2 ($1)"
+    if [ "$2" = data ]; then
+        echo "$config" | grep -q '^      QDRANT__SERVICE__API_KEY: factice$' || echec "vm-data ($1) : Qdrant n'exige pas de cle"
+    fi
     for s in $trouves; do
         case $s in
             alertmanager) attendu="alertes-net monitoring-net" ;;
@@ -92,6 +105,34 @@ verifier prod monitoring "alertmanager cadvisor grafana node-exporter prometheus
 verifier staging app "collecteur"
 verifier staging data "collecteur postgres-exporter"
 
+echo "== Portier HTTPS sur plusieurs VM"
+for vm in app data llm monitoring; do
+    for e in prod staging; do
+        [ "$e" = staging ] && { [ "$vm" = llm ] || [ "$vm" = monitoring ]; } && continue
+        # vm-app : exclu meme avec le profil edge ; ailleurs : absent sans ce profil (Ansible ne l'active pas)
+        p=; [ "$vm" = app ] && p=edge
+        s=$(export COMPOSE_PROFILES=$p; assembler "$e" "$vm" --services) || echec "configuration invalide ($vm, $e)"
+        echo "$s" | grep -qx traefik && echec "vm-$vm ($e) : portier HTTPS dans le projet de l'environnement"
+    done
+done
+for e in prod staging; do
+    c=$(assembler "$e" app)
+    echo "$c" | grep -qx '^  traefik:' && echec "vm-app ($e) : portier HTTPS dans le projet de l'environnement"
+    echo "$c" | awk '/^networks:/ { t = 1 } t && /^  edge:/ { x = 1 } x && /^    external: true$/ { ok = 1 } END { exit !ok }' \
+        || echec "vm-app ($e) : reseau edge non externe (cree par le projet partage)"
+    echo "$c" | grep -q "^    name: intelliops-edge-$e\$" || echec "vm-app ($e) : reseau edge mal nomme"
+    reseaux_verifier "$c" "vm-app ($e)" frontend "edge frontend-net"
+done
+partage=$(INTELLIOPS_ENV=prod docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.prod.yml \
+    -f docker-compose.vm-app.yml -f infra/edge/compose/partage.yml config) || echec "projet partage de vm-app invalide"
+s=$(INTELLIOPS_ENV=prod docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.prod.yml \
+    -f docker-compose.vm-app.yml -f infra/edge/compose/partage.yml config --services | paste -sd' ' -)
+[ "$s" = traefik ] || echec "projet partage de vm-app : services \"$s\", attendu \"traefik\""
+reseaux_verifier "$partage" "vm-app (partage)" traefik "edge-prod edge-staging"
+echo "$partage" | grep -qx '    name: intelliops-edge-staging' || echec "projet partage : reseau edge de staging absent"
+echo "$partage" | grep -qx '    cgroup_parent: intelliops-prod.slice' || echec "projet partage : portier non range dans le dossier prod"
+echo "  ok    portier seulement dans le projet partage de vm-app ; prod et staging sur leur reseau edge"
+
 echo "== Un seul serveur"
 unique=$(INTELLIOPS_ENV='' docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.prod.yml config) \
     || echec "configuration de production invalide"
@@ -102,7 +143,16 @@ reseaux_verifier "$unique" "un seul serveur" prometheus "backend-net monitoring-
 reseaux_verifier "$unique" "un seul serveur" alertmanager "alertes-net monitoring-net"
 reseaux_verifier "$unique" "un seul serveur" grafana "grafana-net monitoring-net"
 reseaux_verifier "$unique" "un seul serveur" cadvisor "monitoring-net"
+unique_edge=$(INTELLIOPS_ENV='' docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.prod.yml \
+    --profile edge --profile webhooks config) || echec "configuration de production (portier) invalide"
+p=$(ports_publies "$unique_edge")
+[ "$p" = "grafana:3000 traefik:443 traefik:80" ] || echec "ports publies \"$p\", attendu \"grafana:3000 traefik:443 traefik:80\""
+echo "$unique_edge" | awk '/^  grafana:$/ { g = 1 } g && /host_ip: 127.0.0.1/ { ok = 1 } END { exit !ok }' \
+    || echec "Grafana publie ailleurs que sur 127.0.0.1"
+reseaux_verifier "$unique_edge" "un seul serveur" traefik "edge"
+reseaux_verifier "$unique_edge" "un seul serveur" webhook-gateway "edge webhooks-net"
 echo "  ok    ni dossier d'environnement, ni collecteur, ni reception ; monitoring-net ferme"
+echo "  ok    ports publies : $p (Grafana sur 127.0.0.1)"
 
 echo "== Images d'IntelliOps"
 for registre in "" registry.example.com/groupe/intelliops; do
