@@ -92,4 +92,5 @@ if __name__ == "__main__":
     logging.basicConfig(
         level=reglages.log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s"
     )
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # une ligne par requête HTTP : trop bavard
     sys.exit(main(reglages))
