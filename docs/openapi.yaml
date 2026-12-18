@@ -60,6 +60,14 @@ tags:
       Raw payloads and storage references are not exposed.
       Fixed values are UPPERCASE; dates are UTC with Z.
 
+  - name: Incidents
+    description: >
+      Incidents page. ADMIN sees every incident; an IT member sees only the incident type its
+      role is responsible for (403 on another space). Agents create incidents (OPEN); only
+      humans change their status (ADMIN or the responsible role), each change recorded in the
+      audit log in the same transaction. Fixed values are UPPERCASE; dates are UTC with Z.
+      Full page guide: docs/architecture/incidents.md.
+
   - name: Approvals
     description: >
       Human approval management for sensitive actions.
@@ -1934,6 +1942,212 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/incidents:
+    get:
+      tags:
+        - Incidents
+      summary: List incidents
+      operationId: listIncidents
+      description: |
+        Incidents of the user's space (ADMIN: all; IT member: the incident type its role is
+        responsible for). Filters can be combined. Default order: last update first.
+
+        FRONTEND: tabs "Open" = state=open (OPEN + ACKNOWLEDGED), "Closed" = state=closed
+        (RESOLVED + CLOSED). Show "Awaiting approval" when awaiting_approval is true.
+        Show only the status buttons listed in allowed_transitions.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: search
+          in: query
+          description: Incident number (12, INC-12, INC-00012), part of the component or of the title. Case-insensitive.
+          schema: { type: string, maxLength: 255, example: payment }
+        - name: state
+          in: query
+          description: open = OPEN + ACKNOWLEDGED, closed = RESOLVED + CLOSED.
+          schema: { type: string, enum: [open, closed] }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/IncidentStatus' }
+        - name: severity
+          in: query
+          schema: { type: string, enum: [LOW, MEDIUM, HIGH, CRITICAL] }
+        - name: type
+          in: query
+          schema: { $ref: '#/components/schemas/IncidentType' }
+        - name: environment
+          in: query
+          schema: { $ref: '#/components/schemas/IncidentEnvironment' }
+        - name: source
+          in: query
+          description: Incidents with at least one event from this source type.
+          schema: { $ref: '#/components/schemas/SourceType' }
+        - name: awaiting_approval
+          in: query
+          description: 1 = an approval request is pending and not expired; 0 = none.
+          schema: { type: boolean }
+        - name: sort_by
+          in: query
+          description: severity is sorted by rank (LOW < MEDIUM < HIGH < CRITICAL).
+          schema: { type: string, enum: [updated_at, last_seen_at, first_seen_at, severity, id], default: updated_at }
+        - name: sort_direction
+          in: query
+          schema: { type: string, enum: [asc, desc], default: desc }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 2147483647, default: 1 }
+        - name: per_page
+          in: query
+          schema: { type: integer, enum: [10, 25, 50], default: 25 }
+      responses:
+        '200':
+          description: One page of incidents.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidentPage'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/incidents/summary:
+    get:
+      tags:
+        - Incidents
+      summary: Counters of the incidents page
+      operationId: getIncidentSummary
+      description: >
+        Counters for the banner and the tabs, over the user's whole space (filters are not
+        applied). open = OPEN + ACKNOWLEDGED; open_by_severity counts open incidents only.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Counters.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [open, closed, open_by_severity, awaiting_approval]
+                    properties:
+                      open: { type: integer, example: 8 }
+                      closed: { type: integer, example: 4 }
+                      open_by_severity:
+                        type: object
+                        required: [CRITICAL, HIGH, MEDIUM, LOW]
+                        properties:
+                          CRITICAL: { type: integer, example: 2 }
+                          HIGH: { type: integer, example: 3 }
+                          MEDIUM: { type: integer, example: 3 }
+                          LOW: { type: integer, example: 0 }
+                      awaiting_approval:
+                        type: integer
+                        description: Incidents with a pending, non-expired approval request.
+                        example: 2
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/incidents/{incident}:
+    get:
+      tags:
+        - Incidents
+      summary: Get one incident with its analysis, approvals and events
+      operationId: getIncident
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: incident
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: The incident.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidentDetailResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: The incident is not in the user's space.
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/incidents/{incident}/status:
+    patch:
+      tags:
+        - Incidents
+      summary: Change the status of an incident
+      operationId: changeIncidentStatus
+      description: |
+        Humans only (agents never change a status). ADMIN, or a member of the role
+        responsible for the incident type. Allowed changes:
+        OPEN -> ACKNOWLEDGED or RESOLVED; ACKNOWLEDGED -> RESOLVED;
+        RESOLVED -> CLOSED or OPEN (reopen); CLOSED is final.
+        RESOLVED sets resolved_at; reopening clears it.
+
+        The change and its INCIDENT_STATUS_CHANGED audit record are saved atomically.
+        Returns the incident as GET /incidents/{incident}.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: incident
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { $ref: '#/components/schemas/IncidentStatus' }
+            example:
+              status: ACKNOWLEDGED
+      responses:
+        '200':
+          description: The incident, with its new status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidentDetailResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: The user cannot change this incident (other space, or no role).
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
+        '422':
+          description: Invalid status, or change not allowed from the current status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                message: Status change not allowed from CLOSED to OPEN.
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/approvals:
     get:
       tags:
@@ -2748,7 +2962,9 @@ components:
         - LLM_PROVIDER_CHANGED
         - LLM_PROVIDER_CHANGE_FAILED
         - LLM_CONNECTION_TESTED
+        - APPROVAL_DECIDED
         - AGENT_SCOPE_DENIED
+        - INCIDENT_STATUS_CHANGED
         - AUDIT_VIEWED
         - HTTP_REQUEST
 
@@ -3418,6 +3634,132 @@ components:
       type: string
       description: ADMIN manages the platform and approves nothing; each other role is responsible for one incident type.
       enum: [ADMIN, BACKEND, FRONTEND, DEVOPS, SECURITY, SYSADMIN, AI]
+
+    IncidentStatus:
+      type: string
+      description: >
+        OPEN (created by the agents), ACKNOWLEDGED (someone is on it), RESOLVED (fixed,
+        can be reopened), CLOSED (final).
+      enum: [OPEN, ACKNOWLEDGED, RESOLVED, CLOSED]
+
+    IncidentEnvironment:
+      type: string
+      enum: [DEVELOPMENT, TEST, STAGING, PRODUCTION, UNKNOWN]
+
+    IncidentListItem:
+      type: object
+      required: [id, title, type, severity, status, component, environment, sources, awaiting_approval,
+        first_seen_at, last_seen_at, resolved_at, created_at, updated_at, allowed_transitions]
+      properties:
+        id:
+          type: integer
+          description: Display it as INC-00012 (5 digits).
+          example: 12
+        title: { type: string, example: Memory saturation · OOMKilled }
+        type: { $ref: '#/components/schemas/IncidentType' }
+        severity: { type: string, enum: [LOW, MEDIUM, HIGH, CRITICAL] }
+        status: { $ref: '#/components/schemas/IncidentStatus' }
+        component: { type: string, example: payment-api }
+        environment: { $ref: '#/components/schemas/IncidentEnvironment' }
+        sources:
+          type: array
+          description: Source types of the incident's events, sorted. Empty if no event is linked.
+          items: { $ref: '#/components/schemas/SourceType' }
+          example: [PROMETHEUS]
+        awaiting_approval:
+          type: boolean
+          description: An approval request is pending and not expired.
+        first_seen_at: { type: string, format: date-time }
+        last_seen_at: { type: string, format: date-time }
+        resolved_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: [string, 'null'], format: date-time }
+        updated_at: { type: [string, 'null'], format: date-time }
+        allowed_transitions:
+          type: array
+          description: Status buttons to show. Empty when the user cannot change the status, or when CLOSED.
+          items: { $ref: '#/components/schemas/IncidentStatus' }
+          example: [ACKNOWLEDGED, RESOLVED]
+
+    IncidentDetail:
+      allOf:
+        - $ref: '#/components/schemas/IncidentListItem'
+        - type: object
+          required: [analysis, approvals, events_count, events]
+          properties:
+            analysis:
+              type: [object, 'null']
+              description: Latest analysis of agent 2; null until it sends one.
+              required: [id, method, summary, probable_cause, recommendation, confidence, llm_model, rag_sources, created_at]
+              properties:
+                id: { type: integer }
+                method: { type: string, enum: [RULE, LLM] }
+                summary: { type: string }
+                probable_cause: { type: [string, 'null'] }
+                recommendation: { type: [string, 'null'] }
+                confidence: { type: [number, 'null'], minimum: 0, maximum: 1, example: 0.87 }
+                llm_model: { type: [string, 'null'] }
+                rag_sources:
+                  type: array
+                  items: { type: object }
+                created_at: { type: [string, 'null'], format: date-time }
+            approvals:
+              type: array
+              description: Approval requests of the incident, newest first. Decide them with /api/v1/approvals/{approval}/decide.
+              items:
+                type: object
+                required: [id, action, risk, status, decided_by, decided_at, created_at, expires_at, is_expired, can_decide]
+                properties:
+                  id: { type: integer }
+                  action: { type: string }
+                  risk: { $ref: '#/components/schemas/Severity' }
+                  status: { $ref: '#/components/schemas/ApprovalStatus' }
+                  decided_by: { type: [integer, 'null'] }
+                  decided_at: { type: [string, 'null'], format: date-time }
+                  created_at: { type: [string, 'null'], format: date-time }
+                  expires_at: { type: string, format: date-time }
+                  is_expired: { type: boolean }
+                  can_decide: { type: boolean }
+            events_count:
+              type: integer
+              description: All events of the incident (the list below is limited to the 50 newest).
+            events:
+              type: array
+              items:
+                type: object
+                required: [id, occurred_at, source, event_type, severity, component, message]
+                properties:
+                  id: { type: integer }
+                  occurred_at: { type: string, format: date-time }
+                  source:
+                    type: object
+                    required: [type, name]
+                    properties:
+                      type: { $ref: '#/components/schemas/SourceType' }
+                      name: { type: string }
+                  event_type: { type: string, example: LOG }
+                  severity: { $ref: '#/components/schemas/Severity' }
+                  component: { type: string }
+                  message: { type: string }
+
+    IncidentDetailResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/IncidentDetail'
+
+    IncidentPage:
+      type: object
+      required: [data, links, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/IncidentListItem'
+        links:
+          $ref: '#/components/schemas/ApprovalPage/properties/links'
+        meta:
+          $ref: '#/components/schemas/ApprovalPage/properties/meta'
 
     IncidentType:
       type: string

@@ -66,6 +66,17 @@ class Approval extends Model
     }
 
     /**
+     * En attente d'une decision et pas encore expiree (meme regle que ApprovalExpiration).
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeAwaitingDecision(Builder $query): void
+    {
+        $query->where('status', ApprovalStatus::Pending)
+            ->where('created_at', '>', now()->subMinutes((int) config('incidents.approval_ttl_minutes')));
+    }
+
+    /**
      * Demandes visibles par l'utilisateur : celles des incidents de son espace.
      *
      * @param  Builder<self>  $query
