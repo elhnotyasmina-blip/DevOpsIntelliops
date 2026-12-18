@@ -2,6 +2,7 @@
 
 namespace App\Modules\Audit\Http\Requests;
 
+use App\Modules\Users\Enums\Role;
 use App\Shared\Audit\ActorType;
 use App\Shared\Audit\AuditAction;
 use App\Shared\Audit\AuditSubject;
@@ -15,7 +16,9 @@ use Illuminate\Validation\Rule;
 class ListAuditLogsRequest extends FormRequest
 {
     /** Filtres de recherche (tous les champs sauf la pagination) */
-    public const FILTERS = ['from', 'to', 'action', 'actor_type', 'actor_id', 'subject_type', 'subject_id', 'trace_id'];
+    public const FILTERS = [
+        'from', 'to', 'action', 'actor_type', 'actor_id', 'actor_role', 'subject_type', 'subject_id', 'trace_id', 'search',
+    ];
 
     public const DEFAULT_PER_PAGE = 50;
 
@@ -35,9 +38,13 @@ class ListAuditLogsRequest extends FormRequest
             'action' => ['nullable', Rule::enum(AuditAction::class)],
             'actor_type' => ['nullable', Rule::enum(ActorType::class)],
             'actor_id' => ['nullable', 'string', 'max:100'],
+            // Role ACTUEL de l'utilisateur (ADMIN, BACKEND...)
+            'actor_role' => ['nullable', Rule::enum(Role::class)],
             'subject_type' => ['nullable', Rule::enum(AuditSubject::class)],
             'subject_id' => ['nullable', 'string', 'max:50'],
             'trace_id' => ['nullable', 'string', 'max:100'],
+            // Barre de recherche : nom ou email de l'utilisateur, en partie
+            'search' => ['nullable', 'string', 'max:255', 'not_regex:/\x00/'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
             'cursor' => ['nullable', 'string', 'max:500'],
         ];

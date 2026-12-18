@@ -21,6 +21,7 @@ use Symfony\Component\HttpFoundation\Response;
  * - Appels anonymes ignores (formulaire de connexion incomplet, jeton absent ou invalide) :
  *   n'importe qui peut en envoyer des milliers. Les actions anonymes utiles (connexion,
  *   mot de passe oublie) ecrivent deja leur propre ligne.
+ * - Exceptions (EXEMPT_ROUTES) : seulement quand la requete reussit. Un refus reste trace.
  * - Une ligne HTTP_REQUEST dans le journal = une route qui devrait ecrire sa ligne precise.
  *
  * Applique a tout le groupe "api" (bootstrap/app.php).
@@ -28,6 +29,12 @@ use Symfony\Component\HttpFoundation\Response;
 class RecordUnauditedRequests
 {
     private const MODIFYING_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
+
+    /**
+     * Marquer une notification comme lue : action sans risque, repetee des centaines de fois,
+     * deja datee dans notification_logs.read_at. Elle noierait les vraies actions du journal.
+     */
+    private const EXEMPT_ROUTES = ['notifications.read', 'notifications.read-all'];
 
     public function __construct(private readonly AuditTrail $audit) {}
 
@@ -37,11 +44,19 @@ class RecordUnauditedRequests
 
         $response = $next($request);
 
-        if (in_array($request->method(), self::MODIFYING_METHODS, true) && ! $this->audit->hasRecordedInRequest()) {
+        if (in_array($request->method(), self::MODIFYING_METHODS, true)
+            && ! $this->audit->hasRecordedInRequest()
+            && ! $this->isExempt($request, $response)) {
             $this->recordFallback($request, $response);
         }
 
         return $response;
+    }
+
+    private function isExempt(Request $request, Response $response): bool
+    {
+        return $response->isSuccessful()
+            && in_array($request->route()?->getName(), self::EXEMPT_ROUTES, true);
     }
 
     private function recordFallback(Request $request, Response $response): void
