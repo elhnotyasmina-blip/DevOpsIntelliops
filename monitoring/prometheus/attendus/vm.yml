@@ -25,9 +25,10 @@ groups:
         expr: vector(1)
         labels: { environment: prod, vm: app, composant: library/postgres }
       # --- vm-data
+      # postgres et postgres-sauvegarde : image d'IntelliOps (infra/postgres)
       - record: intelliops:containers_expected
-        expr: vector(1)
-        labels: { environment: prod, vm: data, composant: library/postgres }
+        expr: vector(2)
+        labels: { environment: prod, vm: data, composant: intelliops/postgres }
       - record: intelliops:containers_expected
         expr: vector(1)
         labels: { environment: prod, vm: data, composant: qdrant/qdrant }
@@ -71,7 +72,7 @@ groups:
       # --- vm-data
       - record: intelliops:containers_expected
         expr: vector(1) and on () intelliops:staging_running{vm="data"}
-        labels: { environment: staging, vm: data, composant: library/postgres }
+        labels: { environment: staging, vm: data, composant: intelliops/postgres }
       - record: intelliops:containers_expected
         expr: vector(1) and on () intelliops:staging_running{vm="data"}
         labels: { environment: staging, vm: data, composant: qdrant/qdrant }

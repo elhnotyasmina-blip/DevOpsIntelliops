@@ -66,6 +66,8 @@ Roles et schemas sont crees par `infra/postgres/init/` a la premiere initialisat
 
 **Journal d'audit** (`audit.audit_logs`, cree par `infra/postgres/init/02-audit.sql`) : appartient a l'administrateur ; `backend` peut seulement **ajouter et lire** ; `agents` n'a aucun acces au journal (UPDATE, DELETE, TRUNCATE refuses). Chaque ligne est chainee a la precedente par une empreinte SHA-256 : `select * from audit.verify_chain();` liste les lignes falsifiees (aucune ligne = journal intact).
 
+**Sauvegardes** (production) : pgBackRest envoie chaque modification au fil de l'eau (au pire une minute perdue) vers un stockage S3 externe, chiffre et non effacable depuis le serveur ; retour possible a n'importe quelle minute des 30 derniers jours ; test de restauration automatique chaque semaine, avec verification du journal d'audit. Staging : aucune sauvegarde. Guide et procedures de restauration : [docs/architecture/sauvegardes.md](docs/architecture/sauvegardes.md).
+
 **Donnees de dev** : en dev, `docker compose up` lance les migrations **et** les seeders (idempotents, refuses en production). Comptes crees, mot de passe `password` :
 
 | Email | Role |
@@ -89,6 +91,7 @@ Contrat d'echange entre agents et backend : [docs/contrat-echange.md](docs/contr
 make test            # les 3 composants via leur cible Docker "test", + la base
 make test-backend    # ou un seul
 make test-db         # base PostgreSQL (journal d'audit) sur un PostgreSQL jetable
+make test-sauvegarde # sauvegardes PostgreSQL : restauration, derniere minute, sinistre, sabotages
 make test-webhooks   # entree des webhooks : signature, adresses, limites (9 sources)
 ```
 **Tests Backend** : `make test-backend` cree automatiquement un PostgreSQL

@@ -13,10 +13,10 @@ groups:
         expr: |
           count by (environment, vm, composant) (
             label_replace(
-              container_last_seen{image=~"(.*/)?(intelliops/(frontend|backend|agents)|qdrant/qdrant|keycloak/keycloak|library/postgres|ollama/ollama|grafana/grafana)[:@].*"}
+              container_last_seen{image=~"(.*/)?(intelliops/(frontend|backend|agents|postgres)|qdrant/qdrant|keycloak/keycloak|library/postgres|ollama/ollama|grafana/grafana)[:@].*"}
                 > time() - 90,
               "composant", "$2", "image",
-              "(.*/)?(intelliops/(?:frontend|backend|agents)|qdrant/qdrant|keycloak/keycloak|library/postgres|ollama/ollama|grafana/grafana)[:@].*"
+              "(.*/)?(intelliops/(?:frontend|backend|agents|postgres)|qdrant/qdrant|keycloak/keycloak|library/postgres|ollama/ollama|grafana/grafana)[:@].*"
             )
           )
 
@@ -87,3 +87,78 @@ groups:
         annotations:
           summary: Plus aucun evenement recu
           description: "Aucune source n'a envoye d'evenement depuis plus de 3 jours : la collecte (agent 1) est sans doute en panne."
+
+  # Sauvegardes de PostgreSQL (postgres-sauvegarde, docs/architecture/sauvegardes.md).
+  # Staging n'en a pas (donnees fictives) : filtre environment!="staging" partout.
+  - name: sauvegardes
+    rules:
+      # Chaque nuit a 1 h UTC + marge. Depot vide (0) : sonne aussi.
+      - alert: BackupTooOld
+        expr: time() - intelliops_backup_last_success_timestamp_seconds{environment!="staging"} > 26 * 3600
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: Sauvegarde de la base trop ancienne
+          description: "Aucune sauvegarde reussie de PostgreSQL depuis plus de 26 heures. Lire : docker compose logs postgres-sauvegarde."
+
+      # Nouvel essai automatique chaque heure : l'alerte s'eteint au premier essai reussi
+      - alert: BackupFailed
+        expr: intelliops_backup_last_attempt_success{environment!="staging"} == 0
+        labels:
+          severity: warning
+        annotations:
+          summary: Sauvegarde de la base en echec
+          description: "La derniere sauvegarde de PostgreSQL a echoue (nouvel essai chaque heure). Lire : docker compose logs postgres-sauvegarde."
+
+      # Stockage injoignable, acces refuse ou mauvaise cle de chiffrement
+      - alert: BackupRepositoryUnavailable
+        expr: intelliops_backup_repository_ok{environment!="staging"} == 0
+        for: 30m
+        labels:
+          severity: critical
+        annotations:
+          summary: Stockage des sauvegardes inutilisable
+          description: "Le depot des sauvegardes est injoignable ou illisible depuis 30 minutes (reseau, cle d'acces au stockage, cle de chiffrement). Detail : docker compose exec postgres-sauvegarde pgbackrest info."
+
+      # Les journaux de modifications ne partent plus : on ne peut plus revenir a la derniere
+      # minute, et ils s'accumulent sur le disque de vm-data jusqu'a le remplir
+      - alert: WalArchivingFailing
+        expr: |
+          intelliops_backup_wal_last_failed_timestamp_seconds{environment!="staging"}
+            > intelliops_backup_wal_last_archived_timestamp_seconds{environment!="staging"}
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: Envoi des journaux de modifications en echec
+          description: "PostgreSQL n'arrive plus a envoyer ses journaux de modifications au stockage depuis 10 minutes : les dernieres modifications ne sont plus protegees et ces journaux remplissent le disque. Lire : docker compose logs postgres."
+
+      # Sauvegarde non restaurable, ou journal d'audit restaure altere
+      - alert: RestoreTestFailed
+        expr: intelliops_restore_test_success{environment!="staging"} == 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Test de restauration en echec
+          description: "La derniere sauvegarde n'a pas pu etre restauree, ou le journal d'audit de la base restauree est altere. Lire : docker compose logs postgres-sauvegarde ; relancer : docker compose exec postgres-sauvegarde sauvegarde-service tester."
+
+      # Un test chaque dimanche : 8 jours sans test = planificateur bloque
+      - alert: RestoreTestTooOld
+        expr: time() - intelliops_restore_test_timestamp_seconds{environment!="staging"} > 8 * 86400
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Aucun test de restauration recent
+          description: "Aucun test de restauration depuis plus de 8 jours. Lancer : docker compose exec postgres-sauvegarde sauvegarde-service tester."
+
+      # Plus aucune mesure : sans elle, les alertes ci-dessus ne peuvent plus sonner
+      - alert: BackupMetricsMissing
+        expr: absent(intelliops_backup_repository_ok{environment!="staging"})
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: Sauvegardes non surveillees
+          description: "Aucune mesure de postgres-sauvegarde depuis 15 minutes : conteneur arrete, secrets/sauvegarde/secrets.conf absent, ou variables SAUVEGARDE_* manquantes. Lire : docker compose logs postgres-sauvegarde."

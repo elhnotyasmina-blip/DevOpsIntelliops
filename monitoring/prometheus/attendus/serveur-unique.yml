@@ -21,7 +21,11 @@ groups:
       - record: intelliops:containers_expected
         expr: vector(1)
         labels: { composant: keycloak/keycloak }
-      # postgres (application) et keycloak-db
+      # keycloak-db (image officielle)
+      - record: intelliops:containers_expected
+        expr: vector(1)
+        labels: { composant: library/postgres }
+      # postgres (application) et postgres-sauvegarde : image d'IntelliOps (infra/postgres)
       - record: intelliops:containers_expected
         expr: vector(2)
-        labels: { composant: library/postgres }
+        labels: { composant: intelliops/postgres }

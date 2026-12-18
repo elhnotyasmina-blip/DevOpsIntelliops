@@ -220,6 +220,30 @@ done
 assembler prod app --services | grep -qx verif-staging && echec "prod : verif-staging present"
 echo "  ok    base et application du staging attendent verif-staging (sans reseau) ; absent en prod"
 
+echo "== Sauvegardes de PostgreSQL"
+# Production : envoi continu des journaux + postgres-sauvegarde sur vm-data seulement, donnees
+# de la base en lecture seule pour lui. Staging : ni envoi, ni sauvegarde, ni secrets.
+bloc_service() { awk -v s="  $1:" '$0 == s { x = 1; print; next } x && /^  [^ ]/ { x = 0 } x'; }
+c=$(assembler prod data)
+echo "$c" | bloc_service postgres | grep -q 'archive_command=pgbackrest archive-push %p' \
+    || echec "vm-data (prod) : postgres n'envoie pas ses journaux de modifications"
+echo "$c" | bloc_service postgres | grep -Eq 'image: (.*/)?intelliops/postgres:' \
+    || echec "vm-data (prod) : postgres sans l'image d'IntelliOps (pgBackRest absent)"
+echo "$c" | bloc_service postgres-sauvegarde | awk '/target: \/var\/lib\/postgresql\/data$/ { t = 1; next }
+    t && /read_only: true/ { ok = 1 } t && /^      - / { t = 0 } END { exit !ok }' \
+    || echec "vm-data (prod) : donnees de la base modifiables par postgres-sauvegarde"
+echo "$c" | bloc_service postgres-sauvegarde | grep -q 'PGBACKREST_REPO1_CIPHER_TYPE: aes-256-cbc' \
+    || echec "vm-data (prod) : sauvegardes non chiffrees"
+for vm in app llm monitoring; do
+    assembler prod "$vm" --services | grep -qx postgres-sauvegarde && echec "vm-$vm (prod) : postgres-sauvegarde present"
+done
+c=$(assembler staging data)
+echo "$c" | grep -q 'archive_mode=on' && echec "vm-data (staging) : journaux du staging envoyes au stockage"
+echo "$c" | grep -q 'target: /run/secrets/sauvegarde' && echec "vm-data (staging) : secrets des sauvegardes donnes au staging"
+assembler staging data --services | grep -qx postgres-sauvegarde && echec "vm-data (staging) : postgres-sauvegarde present"
+echo "  ok    prod : envoi continu, postgres-sauvegarde sur vm-data seulement, chiffre, base en lecture seule"
+echo "  ok    staging : ni envoi, ni sauvegarde, ni secrets"
+
 echo "== Images d'IntelliOps"
 for registre in "" registry.example.com/groupe/intelliops; do
     images=$(IMAGE_REGISTRY=$registre IMAGE_TAG=v9 assembler staging app | sed -n 's/^    image: //p' \

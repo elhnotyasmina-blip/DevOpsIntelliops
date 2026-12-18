@@ -43,7 +43,9 @@ tests:
         values: '0+60x40'
       - series: 'container_last_seen{name="prod-app-k0", environment="prod", vm="app", image="docker.io/keycloak/keycloak:26"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="docker.io/library/postgres:16"}'
+      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="registry.gitlab.com/groupe/intelliops/postgres:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-data-s0", environment="prod", vm="data", image="registry.gitlab.com/groupe/intelliops/postgres:1"}'
         values: '0+60x40'
       - series: 'container_last_seen{name="prod-data-q0", environment="prod", vm="data", image="docker.io/qdrant/qdrant:v1"}'
         values: '0+60x40'
@@ -110,7 +112,9 @@ tests:
         values: '0+60x40'
       - series: 'container_last_seen{name="prod-app-k0", environment="prod", vm="app", image="docker.io/keycloak/keycloak:26"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="docker.io/library/postgres:16"}'
+      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="registry.gitlab.com/groupe/intelliops/postgres:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-data-s0", environment="prod", vm="data", image="registry.gitlab.com/groupe/intelliops/postgres:1"}'
         values: '0+60x40'
       - series: 'container_last_seen{name="prod-data-q0", environment="prod", vm="data", image="docker.io/qdrant/qdrant:v1"}'
         values: '0+60x40'
@@ -136,7 +140,7 @@ tests:
         values: '0+60x40'
       - series: 'container_last_seen{name="staging-app-k0", environment="staging", vm="app", image="docker.io/keycloak/keycloak:26"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="staging-data-p0", environment="staging", vm="data", image="docker.io/library/postgres:16"}'
+      - series: 'container_last_seen{name="staging-data-p0", environment="staging", vm="data", image="registry.gitlab.com/groupe/intelliops/postgres:1"}'
         values: '0+60x40'
       - series: 'container_last_seen{name="staging-data-q0", environment="staging", vm="data", image="docker.io/qdrant/qdrant:v1"}'
         values: '0+60x40'
@@ -200,7 +204,9 @@ tests:
         values: '0+60x40'
       - series: 'container_last_seen{name="prod-app-k0", environment="prod", vm="app", image="docker.io/keycloak/keycloak:26"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="docker.io/library/postgres:16"}'
+      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="registry.gitlab.com/groupe/intelliops/postgres:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-data-s0", environment="prod", vm="data", image="registry.gitlab.com/groupe/intelliops/postgres:1"}'
         values: '0+60x40'
       - series: 'container_last_seen{name="prod-data-q0", environment="prod", vm="data", image="docker.io/qdrant/qdrant:v1"}'
         values: '0+60x40'
@@ -226,7 +232,7 @@ tests:
         values: '0+60x40'
       - series: 'container_last_seen{name="staging-app-k0", environment="staging", vm="app", image="docker.io/keycloak/keycloak:26"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="staging-data-p0", environment="staging", vm="data", image="docker.io/library/postgres:16"}'
+      - series: 'container_last_seen{name="staging-data-p0", environment="staging", vm="data", image="registry.gitlab.com/groupe/intelliops/postgres:1"}'
         values: '0+60x40'
       - series: 'container_last_seen{name="staging-data-q0", environment="staging", vm="data", image="docker.io/qdrant/qdrant:v1"}'
         values: '0+60x40'
@@ -286,8 +292,10 @@ tests:
         values: '0+60x40'
       - series: 'container_last_seen{name="prod-app-k0", environment="prod", vm="app", image="docker.io/keycloak/keycloak:26"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="docker.io/library/postgres:16"}'
+      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="registry.gitlab.com/groupe/intelliops/postgres:1"}'
         values: '0+60x10 600x4 _x26'
+      - series: 'container_last_seen{name="prod-data-s0", environment="prod", vm="data", image="registry.gitlab.com/groupe/intelliops/postgres:1"}'
+        values: '0+60x40'
       - series: 'container_last_seen{name="prod-data-q0", environment="prod", vm="data", image="docker.io/qdrant/qdrant:v1"}'
         values: '0+60x40'
       - series: 'container_last_seen{name="prod-llm-o0", environment="prod", vm="llm", image="docker.io/ollama/ollama:0.40"}'
@@ -312,7 +320,7 @@ tests:
         values: '0+60x40'
       - series: 'container_last_seen{name="staging-app-k0", environment="staging", vm="app", image="docker.io/keycloak/keycloak:26"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="staging-data-p0", environment="staging", vm="data", image="docker.io/library/postgres:16"}'
+      - series: 'container_last_seen{name="staging-data-p0", environment="staging", vm="data", image="registry.gitlab.com/groupe/intelliops/postgres:1"}'
         values: '0+60x40'
       - series: 'container_last_seen{name="staging-data-q0", environment="staging", vm="data", image="docker.io/qdrant/qdrant:v1"}'
         values: '0+60x40'
@@ -324,10 +332,10 @@ tests:
               severity: critical
               environment: prod
               vm: data
-              composant: library/postgres
+              composant: intelliops/postgres
             exp_annotations:
-              summary: "Conteneur arrete (library/postgres) sur vm-data"
-              description: "Il manque 1 conteneur(s) library/postgres depuis environ 3 minutes. Pour savoir lequel : docker compose ps -a."
+              summary: "Conteneur arrete (intelliops/postgres) sur vm-data"
+              description: "Il manque 1 conteneur(s) intelliops/postgres depuis environ 3 minutes. Pour savoir lequel : docker compose ps -a."
       - eval_time: 14m
         alertname: CollectorSilent
 
@@ -370,7 +378,9 @@ tests:
         values: '0+60x40'
       - series: 'container_last_seen{name="prod-app-k0", environment="prod", vm="app", image="docker.io/keycloak/keycloak:26"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="docker.io/library/postgres:16"}'
+      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="registry.gitlab.com/groupe/intelliops/postgres:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-data-s0", environment="prod", vm="data", image="registry.gitlab.com/groupe/intelliops/postgres:1"}'
         values: '0+60x40'
       - series: 'container_last_seen{name="prod-data-q0", environment="prod", vm="data", image="docker.io/qdrant/qdrant:v1"}'
         values: '0+60x40'
@@ -396,7 +406,7 @@ tests:
         values: '0+60x40'
       - series: 'container_last_seen{name="staging-app-k0", environment="staging", vm="app", image="docker.io/keycloak/keycloak:26"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="staging-data-p0", environment="staging", vm="data", image="docker.io/library/postgres:16"}'
+      - series: 'container_last_seen{name="staging-data-p0", environment="staging", vm="data", image="registry.gitlab.com/groupe/intelliops/postgres:1"}'
         values: '0+60x10 600x4 _x26'
       - series: 'container_last_seen{name="staging-data-q0", environment="staging", vm="data", image="docker.io/qdrant/qdrant:v1"}'
         values: '0+60x40'
@@ -408,10 +418,10 @@ tests:
               severity: critical
               environment: staging
               vm: data
-              composant: library/postgres
+              composant: intelliops/postgres
             exp_annotations:
-              summary: "Conteneur arrete (library/postgres) sur vm-data (staging)"
-              description: "Il manque 1 conteneur(s) library/postgres depuis environ 3 minutes. Pour savoir lequel : docker compose ps -a."
+              summary: "Conteneur arrete (intelliops/postgres) sur vm-data (staging)"
+              description: "Il manque 1 conteneur(s) intelliops/postgres depuis environ 3 minutes. Pour savoir lequel : docker compose ps -a."
 
   # Un conteneur non range (environment=autre) ne compte pas pour la production
   - interval: 1m
@@ -448,15 +458,17 @@ tests:
         values: '0+60x40'
       - series: 'container_last_seen{name="prod-app-k0", environment="prod", vm="app", image="docker.io/keycloak/keycloak:26"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="docker.io/library/postgres:16"}'
+      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="registry.gitlab.com/groupe/intelliops/postgres:1"}'
         values: '0+60x10 600x4 _x26'
+      - series: 'container_last_seen{name="prod-data-s0", environment="prod", vm="data", image="registry.gitlab.com/groupe/intelliops/postgres:1"}'
+        values: '0+60x40'
       - series: 'container_last_seen{name="prod-data-q0", environment="prod", vm="data", image="docker.io/qdrant/qdrant:v1"}'
         values: '0+60x40'
       - series: 'container_last_seen{name="prod-llm-o0", environment="prod", vm="llm", image="docker.io/ollama/ollama:0.40"}'
         values: '0+60x40'
       - series: 'container_last_seen{name="prod-monitoring-g0", environment="prod", vm="monitoring", image="docker.io/grafana/grafana:13"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="x", environment="autre", vm="data", image="docker.io/library/postgres:16"}'
+      - series: 'container_last_seen{name="x", environment="autre", vm="data", image="registry.gitlab.com/groupe/intelliops/postgres:1"}'
         values: '0+60x40'
     alert_rule_test:
       - eval_time: 14m
@@ -466,10 +478,10 @@ tests:
               severity: critical
               environment: prod
               vm: data
-              composant: library/postgres
+              composant: intelliops/postgres
             exp_annotations:
-              summary: "Conteneur arrete (library/postgres) sur vm-data"
-              description: "Il manque 1 conteneur(s) library/postgres depuis environ 3 minutes. Pour savoir lequel : docker compose ps -a."
+              summary: "Conteneur arrete (intelliops/postgres) sur vm-data"
+              description: "Il manque 1 conteneur(s) intelliops/postgres depuis environ 3 minutes. Pour savoir lequel : docker compose ps -a."
 
   # Staging s'arrete completement a 10 min : AUCUNE alerte, meme si une derniere mesure valait 0
   - interval: 1m
@@ -510,7 +522,9 @@ tests:
         values: '0+60x40'
       - series: 'container_last_seen{name="prod-app-k0", environment="prod", vm="app", image="docker.io/keycloak/keycloak:26"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="docker.io/library/postgres:16"}'
+      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="registry.gitlab.com/groupe/intelliops/postgres:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-data-s0", environment="prod", vm="data", image="registry.gitlab.com/groupe/intelliops/postgres:1"}'
         values: '0+60x40'
       - series: 'container_last_seen{name="prod-data-q0", environment="prod", vm="data", image="docker.io/qdrant/qdrant:v1"}'
         values: '0+60x40'
@@ -536,7 +550,7 @@ tests:
         values: '0+60x10 _x30'
       - series: 'container_last_seen{name="staging-app-k0", environment="staging", vm="app", image="docker.io/keycloak/keycloak:26"}'
         values: '0+60x10 _x30'
-      - series: 'container_last_seen{name="staging-data-p0", environment="staging", vm="data", image="docker.io/library/postgres:16"}'
+      - series: 'container_last_seen{name="staging-data-p0", environment="staging", vm="data", image="registry.gitlab.com/groupe/intelliops/postgres:1"}'
         values: '0+60x10 _x30'
       - series: 'container_last_seen{name="staging-data-q0", environment="staging", vm="data", image="docker.io/qdrant/qdrant:v1"}'
         values: '0+60x10 _x30'
@@ -625,7 +639,9 @@ tests:
         values: '0+60x40'
       - series: 'container_last_seen{name="prod-app-k0", environment="prod", vm="app", image="docker.io/keycloak/keycloak:26"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="docker.io/library/postgres:16"}'
+      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="registry.gitlab.com/groupe/intelliops/postgres:1"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="prod-data-s0", environment="prod", vm="data", image="registry.gitlab.com/groupe/intelliops/postgres:1"}'
         values: '0+60x40'
       - series: 'container_last_seen{name="prod-data-q0", environment="prod", vm="data", image="docker.io/qdrant/qdrant:v1"}'
         values: '0+60x40'
@@ -651,7 +667,7 @@ tests:
         values: '_x13 780+60x27'
       - series: 'container_last_seen{name="staging-app-k0", environment="staging", vm="app", image="docker.io/keycloak/keycloak:26"}'
         values: '_x13 780+60x27'
-      - series: 'container_last_seen{name="staging-data-p0", environment="staging", vm="data", image="docker.io/library/postgres:16"}'
+      - series: 'container_last_seen{name="staging-data-p0", environment="staging", vm="data", image="registry.gitlab.com/groupe/intelliops/postgres:1"}'
         values: '_x13 780+60x27'
       - series: 'container_last_seen{name="staging-data-q0", environment="staging", vm="data", image="docker.io/qdrant/qdrant:v1"}'
         values: '_x13 780+60x27'
@@ -741,7 +757,9 @@ tests:
         values: '0+60x40'
       - series: 'container_last_seen{name="prod-app-k0", environment="prod", vm="app", image="docker.io/keycloak/keycloak:26"}'
         values: '0+60x40'
-      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="docker.io/library/postgres:16"}'
+      - series: 'container_last_seen{name="prod-data-p0", environment="prod", vm="data", image="registry.gitlab.com/groupe/intelliops/postgres:1"}'
+        values: '0+60x10 _x30'
+      - series: 'container_last_seen{name="prod-data-s0", environment="prod", vm="data", image="registry.gitlab.com/groupe/intelliops/postgres:1"}'
         values: '0+60x10 _x30'
       - series: 'container_last_seen{name="prod-data-q0", environment="prod", vm="data", image="docker.io/qdrant/qdrant:v1"}'
         values: '0+60x10 _x30'
@@ -889,3 +907,25 @@ tests:
         alertname: AuditNotVerified
       - eval_time: 4400m
         alertname: NoEventsReceived
+
+  # Sauvegardes : mesures de la prod seulement. Une mesure etiquetee staging ne sonne jamais,
+  # et ne cache pas l'absence de celles de la prod
+  - interval: 1m
+    input_series:
+      - series: 'intelliops_backup_repository_ok{job="sauvegarde", environment="staging", vm="data"}'
+        values: '0x60'
+      - series: 'intelliops_backup_last_success_timestamp_seconds{job="sauvegarde", environment="staging", vm="data"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: BackupRepositoryUnavailable
+      - eval_time: 50m
+        alertname: BackupTooOld
+      - eval_time: 50m
+        alertname: BackupMetricsMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "Sauvegardes non surveillees"
+              description: "Aucune mesure de postgres-sauvegarde depuis 15 minutes : conteneur arrete, secrets/sauvegarde/secrets.conf absent, ou variables SAUVEGARDE_* manquantes. Lire : docker compose logs postgres-sauvegarde."

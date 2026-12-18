@@ -1,7 +1,7 @@
-# Secrets de production (monitoring, webhooks, HTTPS)
+# Secrets de production (monitoring, webhooks, HTTPS, sauvegardes)
 
 Ce dossier contient les secrets lus par le monitoring, par l'agent 1 (webhooks des sources) et
-par le portier HTTPS **en production**. Seul ce fichier est
+par le portier HTTPS et les sauvegardes de PostgreSQL **en production**. Seul ce fichier est
 dans Git : tout le reste est ignoré (`.gitignore`). Ne jamais copier un secret dans un ticket,
 un message ou un email.
 
@@ -22,6 +22,7 @@ un message ou un email.
 | `edge/prod.crt`, `edge/prod.key` | Mode `fichiers` | Certificat (chaîne complète) et clé du nom de l'application | `.crt` en `444`, `.key` : `chown root`, `chmod 400` |
 | `edge/staging.crt`, `edge/staging.key` | Mode `fichiers`, si le staging a un nom | idem pour le staging. La clé d'une autorité de test (`scripts/edge-certificat.sh`) ne va **jamais** sur un serveur | idem |
 | `mailpit/htpasswd` | Staging (vm-app) | Mot de passe de l'équipe pour lire la boîte de test du staging (`docs/architecture/emails.md`) | `chown 65534` puis `chmod 400` (Mailpit tourne sous `nobody`) |
+| `sauvegarde/secrets.conf` | **Oui** (vm-data, production) | Clé de chiffrement des sauvegardes et clé d'accès au stockage S3 (`docs/architecture/sauvegardes.md`). Format ci-dessous. La clé de chiffrement est créée **une seule fois**, rangée dans le coffre **et** hors ligne : perdue ou changée, les sauvegardes existantes deviennent illisibles | `chown 70` puis `chmod 400` (PostgreSQL et postgres-sauvegarde tournent sous l'utilisateur 70) |
 | `webhooks/<source>` (`gitlab`, `trivy`…, en minuscules) | Pour chaque source branchée | Secret de la source : donné par GitLab (signing token), ou `make webhook-secret` pour les autres. Absent = source refusée | `chown 10001` puis `chmod 400` (les agents tournent sous l'utilisateur 10001) |
 
 Créer un fichier sans laisser le secret dans l'historique du terminal :
@@ -47,6 +48,18 @@ sudo install -d -m 700 -o 65534 secrets/mailpit
 read -rs MDP && printf 'equipe:%s\n' "$(printf '%s' "$MDP" | openssl passwd -6 -stdin)" \
   | sudo tee secrets/mailpit/htpasswd >/dev/null && unset MDP
 sudo chown 65534 secrets/mailpit/htpasswd && sudo chmod 400 secrets/mailpit/htpasswd
+```
+
+```sh
+# Sauvegardes de PostgreSQL (vm-data, production). Cle de chiffrement : creee UNE fois
+# (openssl rand -base64 48), gardee dans le coffre et hors ligne, jamais regeneree.
+# Cles d'acces au stockage : donnees par l'equipe cloud (ecrire et lire, jamais effacer).
+sudo install -d -m 700 -o 70 secrets/sauvegarde
+read -rs CHIFFREMENT && read -rs S3_CLE && read -rs S3_SECRETE \
+  && printf '[global]\nrepo1-cipher-pass=%s\nrepo1-s3-key=%s\nrepo1-s3-key-secret=%s\n' \
+     "$CHIFFREMENT" "$S3_CLE" "$S3_SECRETE" | sudo tee secrets/sauvegarde/secrets.conf >/dev/null \
+  && unset CHIFFREMENT S3_CLE S3_SECRETE
+sudo chown 70 secrets/sauvegarde/secrets.conf && sudo chmod 400 secrets/sauvegarde/secrets.conf
 ```
 
 ```sh

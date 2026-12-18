@@ -9,6 +9,11 @@ rule_files:
   - /etc/prometheus/rules-prod/*.yml
   - /etc/prometheus/attendus/*.yml
 
+# Cibles qui n'existent qu'en production (sauvegardes) : dossier monte par
+# docker-compose.prod.yml, absent en dev (aucune cible, aucune alerte TargetDown)
+scrape_config_files:
+  - /etc/prometheus/scrape-prod/*.yml
+
 alerting:
   alertmanagers:
     - static_configs:

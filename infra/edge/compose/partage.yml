@@ -23,6 +23,7 @@ services:
   keycloak-db: *hors-vm
   node-exporter: *hors-vm
   postgres-exporter: *hors-vm
+  postgres-sauvegarde: *hors-vm
   reception: *hors-vm
   webhook-gateway: *hors-vm
 

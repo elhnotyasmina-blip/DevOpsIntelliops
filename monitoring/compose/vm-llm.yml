@@ -10,6 +10,8 @@ x-hors-vm: &hors-vm
 services:
   alertmanager: *hors-vm
   postgres-exporter: *hors-vm
+  # Sauvegardes de PostgreSQL : sur vm-data, a cote de la base
+  postgres-sauvegarde: *hors-vm
 
   collecteur:
     profiles: !reset []

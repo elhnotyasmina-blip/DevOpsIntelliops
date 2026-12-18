@@ -61,8 +61,15 @@ services:
       resources:
         limits: { cpus: "0.1", memory: 16m }
 
+  # Aucune sauvegarde : donnees fictives, recreees en cas de perte. Jamais de sauvegarde de la
+  # prod restauree ici (docs/architecture/sauvegardes.md). Ni envoi des journaux, ni secrets.
   postgres:
     depends_on: *apres-verif
+    command: !override [postgres]
+    volumes: !override
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+  postgres-sauvegarde: *hors-vm
 
   backend-migrate:
     depends_on: *apres-verif

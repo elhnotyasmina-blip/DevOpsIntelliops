@@ -20,6 +20,38 @@ x-hardening: &hardening
   restart: unless-stopped
   security_opt: ["no-new-privileges:true"]
 
+# Sauvegardes de PostgreSQL (pgBackRest) : guide dans docs/architecture/sauvegardes.md.
+# Lues par postgres (envoi continu des journaux de modifications) et postgres-sauvegarde
+# (sauvegarde chaque nuit, test de restauration, mesures). Stockage S3 externe : fourni par
+# l'equipe cloud, ou le serveur peut ecrire mais pas effacer.
+# Secrets (cle de chiffrement, acces au stockage) : secrets/sauvegarde/secrets.conf, lu par
+# pgBackRest lui-meme, jamais en variable (absent de "docker inspect"). Variables SANS ":?" :
+# staging herite de ce fichier et n'a pas de sauvegarde ; un oubli en production arrete
+# postgres-sauvegarde avec un message clair, et les alertes BackupMetricsMissing / BackupTooOld sonnent.
+x-sauvegarde-env: &sauvegarde-env
+  PGBACKREST_STANZA: intelliops
+  PGBACKREST_PG1_PATH: /var/lib/postgresql/data
+  PGBACKREST_PG1_USER: ${POSTGRES_USER}
+  PGBACKREST_REPO1_TYPE: s3
+  PGBACKREST_REPO1_PATH: /intelliops-${INTELLIOPS_ENV:-prod}
+  PGBACKREST_REPO1_S3_BUCKET: ${SAUVEGARDE_S3_BUCKET:-}
+  PGBACKREST_REPO1_S3_ENDPOINT: ${SAUVEGARDE_S3_ENDPOINT:-}
+  PGBACKREST_REPO1_S3_REGION: ${SAUVEGARDE_S3_REGION:-}
+  PGBACKREST_REPO1_S3_URI_STYLE: ${SAUVEGARDE_S3_URI_STYLE:-host}
+  # Chiffre AVANT de quitter le serveur : le stockage ne voit que des donnees illisibles
+  PGBACKREST_REPO1_CIPHER_TYPE: aes-256-cbc
+  # Retour possible a n'importe quelle minute des 30 derniers jours (ADR 0005 : pas de donnees
+  # personnelles gardees indefiniment). Les plus anciennes sont expirees apres chaque sauvegarde.
+  PGBACKREST_REPO1_RETENTION_FULL_TYPE: time
+  PGBACKREST_REPO1_RETENTION_FULL: "30"
+  PGBACKREST_COMPRESS_TYPE: zst
+  PGBACKREST_START_FAST: "y"
+  # Envoi des journaux (chaque minute) : seulement les problemes dans les logs de postgres
+  PGBACKREST_LOG_LEVEL_CONSOLE: warn
+  PGBACKREST_LOG_LEVEL_FILE: "off"
+  PGBACKREST_LOCK_PATH: /tmp/pgbackrest
+  PGBACKREST_CONFIG_INCLUDE_PATH: /run/secrets/sauvegarde
+
 # Emails (invitations, mot de passe oublie) : vrai serveur OBLIGATOIRE, sinon ils echouent sans
 # bruit (Mailpit n'existe qu'en dev), et connexion chiffree exigee. Staging : remplace par sa
 # boite de test, aucun email ne sort (docker-compose.staging.yml).
@@ -178,12 +210,68 @@ services:
       resources:
         limits: { cpus: "1.0", memory: 1g }
 
+  # Image d'IntelliOps : l'officielle + pgBackRest (infra/postgres/Dockerfile)
   postgres:
     <<: *dossier
+    image: ${IMAGE_REGISTRY:-intelliops}/postgres:${IMAGE_TAG:-latest}
+    build:
+      context: ./infra/postgres
+      target: production
     restart: unless-stopped
+    # Chaque journal de modifications (WAL) part au depot des qu'il est plein, et au plus tard
+    # chaque minute (archive_timeout) : au pire, une minute de modifications perdue
+    command:
+      - postgres
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=pgbackrest archive-push %p
+      - -c
+      - archive_timeout=60
     environment:
+      <<: *sauvegarde-env
       # Role "monitoring" de postgres-exporter : obligatoire en production
       MONITORING_DB_PASSWORD: ${MONITORING_DB_PASSWORD:?MONITORING_DB_PASSWORD manquant dans .env (make agent-secret)}
+    volumes:
+      # Connexion locale partagee avec postgres-sauvegarde seulement (aucun mot de passe sur le reseau)
+      - postgres_socket:/var/run/postgresql
+      - ./secrets/sauvegarde:/run/secrets/sauvegarde:ro
+
+  # Sauvegarde chaque nuit (complete le dimanche), test de restauration chaque semaine dans une
+  # base jetable avec verification du journal d'audit, mesures pour Prometheus (port 9854).
+  # Meme image que postgres. Donnees de la base en LECTURE SEULE.
+  postgres-sauvegarde:
+    <<: *hardening
+    image: ${IMAGE_REGISTRY:-intelliops}/postgres:${IMAGE_TAG:-latest}
+    user: "70:70"
+    read_only: true
+    cap_drop: [ALL]
+    command: [sauvegarde-service]
+    environment:
+      <<: *sauvegarde-env
+      PGBACKREST_LOG_LEVEL_CONSOLE: info
+      SAUVEGARDE_BASE: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data:ro
+      - postgres_socket:/var/run/postgresql
+      # Base jetable du test de restauration (aussi grande que la base, le temps du test)
+      - postgres_restauration:/restauration
+      - ./secrets/sauvegarde:/run/secrets/sauvegarde:ro
+    tmpfs:
+      - /tmp:size=64m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9854/metrics"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512m }
+    # backend-net : sortie vers le stockage S3, lecture des mesures par Prometheus / le collecteur
+    networks: [backend-net]
 
   # Base PostgreSQL dediee a Keycloak (ADR 0004) : separee de la base de l'application,
   # sur un reseau a elle, joignable par Keycloak seulement.
@@ -260,6 +348,8 @@ services:
     volumes:
       # Alertes qui n'ont de sens qu'en production (conteneur arrete, audit non verifie...)
       - ./monitoring/prometheus/rules-prod:/etc/prometheus/rules-prod:ro
+      # Cibles de production seulement (sauvegardes de PostgreSQL)
+      - ./monitoring/prometheus/scrape-prod:/etc/prometheus/scrape-prod:ro
       # Conteneurs attendus : tout sur un serveur (plusieurs VM : monitoring/compose/vm-monitoring.yml)
       - ./monitoring/prometheus/attendus/serveur-unique.yml:/etc/prometheus/attendus/attendus.yml:ro
     deploy:
@@ -418,6 +508,8 @@ networks:
 
 volumes:
   keycloak_pgdata:
+  postgres_socket:
+  postgres_restauration:
   collecteur_data:
   edge_acme:
 

@@ -52,6 +52,10 @@ include:
     rules:
       - if: '$CI_PIPELINE_SOURCE != "schedule" || "$[[ inputs.renovate_run ]]" != "true"'
 
+  - local: ci/postgres.yml
+    rules:
+      - if: '$CI_PIPELINE_SOURCE != "schedule" || "$[[ inputs.renovate_run ]]" != "true"'
+
   - local: ci/renovate.yml
     rules:
       - if: '$CI_PIPELINE_SOURCE == "schedule" && "$[[ inputs.renovate_run ]]" == "true"'

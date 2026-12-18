@@ -9,6 +9,8 @@ x-hors-vm: &hors-vm
 
 services:
   postgres-exporter: *hors-vm
+  # Sauvegardes de PostgreSQL : sur vm-data, a cote de la base
+  postgres-sauvegarde: *hors-vm
 
   prometheus:
     # Le central ne lit pas le backend : ni secret Keycloak, ni controle de ce secret

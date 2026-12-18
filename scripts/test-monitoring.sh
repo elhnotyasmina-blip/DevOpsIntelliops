@@ -53,6 +53,12 @@ for couple in prod/app:backend-internal prod/app:backend-public prod/app:agents 
         exit 1
     fi
 done
+# Cible de production seulement (scrape-prod/) : la meme dans le collecteur de vm-data
+attendu=$(bloc "$ROOT/monitoring/prometheus/scrape-prod/sauvegarde.yml" sauvegarde)
+if [ -z "$attendu" ] || [ "$attendu" != "$(bloc "$ROOT/monitoring/collecteurs/prod/data.yml" sauvegarde)" ]; then
+    echo "ECHEC : cible sauvegarde differente entre scrape-prod/sauvegarde.yml et collecteurs/prod/data.yml" >&2
+    exit 1
+fi
 echo "  ok    memes cibles que prometheus.yml"
 sh "$ROOT/scripts/test-monitoring-vm.sh"
 
