@@ -2,6 +2,7 @@
 
 namespace App\Modules\Users\Providers;
 
+use App\Modules\Users\Console\InviteFirstAdminCommand;
 use App\Modules\Users\Contracts\ActiveUserLock;
 use App\Modules\Users\Contracts\HasRole;
 use App\Modules\Users\Contracts\UserDirectory;
@@ -54,6 +55,11 @@ class UsersServiceProvider extends ModuleServiceProvider
     public function boot(): void
     {
         parent::boot();
+
+        // Premier administrateur, depuis le serveur seulement (docs/architecture/premier-admin.md)
+        if ($this->app->runningInConsole()) {
+            $this->commands([InviteFirstAdminCommand::class]);
+        }
 
         // Regle unique des mots de passe (reinitialisation et changement dans "Mon compte") :
         // 12 caracteres minimum, avec des lettres et des chiffres

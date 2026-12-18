@@ -161,7 +161,7 @@ if SMTP_HOST='' docker compose --env-file .env.example -f docker-compose.yml -f 
     echec "production acceptee sans SMTP_HOST"
 fi
 prod_mail=$(SMTP_HOST=smtp.vrai.example assembler prod app)
-n=$(echo "$prod_mail" | grep -c '^      MAIL_REQUIRE_TLS: "true"$')
+n=$(echo "$prod_mail" | grep -c '^      MAIL_REQUIRE_TLS: "true"$' || true)
 [ "$n" -ge 4 ] || echec "prod : chiffrement des emails exige par $n services du backend, attendu 4 ou plus"
 echo "$prod_mail" | grep -q '^      MAIL_REQUIRE_TLS: "false"$' && echec "prod : un service du backend envoie sans chiffrement"
 # Staging : meme si le .env donne le vrai serveur, aucun service ne le recoit
@@ -178,7 +178,14 @@ echo "$mp" | grep -qx '      MP_UI_AUTH_FILE: /run/secrets/mailpit/htpasswd' || 
 echo "$mp" | grep -q 'MP_SMTP_RELAY' && echec "staging : mailpit relaie les emails vers l'exterieur"
 reseaux_verifier "$st_mail" "staging" mailpit "backend-net"
 echo "$prod_mail" | grep -qx '  mailpit:' && echec "prod : boite de test presente"
-echo "  ok    prod : serveur email obligatoire, chiffrement exige"
+# Liens des emails (invitation, mot de passe oublie) : adresse publique, jamais localhost
+if BACKEND_APP_URL='' docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.prod.yml \
+    config --quiet 2>/dev/null; then
+    echec "production acceptee sans BACKEND_APP_URL (liens des emails vers localhost)"
+fi
+liens=$(BACKEND_APP_URL=https://app.exemple.test assembler prod app | grep -c '^      FRONTEND_URL: https://app.exemple.test$' || true)
+[ "$liens" -ge 4 ] || echec "prod : liens des emails hors de l'adresse publique ($liens services sur 4)"
+echo "  ok    prod : serveur email obligatoire, chiffrement exige, liens vers l'adresse publique"
 echo "  ok    staging : tout va dans la boite de test (127.0.0.1, mot de passe, sans relais), meme avec le vrai serveur dans le .env"
 
 echo "== Nom de l'environnement et journaux"

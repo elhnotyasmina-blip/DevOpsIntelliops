@@ -24,6 +24,9 @@ x-hardening: &hardening
 # bruit (Mailpit n'existe qu'en dev), et connexion chiffree exigee. Staging : remplace par sa
 # boite de test, aucun email ne sort (docker-compose.staging.yml).
 x-mail-prod: &mail-prod
+  # Liens des emails : l'adresse publique (le frontend relaie /api, meme origine), jamais localhost
+  APP_URL: ${BACKEND_APP_URL:?BACKEND_APP_URL manquant dans .env (https://<EDGE_APP_DOMAINE>)}
+  FRONTEND_URL: ${BACKEND_APP_URL:?BACKEND_APP_URL manquant dans .env (https://<EDGE_APP_DOMAINE>)}
   MAIL_HOST: ${SMTP_HOST:?SMTP_HOST manquant dans .env (serveur email)}
   MAIL_PORT: "${SMTP_PORT:-587}"
   MAIL_FROM_ADDRESS: ${SMTP_FROM:?SMTP_FROM manquant dans .env (expediteur des emails)}

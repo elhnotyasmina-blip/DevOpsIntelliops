@@ -35,7 +35,7 @@ Les ports se changent dans `.env` (`FRONTEND_PORT`, `BACKEND_PORT`, ...).
 |---|---|
 | `docker-compose.yml` | Base commune : services, reseaux segmentes, volumes. Aucun port publie. |
 | `docker-compose.override.yml` | Dev (charge automatiquement) : code monte, rechargement a chaud, ports publies. |
-| `docker-compose.prod.yml` | Prod (`make prod`) : images `production`, durcissement, seul le portier HTTPS (Traefik, 80 et 443) est publie : il mene au frontend, au staging (adresses autorisees) et a l'entree des webhooks (`docs/architecture/https.md`). Grafana sur 127.0.0.1 : tunnel SSH ou VPN ; Qdrant exige `QDRANT_API_KEY` ; serveur email obligatoire et chiffre, le staging garde tout dans sa boite de test (`docs/architecture/emails.md`). Staging : jamais de donnees de la prod, base au nom `..._staging` verifiee au demarrage (`docs/architecture/donnees-staging.md`). |
+| `docker-compose.prod.yml` | Prod (`make prod`) : images `production`, durcissement, seul le portier HTTPS (Traefik, 80 et 443) est publie : il mene au frontend, au staging (adresses autorisees) et a l'entree des webhooks (`docs/architecture/https.md`). Grafana sur 127.0.0.1 : tunnel SSH ou VPN ; Qdrant exige `QDRANT_API_KEY` ; serveur email obligatoire et chiffre, le staging garde tout dans sa boite de test (`docs/architecture/emails.md`). Staging : jamais de donnees de la prod, base au nom `..._staging` verifiee au demarrage (`docs/architecture/donnees-staging.md`). Premier administrateur : `php artisan users:invite-admin` (`docs/architecture/premier-admin.md`). |
 
 En production le portier HTTPS (Traefik) est la seule porte ouverte ; derriere lui, le frontend (Nginx) sert l'application et relaie `/api` vers le backend (meme origine, pas de CORS). En dev, Vite fait le meme relais.
 
