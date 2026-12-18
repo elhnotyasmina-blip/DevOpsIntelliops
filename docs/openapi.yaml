@@ -86,7 +86,7 @@ tags:
       Read-only dashboard statistics for active accounts with a role.
       ADMIN sees global data. IT users see incidents and approvals in
       their own domain and notifications addressed to them.
-      Global event statistics and agents health are restricted to ADMIN.
+      Global event statistics are restricted to ADMIN.
       Dates and timestamps are UTC.
 
   - name: Internal (agents)
@@ -2601,36 +2601,6 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
-  /api/v1/dashboard/health:
-    get:
-      tags:
-        - Dashboard
-      summary: Read agents health (ADMIN)
-      operationId: getDashboardHealth
-      description: >
-        Returns the current status reported by the agents.
-        ADMIN only. If the agents are unreachable, the status is OFFLINE.
-        If their response breaks the contract, the status is INVALID.
-        Version and LLM information are null in both cases.
-        Agents unavailability does not prevent dashboard statistics
-        from being consulted. Reported LLM configuration does not
-        constitute an independent LLM connectivity test.
-      security:
-        - sessionCookie: []
-      responses:
-        '200':
-          description: Current agents health.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/DashboardHealthResponse'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
 components:
   schemas:
     ApprovalStatus:
@@ -4418,43 +4388,6 @@ components:
         created_at:
           type: [string, 'null']
           format: date-time
-
-    DashboardHealthResponse:
-      type: object
-      required:
-        - data
-      properties:
-        data:
-          type: object
-          required:
-            - agents
-            - checked_at
-          properties:
-            agents:
-              type: object
-              required:
-                - status
-                - version
-                - llm
-              properties:
-                status:
-                  type: string
-                  enum: [ONLINE, OFFLINE, INVALID]
-                version:
-                  type: [string, 'null']
-                llm:
-                  type: [object, 'null']
-                  required:
-                    - provider
-                    - model
-                  properties:
-                    provider:
-                      type: string
-                    model:
-                      type: string
-            checked_at:
-              type: string
-              format: date-time
 
   responses:
     Unauthenticated:

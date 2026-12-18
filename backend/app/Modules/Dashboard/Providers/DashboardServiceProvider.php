@@ -11,7 +11,6 @@ class DashboardServiceProvider extends ModuleServiceProvider
     {
         return [
             'view-dashboard' => fn (HasRole $user): bool => $user->hasAnyRole(),
-            'view-dashboard-health' => fn (HasRole $user): bool => $user->isAdmin(),
         ];
     }
 }
