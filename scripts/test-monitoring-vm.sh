@@ -181,6 +181,22 @@ echo "$prod_mail" | grep -qx '  mailpit:' && echec "prod : boite de test present
 echo "  ok    prod : serveur email obligatoire, chiffrement exige"
 echo "  ok    staging : tout va dans la boite de test (127.0.0.1, mot de passe, sans relais), meme avec le vrai serveur dans le .env"
 
+echo "== Nom de l'environnement et journaux"
+# Staging = vraie configuration de prod : APP_ENV du .env ignore (prod ou staging : INTELLIOPS_ENV)
+for e in prod staging; do
+    c=$(APP_ENV=staging LOG_LEVEL=DEBUG assembler "$e" app)
+    autres=$(echo "$c" | awk '/^services:/ { x = 1; next } /^[a-z]/ { x = 0 }
+        x && /^  [a-z0-9-]+:$/ { s = $1 } x && /^      APP_ENV: / && $2 != "production" { print s }' | sort -u | paste -sd' ' -)
+    [ -z "$autres" ] || echec "$e : APP_ENV autre que production pour $autres"
+    for s in backend agents-api; do
+        n=$(echo "$c" | awk -v s="  $s:" '$0 == s { x = 1; next } x && /^  [^ ]/ { x = 0 } x && /^      LOG_LEVEL: DEBUG$/ { print }' | wc -l)
+        [ "$n" -eq 1 ] || echec "$e : $s ne recoit pas LOG_LEVEL du .env"
+    done
+done
+# Une seule variable pour PHP et Python : en majuscules (Python refuse "info")
+grep -qx 'LOG_LEVEL=INFO' .env.example || echec ".env.example : LOG_LEVEL doit valoir INFO (majuscules)"
+echo "  ok    APP_ENV=production en prod et en staging, LOG_LEVEL du .env transmis au backend et aux agents"
+
 echo "== Images d'IntelliOps"
 for registre in "" registry.example.com/groupe/intelliops; do
     images=$(IMAGE_REGISTRY=$registre IMAGE_TAG=v9 assembler staging app | sed -n 's/^    image: //p' \

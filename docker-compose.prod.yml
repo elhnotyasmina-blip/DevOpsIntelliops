@@ -36,8 +36,10 @@ x-agents-prod-secrets: &agents-prod-secrets
   AGENT_NOTIFICATION_SECRET: ${AGENT_NOTIFICATION_SECRET:?AGENT_NOTIFICATION_SECRET manquant dans .env (make agent-secret)}
   ORCHESTRATOR_SECRET: ${ORCHESTRATOR_SECRET:?ORCHESTRATOR_SECRET manquant dans .env (make agent-secret)}
 
-# Agents (notifications) : meme serveur, jamais Mailpit en production
-x-smtp-prod: &smtp-prod
+# Agents. APP_ENV : "production" en prod ET en staging (le staging teste la vraie configuration ;
+# prod ou staging se lit dans INTELLIOPS_ENV). Notifications : meme serveur email que le backend
+x-agents-prod-env: &agents-prod-env
+  APP_ENV: production
   SMTP_HOST: ${SMTP_HOST:?SMTP_HOST manquant dans .env (serveur email)}
   SMTP_PORT: "${SMTP_PORT:-587}"
 
@@ -144,7 +146,7 @@ services:
     read_only: true
     tmpfs: [/tmp]
     environment:
-      <<: [*agents-prod-secrets, *smtp-prod]
+      <<: [*agents-prod-secrets, *agents-prod-env]
     deploy:
       resources:
         limits: { cpus: "1.0", memory: 1g }
@@ -168,7 +170,7 @@ services:
     read_only: true
     tmpfs: [/tmp]
     environment:
-      <<: [*agents-prod-secrets, *smtp-prod]
+      <<: [*agents-prod-secrets, *agents-prod-env]
     deploy:
       resources:
         limits: { cpus: "1.0", memory: 1g }
