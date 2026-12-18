@@ -142,9 +142,10 @@ Le middleware `RecordUnauditedRequests` est appliqué à toutes les routes API, 
 | La route a écrit sa propre ligne | Rien de plus (pas de doublon) |
 | Elle n'en a écrit aucune, appelant connu (utilisateur ou agent) | `HTTP_REQUEST` : méthode, adresse, nom de la route, code de réponse (y compris un refus `403` ou `422`) |
 | Appelant anonyme | Rien (voir plus haut) |
+| Marquer une notification comme lue (`notifications.read`, `notifications.read-all`), réussi | Rien : action sans risque et très fréquente, déjà datée dans `notification_logs.read_at`. Un refus reste tracé |
 | Lecture (`GET`) | Rien |
 
-Il garantit que **rien ne passe sans trace**, même dans une route future mal codée. Il ne remplace pas la ligne précise : il est écrit **après** l'action, il ne peut donc pas l'annuler si le journal est en panne.
+La seule exception est la liste `EXEMPT_ROUTES` du middleware. À part elle, il garantit que **rien ne passe sans trace**, même dans une route future mal codée. Il ne remplace pas la ligne précise : il est écrit **après** l'action, il ne peut donc pas l'annuler si le journal est en panne.
 
 ## Adresse IP
 

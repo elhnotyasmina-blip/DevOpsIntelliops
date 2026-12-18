@@ -26,6 +26,8 @@ Un nouvel utilisateur n'a **aucun rôle**, donc aucun droit, tant qu'un administ
 | Changer son nom et son mot de passe (Paramètres > Mon compte) | ✅ | ✅ | ✅ |
 | Voir les incidents, leurs analyses et leurs demandes de validation | ✅ tous | ✅ uniquement **son espace** | ❌ |
 | Voir l'historique des notifications | ✅ tout | ✅ uniquement **ce qui lui a été envoyé** | ❌ |
+| Voir le détail technique d'un envoi (adresse du destinataire, nombre d'essais, erreur) | ✅ | ❌ | ❌ |
+| Marquer une notification comme lue | ❌ (il supervise, il n'est pas le destinataire) | ✅ uniquement **ce qui lui a été envoyé** | ❌ |
 | Voir la liste brute des événements (toutes sources) | ✅ | ❌ (il les voit à travers les incidents de son espace) | ❌ |
 | Voir les sources et les paramètres IA (modèle, seuils, politiques verrouillées) | ✅ | ✅ (lecture) | ❌ |
 | Changer le statut d'un incident | ✅ | ✅ uniquement son espace | ❌ |
@@ -50,7 +52,7 @@ Un nouvel utilisateur n'a **aucun rôle**, donc aucun droit, tant qu'un administ
 | Rôles | `Users/Enums/Role.php`, colonne `users.role` |
 | Lien type d'incident ↔ rôle | `Incidents/Contracts/Enums/IncidentType` : `responsibleRole()` et `forRole()` |
 | Contrat entre modules | `Users/Contracts/HasRole.php` : les policies reçoivent ce contrat, jamais le modèle `User` (frontière Deptrac) |
-| Règle pour **un** élément | Policies : `Users/Policies/UserPolicy`, `Sources/Policies/{Source,Event}Policy`, `Incidents/Policies/{Incident,Approval}Policy`, `Notifications/Policies/{NotificationRule,NotificationLog}Policy` |
+| Règle pour **un** élément | Policies : `Users/Policies/UserPolicy`, `Sources/Policies/{Source,Event}Policy`, `Incidents/Policies/{Incident,Approval}Policy`, `Notifications/Policies/NotificationLogPolicy` |
 | Règle pour une **liste** | Filtres `visibleTo($user)` : `Incident`, `Approval`, `NotificationLog` |
 | Gate | `view-audit` (journal d'audit), déclarée dans `UsersServiceProvider`, appliquée aux routes `GET /api/v1/audit/...` du module `Audit` (`can:view-audit`). Aucune route ne modifie le journal, et PostgreSQL le refuse à tout le monde : voir [`audit.md`](audit.md) |
 | Enregistrement | Chaque module déclare `policies()` et `gates()` dans son provider (`ModuleServiceProvider`) |
