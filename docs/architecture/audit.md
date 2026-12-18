@@ -66,7 +66,7 @@ Fichiers :
 | `LLM_PROVIDER_CHANGE_FAILED` | Choix refusé : mot de passe incorrect, ou fournisseur pas prêt dans les agents | L'administrateur | `reason` (`CURRENT_PASSWORD_INCORRECT` ou `PROVIDER_NOT_AVAILABLE`), et pour le second `llm_provider`, `agents_status`. Plusieurs échecs peuvent signaler une session volée |
 | `LLM_CONNECTION_TESTED` | Paramètres > IA : l'administrateur teste la connexion au LLM | L'administrateur | `status` (`ONLINE` ou `OFFLINE`), `latency_ms` |
 | `AGENT_SCOPE_DENIED` | Un agent **reconnu** appelle une route sans en avoir le droit (`403`) | L'agent | `required_scope`, `method`, `path`, `trace_id` |
-| `AUDIT_VIEWED` | L'administrateur consulte le journal | L'administrateur | `filters` (une recherche) ou `log_id` (une ligne ouverte) |
+| `AUDIT_VIEWED` | L'administrateur consulte le journal | L'administrateur | `filters` (une recherche, + `view: access_logs` pour la liste des consultations) ou `log_id` (une ligne ouverte) |
 | `HTTP_REQUEST` | Filet de sécurité : modification sans ligne propre | L'utilisateur ou l'agent | `method`, `path`, `route`, `status` (+ `trace_id` pour un agent) |
 
 Un appel sans jeton ou avec un jeton invalide (`401`), et plus généralement **tout appel anonyme refusé**, n'est pas tracé : n'importe qui peut en envoyer des milliers et remplir le journal. La raison du refus est dans les logs de l'application.
@@ -161,13 +161,18 @@ Routes en **lecture seule**, réservées à l'administrateur (gate `view-audit`,
 
 | Route | Rôle |
 |---|---|
-| `GET /api/v1/audit/logs` | Liste, du plus récent au plus ancien. Filtres : `from`, `to`, `action`, `actor_type`, `actor_id`, `subject_type`, `subject_id`, `trace_id`. Pagination par curseur : `per_page` (50 par défaut, 100 au plus), `cursor` = `meta.next_cursor` de la page précédente |
-| `GET /api/v1/audit/logs/{id}` | Une ligne précise |
+| `GET /api/v1/audit/logs` | Traces de l'application (tout **sauf** `AUDIT_VIEWED`), du plus récent au plus ancien. Filtres : `from`, `to`, `action`, `actor_type`, `actor_id`, `actor_role`, `subject_type`, `subject_id`, `trace_id`, et la barre de recherche `search`. Pagination par curseur : `per_page` (50 par défaut, 100 au plus), `cursor` = `meta.next_cursor` de la page précédente |
+| `GET /api/v1/audit/access-logs` | Consultations du journal par l'administrateur (`AUDIT_VIEWED` **seulement**), mêmes filtres et même pagination |
+| `GET /api/v1/audit/logs/{id}` | Une ligne précise (des deux listes) |
 | `GET /api/v1/audit/verify` | Intégrité : `INTACT` ou `ALTERED`, avec les lignes en cause (`CONTENT_MODIFIED`, `CHAIN_BROKEN`). Relit tout le journal : 10 appels par minute au plus |
 
-Chaque réponse donne l'acteur avec son **nom** (utilisateurs) ; les colonnes de chaînage ne sont pas exposées.
+Chaque réponse donne l'acteur avec son **nom**, son **email** et son **rôle** (utilisateurs) ; les colonnes de chaînage ne sont pas exposées. Email et rôle sont les valeurs **actuelles** de l'utilisateur, pas celles du moment de l'action : un changement de rôle se lit dans la ligne `USER_ROLE_CHANGED`.
 
-**L'administrateur est tracé lui aussi** (`AUDIT_VIEWED`) : une ligne par **recherche** (la première page, avec les filtres) et une par **ligne ouverte**. Les pages suivantes d'une même recherche ne sont pas tracées, pour ne pas remplir le journal. Si la trace ne peut pas être écrite, rien n'est montré.
+**Recherche** (`search`) : une partie du nom ou de l'email de l'utilisateur qui a agi, sans tenir compte des majuscules. **`actor_role`** : le rôle actuel de cet utilisateur. Les agents et le système n'ont ni nom ni rôle : ils ne sortent jamais d'une recherche ni d'un filtre par rôle.
+
+**Deux listes, un seul journal** : les consultations de l'administrateur sont montrées à part pour ne pas noyer les traces de l'application, mais elles restent dans la même table et la même chaîne (une seule vérification d'intégrité).
+
+**L'administrateur est tracé lui aussi** (`AUDIT_VIEWED`) : une ligne par **recherche** (la première page, avec les filtres, dans les deux listes) et une par **ligne ouverte**. Les pages suivantes d'une même recherche ne sont pas tracées, pour ne pas remplir le journal. Si la trace ne peut pas être écrite, rien n'est montré.
 
 Aucune route ne crée, ne modifie ni ne supprime une ligne : un `POST`, `PUT`, `PATCH` ou `DELETE` reçoit `405`.
 
@@ -187,7 +192,7 @@ Chaque nouvelle recherche (appel **sans** `cursor`) écrit une ligne `AUDIT_VIEW
 
 | À faire | À ne pas faire |
 |---|---|
-| Lancer la recherche avec un **bouton « Rechercher »**, ou après une pause dans la saisie | Lancer une recherche **à chaque lettre tapée** (des dizaines de lignes pour un seul mot) |
+| Lancer la recherche avec un **bouton « Rechercher »**, ou après une pause dans la saisie (la **barre de recherche** surtout) | Lancer une recherche **à chaque lettre tapée** (des dizaines de lignes pour un seul mot) |
 | Rafraîchir quand l'administrateur le demande | **Rafraîchir automatiquement** la liste toutes les X secondes |
 | Ouvrir le détail quand l'administrateur clique | **Précharger** le détail des lignes |
 
@@ -199,7 +204,9 @@ Chaque nouvelle recherche (appel **sans** `cursor`) écrit une ligne `AUDIT_VIEW
 
 ### 4. Filtres
 
-- Valeurs fixes en **MAJUSCULES** : prendre les listes dans l'OpenAPI (`AuditAction`, `AuditActorType`, `AuditSubjectType`), ne pas les recopier à la main.
+- **Barre de recherche** → `search` (nom ou email, en partie). **Menu « Rôle »** → `actor_role`. Les deux se combinent entre eux et avec les autres filtres.
+- **Deux onglets** : « Traces de l'application » → `GET /api/v1/audit/logs` ; « Consultations du journal » → `GET /api/v1/audit/access-logs`. Le filtre `action` n'a pas de sens dans le second onglet (toujours `AUDIT_VIEWED`).
+- Valeurs fixes en **MAJUSCULES** : prendre les listes dans l'OpenAPI (`AuditAction`, `AuditActorType`, `AuditSubjectType`, `UserRole`), ne pas les recopier à la main.
 - Dates : ISO 8601 avec le fuseau (`2026-12-01T00:00:00Z` ou `2026-12-01T01:00:00+01:00`), converties en UTC par le backend.
 - Valeur invalide : `422`, avec le champ en erreur.
 
@@ -209,6 +216,7 @@ Chaque nouvelle recherche (appel **sans** `cursor`) écrit une ligne `AUDIT_VIEW
 |---|---|
 | `occurred_at` | Reçu en UTC (`Z`) : l'afficher à l'**heure locale** |
 | `actor.name` | Peut être `null` (agent, système, personne non connectée, utilisateur supprimé) : afficher alors le libellé du tableau suivant |
+| `actor.email`, `actor.role` | À côté du nom (rôle en badge). `null` dans les mêmes cas que le nom (et `role` aussi pour un utilisateur sans rôle) : ne rien afficher |
 | `action` | Traduire le code en libellé (`USER_LOGIN_FAILED` → « Connexion échouée »), avec un **repli sur le code brut** si inconnu : de nouvelles actions arriveront avec les prochaines fonctionnalités |
 | `details` | Toujours un objet, mais son contenu **varie selon l'action** : l'afficher en liste « clé : valeur », sans supposer qu'un champ précis existe |
 | `details.trace_id` | **Cliquable** : filtre toutes les lignes du même message d'agent (`?trace_id=...`) |
