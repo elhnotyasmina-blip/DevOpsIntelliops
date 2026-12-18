@@ -68,6 +68,11 @@ tags:
       Only pending, non-expired approvals can be decided.
       Every decision is recorded in the audit log in the same transaction.
       Fixed values are UPPERCASE and timestamps are UTC with Z.
+  - name: Notifications
+    description: >
+      Notifications sent by agent 3. ADMIN supervises every send (result, attempts, error)
+      but marks nothing as read. IT users read the notifications sent to them.
+      Fixed values are UPPERCASE and timestamps are UTC with Z.
   - name: Dashboard
     description: >
       Read-only dashboard statistics for active accounts with a role.
@@ -1669,9 +1674,11 @@ paths:
       summary: List audit log lines
       operationId: listAuditLogs
       description: >
-        Newest first, filtered, paginated with a cursor: pass meta.next_cursor as
-        "cursor" to get the next page (keep the same filters). The first page of a
-        search is recorded as AUDIT_VIEWED with its filters; pages with a cursor are not.
+        Application lines, newest first, filtered, paginated with a cursor: pass
+        meta.next_cursor as "cursor" to get the next page (keep the same filters). The
+        first page of a search is recorded as AUDIT_VIEWED with its filters; pages with a
+        cursor are not. AUDIT_VIEWED lines are not listed here: see
+        GET /api/v1/audit/access-logs.
       security:
         - sessionCookie: []
       parameters:
@@ -1693,6 +1700,10 @@ paths:
           in: query
           description: User id, or agent identity (intelliops-agent-extraction...).
           schema: { type: string, maxLength: 100 }
+        - name: actor_role
+          in: query
+          description: CURRENT role of the user who acted (agents and the system never match).
+          schema: { $ref: '#/components/schemas/UserRole' }
         - name: subject_type
           in: query
           schema: { $ref: '#/components/schemas/AuditSubjectType' }
@@ -1703,6 +1714,12 @@ paths:
           in: query
           description: End-to-end trace of an agent message (details.trace_id).
           schema: { type: string, maxLength: 100 }
+        - name: search
+          in: query
+          description: >
+            Search bar: part of the name or email of the user who acted, case-insensitive
+            (rania, @intelliops...). Agents and the system never match.
+          schema: { type: string, maxLength: 255, example: rania }
         - name: per_page
           in: query
           schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
@@ -1721,14 +1738,14 @@ paths:
                 data:
                   - id: 11
                     occurred_at: '2026-12-01T10:00:00Z'
-                    actor: { type: AGENT, id: intelliops-agent-analysis, name: null }
+                    actor: { type: AGENT, id: intelliops-agent-analysis, name: null, email: null, role: null }
                     action: AGENT_SCOPE_DENIED
                     subject: null
                     details: { required_scope: 'events:write', method: POST, path: /api/v1/internal/events, trace_id: trace-42 }
                     ip: 172.18.0.7
                   - id: 9
                     occurred_at: '2026-12-01T09:00:00Z'
-                    actor: { type: USER, id: '1', name: Admin }
+                    actor: { type: USER, id: '1', name: Admin, email: admin@intelliops.local, role: ADMIN }
                     action: USER_LOGIN_SUCCEEDED
                     subject: { type: USER, id: '1' }
                     details: {}
@@ -1736,6 +1753,94 @@ paths:
                 meta:
                   per_page: 50
                   next_cursor: eyJpZCI6OSwiX3BvaW50c1RvTmV4dEl0ZW1zIjp0cnVlfQ
+                  prev_cursor: null
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/audit/access-logs:
+    get:
+      tags:
+        - Audit
+      summary: List the consultations of the audit journal
+      operationId: listAuditAccessLogs
+      description: >
+        Only the AUDIT_VIEWED lines (the administrator reading the journal), kept apart
+        from the application lines of GET /api/v1/audit/logs. Same filters, search and
+        cursor pagination. Reading this list is recorded too, as AUDIT_VIEWED with
+        details.view = access_logs.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: from
+          in: query
+          description: Lines on or after this date-time (ISO 8601, any offset, converted to UTC).
+          schema: { type: string, format: date-time, example: '2026-12-01T00:00:00Z' }
+        - name: to
+          in: query
+          description: Lines on or before this date-time. Must not be before "from".
+          schema: { type: string, format: date-time, example: '2026-12-01T23:59:59Z' }
+        - name: action
+          in: query
+          schema: { $ref: '#/components/schemas/AuditAction' }
+        - name: actor_type
+          in: query
+          schema: { $ref: '#/components/schemas/AuditActorType' }
+        - name: actor_id
+          in: query
+          description: User id, or agent identity (intelliops-agent-extraction...).
+          schema: { type: string, maxLength: 100 }
+        - name: actor_role
+          in: query
+          description: CURRENT role of the user who acted (agents and the system never match).
+          schema: { $ref: '#/components/schemas/UserRole' }
+        - name: subject_type
+          in: query
+          schema: { $ref: '#/components/schemas/AuditSubjectType' }
+        - name: subject_id
+          in: query
+          schema: { type: string, maxLength: 50 }
+        - name: trace_id
+          in: query
+          description: End-to-end trace of an agent message (details.trace_id).
+          schema: { type: string, maxLength: 100 }
+        - name: search
+          in: query
+          description: >
+            Search bar: part of the name or email of the user who acted, case-insensitive
+            (rania, @intelliops...). Agents and the system never match.
+          schema: { type: string, maxLength: 255, example: rania }
+        - name: per_page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: cursor
+          in: query
+          description: meta.next_cursor (or meta.prev_cursor) of the previous response.
+          schema: { type: string, maxLength: 500 }
+      responses:
+        '200':
+          description: One page of consultation lines.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditLogPage'
+              example:
+                data:
+                  - id: 15
+                    occurred_at: '2026-12-01T11:00:00Z'
+                    actor: { type: USER, id: '1', name: Admin, email: admin@intelliops.local, role: ADMIN }
+                    action: AUDIT_VIEWED
+                    subject: null
+                    details: { filters: { search: rania } }
+                    ip: 41.250.10.7
+                meta:
+                  per_page: 50
+                  next_cursor: null
                   prev_cursor: null
         '401':
           $ref: '#/components/responses/Unauthenticated'
@@ -2025,6 +2130,227 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/notifications:
+    get:
+      tags:
+        - Notifications
+      summary: List notifications
+      operationId: listNotifications
+      description: |
+        Newest first. ADMIN sees every notification (supervision).
+        IT users see only the notifications sent to them.
+
+        One alert sent to one person is ONE line, whatever the number of channels:
+        see deliveries. The same alert sent to two people is two lines for ADMIN.
+
+        FRONTEND: tabs map to filters. Unread = unread=1, Critical = severity=CRITICAL,
+        Approvals = has_approval=1. Show the "Mark as read" button only when
+        can_mark_read is true (never for ADMIN).
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: search
+          in: query
+          description: Case-insensitive, matches the subject or the message.
+          schema:
+            type: string
+            maxLength: 255
+        - name: unread
+          in: query
+          description: 1 = not read by the recipient, 0 = already read.
+          schema:
+            type: string
+            enum: ['1', '0']
+        - name: has_approval
+          in: query
+          description: 1 = linked to an approval request, 0 = not linked.
+          schema:
+            type: string
+            enum: ['1', '0']
+        - name: severity
+          in: query
+          schema:
+            $ref: '#/components/schemas/Severity'
+        - name: incident_type
+          in: query
+          schema:
+            $ref: '#/components/schemas/IncidentType'
+        - name: channel
+          in: query
+          description: At least one delivery used this channel.
+          schema:
+            $ref: '#/components/schemas/Channel'
+        - name: status
+          in: query
+          description: At least one delivery has this result. With channel, the same delivery must match both.
+          schema:
+            $ref: '#/components/schemas/NotificationStatus'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+            default: 1
+        - name: per_page
+          in: query
+          schema:
+            type: integer
+            enum: [10, 25, 50]
+            default: 25
+      responses:
+        '200':
+          description: Paginated notifications.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPage'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/notifications/unread-count:
+    get:
+      tags:
+        - Notifications
+      summary: Count my unread notifications
+      operationId: countUnreadNotifications
+      description: |
+        For the badge of the bell icon. Counts alerts addressed to the authenticated user,
+        so it is 0 for an ADMIN who receives no notification.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Number of unread notifications.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnreadCountResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/notifications/read-all:
+    post:
+      tags:
+        - Notifications
+      summary: Mark all my notifications as read
+      operationId: markAllNotificationsAsRead
+      description: |
+        Only the notifications addressed to the authenticated user. No request body.
+        Not written to the audit log.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema:
+            type: string
+          description: CSRF token obtained from the XSRF-TOKEN cookie.
+      responses:
+        '200':
+          description: Remaining number of unread notifications.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnreadCountResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/notifications/{notification}:
+    get:
+      tags:
+        - Notifications
+      summary: Get notification details
+      operationId: getNotification
+      description: |
+        ADMIN can consult every notification, IT users only those sent to them.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: notification
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: Notification details.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/notifications/{notification}/read:
+    post:
+      tags:
+        - Notifications
+      summary: Mark a notification as read
+      operationId: markNotificationAsRead
+      description: |
+        Recipient only: ADMIN receives 403. Every channel of the alert is marked.
+        Can be repeated: the first reading date is kept. No request body.
+        Not written to the audit log.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: notification
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema:
+            type: string
+          description: CSRF token obtained from the XSRF-TOKEN cookie.
+      responses:
+        '200':
+          description: Notification, now read.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/dashboard:
     get:
       tags:
@@ -2261,6 +2587,141 @@ components:
                   active:
                     type: boolean
 
+    NotificationStatus:
+      type: string
+      description: FALLBACK_SENT = the planned channel failed, sent through the fallback channel.
+      enum: [PENDING, SENT, FALLBACK_SENT, FAILED]
+
+    NotificationDelivery:
+      type: object
+      description: One send through one channel. recipient, attempts and error are returned to ADMIN only.
+      required: [channel, status, sent_at]
+      properties:
+        channel:
+          $ref: '#/components/schemas/Channel'
+        status:
+          $ref: '#/components/schemas/NotificationStatus'
+        sent_at:
+          type: [string, 'null']
+          format: date-time
+        recipient:
+          type: string
+        attempts:
+          type: integer
+        error:
+          type: [string, 'null']
+
+    Notification:
+      type: object
+      required: [id, alert_id, incident_id, incident_type, severity, approval_id, user_id, subject, message, read_at, created_at, can_mark_read, deliveries]
+      properties:
+        id:
+          type: integer
+        alert_id:
+          type: string
+          format: uuid
+          description: Shared by every send of the same alert.
+        incident_id:
+          type: integer
+        incident_type:
+          $ref: '#/components/schemas/IncidentType'
+        severity:
+          $ref: '#/components/schemas/Severity'
+          description: Severity when the notification was sent. The incident may have changed since.
+        approval_id:
+          type: [integer, 'null']
+        user_id:
+          type: [integer, 'null']
+          description: Recipient account. Null when the message was not addressed to an account.
+        subject:
+          type: [string, 'null']
+        message:
+          type: string
+        read_at:
+          type: [string, 'null']
+          format: date-time
+          description: When the recipient read it.
+        created_at:
+          type: string
+          format: date-time
+        can_mark_read:
+          type: boolean
+          description: True only for the recipient of an unread notification.
+        deliveries:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/NotificationDelivery'
+
+    NotificationResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/Notification'
+
+    UnreadCountResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [unread_count]
+          properties:
+            unread_count:
+              type: integer
+              minimum: 0
+
+    NotificationPage:
+      type: object
+      required: [data, links, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+        links:
+          type: object
+          required: [first, last, prev, next]
+          properties:
+            first:
+              type: string
+            last:
+              type: string
+            prev:
+              type: [string, 'null']
+            next:
+              type: [string, 'null']
+        meta:
+          type: object
+          required: [current_page, from, last_page, path, per_page, to, total]
+          properties:
+            current_page:
+              type: integer
+            from:
+              type: [integer, 'null']
+            last_page:
+              type: integer
+            path:
+              type: string
+            per_page:
+              type: integer
+            to:
+              type: [integer, 'null']
+            total:
+              type: integer
+            links:
+              type: array
+              items:
+                type: object
+                properties:
+                  url:
+                    type: [string, 'null']
+                  label:
+                    type: string
+                  active:
+                    type: boolean
+
     AuditAction:
       type: string
       description: >
@@ -2314,7 +2775,7 @@ components:
           description: UTC, set by PostgreSQL.
         actor:
           type: object
-          required: [type, id, name]
+          required: [type, id, name, email, role]
           properties:
             type:
               # Lines written before the UPPERCASE rule may hold lowercase values (dev databases only)
@@ -2326,6 +2787,17 @@ components:
             name:
               type: [string, "null"]
               description: User name; null for agents, the system, anonymous actions or deleted users.
+            email:
+              type: [string, "null"]
+              format: email
+              description: CURRENT email of the user; null in the same cases as name.
+            role:
+              oneOf:
+                - $ref: '#/components/schemas/UserRole'
+                - type: "null"
+              description: >
+                CURRENT role of the user (not the role at the time of the action: see
+                USER_ROLE_CHANGED lines); null in the same cases as name, or for a user without role.
         action:
           type: string
           description: An AuditAction value (older lines may hold other values).
