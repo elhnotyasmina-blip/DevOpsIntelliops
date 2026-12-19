@@ -31,7 +31,7 @@ emit audit_frontend '^(frontend/package-lock\.json$|ci/frontend\.yml$|\.github/)
 
 emit audit_agents '^(agents/requirements\.lock$|ci/agents\.yml$|\.github/)'
 
-emit compose '^(docker-compose[^/]*\.yml$|\.env\.example$|ci/infra\.yml$|\.github/|infra/webhooks/|scripts/(test-webhooks\.sh|send_webhook\.py|check_webhooks\.py)$|scripts/samples/webhooks/|agents/app/(security|api)/|monitoring/compose/)'
+emit compose '^(docker-compose[^/]*\.yml$|\.env\.example$|ci/infra\.yml$|\.github/|infra/webhooks/|infra/postgres/init/|scripts/(test-webhooks\.sh|send_webhook\.py|check_webhooks\.py)$|scripts/samples/webhooks/|agents/app/(security|api|inbox_outbox)/|monitoring/compose/)'
 
 emit shell '(\.sh$|^ci/infra\.yml$|^\.github/|^monitoring/)'
 

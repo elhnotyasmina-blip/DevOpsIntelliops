@@ -60,9 +60,13 @@ def test_missing_delivery_identifier() -> None:
 
 
 def test_same_delivery_produces_same_key() -> None:
-    headers = Headers({"webhook-id": "abc-123"})
+    first_headers = Headers({"webhook-id": "abc-123"})
+    second_headers = Headers({"webhook-id": "abc-123"})
 
-    assert gitlab_delivery_key(headers) == gitlab_delivery_key(headers)
+    expected_key = "delivery:abc-123"
+
+    assert gitlab_delivery_key(first_headers) == expected_key
+    assert gitlab_delivery_key(second_headers) == expected_key
 
 
 def test_event_uuid_is_not_delivery_identity() -> None:

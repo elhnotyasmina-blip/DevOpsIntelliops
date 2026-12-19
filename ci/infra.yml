@@ -127,12 +127,14 @@ test-webhooks:
       changes:
         paths: &webhooks-changes
           - infra/webhooks/**/*
+          - infra/postgres/init/**/*
           - scripts/test-webhooks.sh
           - scripts/send_webhook.py
           - scripts/check_webhooks.py
           - scripts/samples/webhooks/**/*
           - agents/app/security/**/*
           - agents/app/api/**/*
+          - agents/app/inbox_outbox/**/*
           - docker-compose.yml
           - ci/infra.yml
         compare_to: refs/heads/dev
