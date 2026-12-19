@@ -1,0 +1,8 @@
+# Exceptions de Trivy, chacune limitee a un fichier et expliquee. Lu grace a trivy.yaml.
+misconfigurations:
+  - id: DS-0002
+    paths:
+      - infra/postgres/Dockerfile
+    statement: >-
+      Pas de USER : le script de demarrage officiel commence en root (droits du volume), puis
+      lance PostgreSQL sous l'utilisateur postgres (70).
