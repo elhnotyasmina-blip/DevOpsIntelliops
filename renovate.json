@@ -14,6 +14,7 @@
     "dockerfile",
     "docker-compose",
     "gitlabci",
+    "github-actions",
     "pip_requirements",
     "custom.regex"
   ],
@@ -26,6 +27,18 @@
     "managerFilePatterns": ["ci/*.yml"]
   },
   "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Update pinned Docker images in GitHub Actions CI variables",
+      "managerFilePatterns": [
+        "/^\\.github/ci\\.env$/"
+      ],
+      "matchStrings": [
+        "(?:^|\\r\\n|\\r|\\n)[A-Z0-9_]+_IMAGE=(?<depName>[^:\\s@]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
+    },
     {
       "customType": "regex",
       "description": "Update pinned Docker images in GitLab CI variables",

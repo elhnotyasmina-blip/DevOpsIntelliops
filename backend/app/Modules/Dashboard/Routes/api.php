@@ -10,8 +10,4 @@ Route::prefix('dashboard')
         Route::get('/', [DashboardController::class, 'show'])
             ->can('view-dashboard')
             ->name('show');
-
-        Route::get('health', [DashboardController::class, 'health'])
-            ->can('view-dashboard-health')
-            ->name('health');
     });

@@ -69,6 +69,10 @@ workflow:
   auto_cancel:
     on_new_commit: interruptible
   rules:
+    # Allow reversible migration to GitHub Actions
+    - if: '$GITLAB_CI_DISABLED == "true"'
+      when: never
+
     # Pas de pipeline pour les Merge Requests en brouillon'
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_DRAFT == "true"'
       when: never

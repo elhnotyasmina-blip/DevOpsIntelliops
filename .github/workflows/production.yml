@@ -1,0 +1,299 @@
+name: Reusable production pipeline
+
+on:
+  workflow_call:
+    secrets:
+      REGISTRY_PUBLISH_USER:
+        required: false
+      REGISTRY_PUBLISH_PASSWORD:
+        required: false
+    inputs:
+      component:
+        required: true
+        type: string
+      ref:
+        required: true
+        type: string
+      cache_mode:
+        required: false
+        type: string
+        default: "none"
+      publish:
+        required: false
+        type: boolean
+        default: false
+      publish_tag:
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build-scan:
+    name: Build and scan ${{ inputs.component }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Extract trusted CI configuration
+        shell: bash
+        run: |
+          TRUSTED_DIR=$(mktemp -d "$RUNNER_TEMP/intelliops-ci.XXXXXX")
+
+          git show "$GITHUB_SHA:.github/ci.env" > "$TRUSTED_DIR/ci.env"
+
+          git show "$GITHUB_SHA:.github/scripts/scan-image.sh" \
+            > "$TRUSTED_DIR/scan-image.sh"
+
+          git show "$GITHUB_SHA:.github/scripts/test-component.sh" \
+            > "$TRUSTED_DIR/test-component.sh"
+
+          echo "TRUSTED_CI_DIR=$TRUSTED_DIR" >> "$GITHUB_ENV"
+
+      - name: Load tool versions
+        run: cat "$TRUSTED_CI_DIR/ci.env" >> "$GITHUB_ENV"
+
+      - name: Prepare image reference
+        env:
+          COMPONENT: ${{ inputs.component }}
+        run: |
+          case "$COMPONENT" in
+            backend|frontend|agents) ;;
+            *) exit 1 ;;
+          esac
+
+          COMMIT=$(git rev-parse HEAD)
+          SHORT_SHA=$(printf '%s' "$COMMIT" | cut -c1-8)
+
+          {
+            echo "IMAGE_TAG=$SHORT_SHA"
+            echo "IMAGE_REF=intelliops/$COMPONENT:$SHORT_SHA"
+            echo "SOURCE_SHA=$COMMIT"
+          } >> "$GITHUB_ENV"
+
+      - name: Configure Docker Buildx
+        if: inputs.cache_mode != 'none'
+        run: |
+          docker buildx create \
+            --name intelliops-ci \
+            --driver docker-container \
+            --use
+          docker buildx inspect --bootstrap
+
+
+      - name: Build production image
+        env:
+          COMPONENT: ${{ inputs.component }}
+          CACHE_MODE: ${{ inputs.cache_mode }}
+        run: |
+          CACHE_REF="registry.gitlab.com/yasmina-elhnot/intelliops/$COMPONENT/cache:production"
+
+          set -- --target production --load \
+            --label "org.opencontainers.image.revision=$SOURCE_SHA" \
+            -t "$IMAGE_REF"
+
+          case "$CACHE_MODE" in
+            none)
+              ;;
+            read)
+              set -- "$@" \
+                --cache-from "type=registry,ref=$CACHE_REF"
+              ;;
+            write)
+              set -- "$@" \
+                --cache-from "type=registry,ref=$CACHE_REF" \
+                --cache-to "type=registry,ref=$CACHE_REF,mode=max,image-manifest=true,oci-mediatypes=true"
+              ;;
+            *)
+              echo "Invalid cache mode: $CACHE_MODE" >&2
+              exit 1
+              ;;
+          esac
+
+          docker buildx build "$@" "$COMPONENT"
+
+      - name: Restore Trivy database cache
+        if: ${{ false }} # Disabled pending cache isolation
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .trivycache/
+          key: trivy-image-v2-${{ inputs.component }}-${{ runner.os }}-${{ hashFiles('.github/ci.env') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            trivy-image-v2-${{ inputs.component }}-${{ runner.os }}-${{ hashFiles('.github/ci.env') }}-
+
+
+      - name: Trivy security scan
+        env:
+          COMPONENT: ${{ inputs.component }}
+        run: |
+          sh "$TRUSTED_CI_DIR/scan-image.sh" \
+            "$COMPONENT" "$IMAGE_REF"
+
+      - name: Save Trivy database cache
+        if: ${{ false }} # Disabled pending cache isolation
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .trivycache/
+          key: trivy-image-v2-${{ inputs.component }}-${{ runner.os }}-${{ hashFiles('.github/ci.env') }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+
+      - name: Upload Trivy report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: trivy-${{ inputs.component }}
+          path: security-reports/trivy-${{ inputs.component }}.json
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Export validated image
+        if: ${{ success() && inputs.publish }}
+        shell: bash
+        run: |
+          mkdir -p validated-image
+          docker save "$IMAGE_REF" | gzip > validated-image/image.tar.gz
+          cd validated-image
+          sha256sum image.tar.gz > image.tar.gz.sha256
+
+      - name: Upload validated image
+        if: ${{ success() && inputs.publish }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: validated-image-${{ inputs.component }}
+          path: validated-image/
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    name: Publish ${{ inputs.component }}
+    needs: build-scan
+    if: >-
+      inputs.publish &&
+      vars.REGISTRY_PUBLISH_ENABLED == 'true' &&
+      inputs.ref == github.sha &&
+      github.workflow_ref == format('{0}/.github/workflows/ci.yml@{1}', github.repository, github.ref) &&
+      needs.build-scan.result == 'success' &&
+      (github.event_name == 'push' ||
+       github.event_name == 'workflow_dispatch') &&
+      (github.ref == 'refs/heads/dev' ||
+       github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/tags/'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    environment: registry-publish
+
+    concurrency:
+      group: registry-publish-${{ inputs.component }}
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout trusted source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Validate publication reference
+        env:
+          SOURCE_REF: ${{ inputs.ref }}
+          PUBLISH_TAG: ${{ inputs.publish_tag }}
+        run: |
+          COMMIT=$(git rev-parse HEAD)
+
+          if [ "$SOURCE_REF" != "$COMMIT" ]; then
+            echo "Source SHA does not match approved commit"
+            exit 1
+          fi
+
+          case "$GITHUB_REF" in
+            refs/heads/dev)
+              [ "$PUBLISH_TAG" = "dev" ] || exit 1
+              ;;
+            refs/heads/main)
+              [ "$PUBLISH_TAG" = "latest" ] || exit 1
+              ;;
+            refs/tags/*)
+              [ "$PUBLISH_TAG" = "${GITHUB_REF#refs/tags/}" ] || exit 1
+              ;;
+            *)
+              exit 1
+              ;;
+          esac
+
+          SHORT_SHA=$(printf '%s' "$COMMIT" | cut -c1-8)
+          echo "IMAGE_TAG=$SHORT_SHA" >> "$GITHUB_ENV"
+
+      - name: Download validated image
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: validated-image-${{ inputs.component }}
+          path: validated-image
+
+      - name: Verify and load image
+        env:
+          COMPONENT: ${{ inputs.component }}
+        run: |
+          cd validated-image
+          sha256sum -c image.tar.gz.sha256
+          docker load -i image.tar.gz
+
+          IMAGE_REF="intelliops/$COMPONENT:$IMAGE_TAG"
+
+          REVISION=$(docker image inspect \
+            --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' \
+            "$IMAGE_REF")
+
+          [ "$REVISION" = "$GITHUB_SHA" ] || exit 1
+
+          echo "IMAGE_REF=$IMAGE_REF" >> "$GITHUB_ENV"
+
+      - name: Verify current remote reference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          REMOTE_SHA=$(gh api \
+            "repos/$GITHUB_REPOSITORY/git/ref/${GITHUB_REF#refs/}" \
+            --jq '.object.sha')
+
+          if [ "$REMOTE_SHA" != "$GITHUB_SHA" ]; then
+            echo "Remote reference changed or is not a direct commit reference"
+            echo "Publication blocked"
+            exit 1
+          fi
+
+      - name: Authenticate and publish
+        env:
+          COMPONENT: ${{ inputs.component }}
+          PUBLISH_TAG: ${{ inputs.publish_tag }}
+          REGISTRY_USER: ${{ secrets.REGISTRY_PUBLISH_USER }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PUBLISH_PASSWORD }}
+        run: |
+          set -eu
+
+          : "${REGISTRY_USER:?Missing registry username}"
+          : "${REGISTRY_PASSWORD:?Missing registry password}"
+
+          trap 'docker logout registry.gitlab.com' EXIT
+
+          printf '%s' "$REGISTRY_PASSWORD" |
+            docker login registry.gitlab.com \
+              --username "$REGISTRY_USER" \
+              --password-stdin
+
+          sh .github/scripts/publish-image.sh \
+            "$COMPONENT" \
+            "$IMAGE_REF" \
+            "$IMAGE_TAG" \
+            "$PUBLISH_TAG"

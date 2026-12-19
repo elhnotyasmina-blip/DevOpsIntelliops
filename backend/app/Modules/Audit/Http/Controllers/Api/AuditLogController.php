@@ -19,21 +19,43 @@ use Illuminate\Http\Request;
  * page, avec les filtres) et une par ligne ouverte en detail. Les pages suivantes d'une
  * meme recherche ne sont pas tracees. Si la trace ne peut pas etre ecrite : 500, rien
  * n'est montre (pas de consultation sans trace).
+ *
+ * Ces traces de consultation sont montrees a part (access-logs), pour ne pas noyer les
+ * traces de l'application (logs).
  */
 class AuditLogController extends Controller
 {
     public function __construct(private readonly AuditTrail $audit) {}
 
     /**
-     * Liste filtree, du plus recent au plus ancien, par pages (curseur).
+     * Traces de l'application (tout sauf les consultations du journal), filtrees,
+     * du plus recent au plus ancien, par pages (curseur).
      */
     public function index(ListAuditLogsRequest $request, AuditLogReader $reader): JsonResponse
     {
-        $page = $reader->page($request->filters(), $request->perPage(), $request->validated('cursor'));
+        return $this->list($request, $reader, accessLogs: false);
+    }
+
+    /**
+     * Consultations du journal par l'administrateur (AUDIT_VIEWED), memes filtres.
+     */
+    public function accessLogs(ListAuditLogsRequest $request, AuditLogReader $reader): JsonResponse
+    {
+        return $this->list($request, $reader, accessLogs: true);
+    }
+
+    private function list(ListAuditLogsRequest $request, AuditLogReader $reader, bool $accessLogs): JsonResponse
+    {
+        $page = $reader->page($request->filters(), $request->perPage(), $request->validated('cursor'), $accessLogs);
 
         if ($request->isNewSearch()) {
+            $details = ['filters' => (object) $request->filters()];
+            if ($accessLogs) {
+                $details = ['view' => 'access_logs'] + $details;
+            }
+
             $this->audit->record(AuditRecord::user($request->user()?->getAuthIdentifier(), AuditAction::AuditViewed,
-                $request, details: ['filters' => (object) $request->filters()]));
+                $request, details: $details));
         }
 
         return response()->json([

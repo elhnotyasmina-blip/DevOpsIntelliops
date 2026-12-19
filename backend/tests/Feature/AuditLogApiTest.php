@@ -28,6 +28,8 @@ class AuditLogApiTest extends TestCase
 
     private const LOGS = '/api/v1/audit/logs';
 
+    private const ACCESS_LOGS = '/api/v1/audit/access-logs';
+
     private const VERIFY = '/api/v1/audit/verify';
 
     // ------------------------------------------------------------------ acces
@@ -36,6 +38,7 @@ class AuditLogApiTest extends TestCase
     {
         $this->getJson(self::LOGS)->assertUnauthorized();
         $this->getJson(self::LOGS.'/1')->assertUnauthorized();
+        $this->getJson(self::ACCESS_LOGS)->assertUnauthorized();
         $this->getJson(self::VERIFY)->assertUnauthorized();
     }
 
@@ -46,6 +49,7 @@ class AuditLogApiTest extends TestCase
 
             $this->actingAs($user, 'web')->getJson(self::LOGS)->assertForbidden();
             $this->actingAs($user, 'web')->getJson(self::LOGS.'/1')->assertForbidden();
+            $this->actingAs($user, 'web')->getJson(self::ACCESS_LOGS)->assertForbidden();
             $this->actingAs($user, 'web')->getJson(self::VERIFY)->assertForbidden();
         }
 
@@ -72,6 +76,7 @@ class AuditLogApiTest extends TestCase
         foreach (['postJson', 'putJson', 'patchJson', 'deleteJson'] as $method) {
             $this->actingAs($admin, 'web')->{$method}(self::LOGS)->assertStatus(405);
             $this->actingAs($admin, 'web')->{$method}(self::LOGS.'/1')->assertStatus(405);
+            $this->actingAs($admin, 'web')->{$method}(self::ACCESS_LOGS)->assertStatus(405);
         }
     }
 
@@ -80,7 +85,7 @@ class AuditLogApiTest extends TestCase
     public function test_the_admin_reads_the_journal_newest_first(): void
     {
         $admin = $this->admin();
-        $actor = User::factory()->create(['name' => 'Fatine Bendiher']);
+        $actor = User::factory()->role(Role::Devops)->create(['name' => 'Fatine Bendiher', 'email' => 'fatine@intelliops.local']);
 
         $this->insertAuditRow([
             'actor_type' => 'USER', 'actor_id' => (string) $actor->id,
@@ -105,12 +110,17 @@ class AuditLogApiTest extends TestCase
         $response->assertJsonCount(2, 'data')
             ->assertJsonPath('data.0.id', $agentRow)
             ->assertJsonPath('data.0.occurred_at', $occurredAt)
-            ->assertJsonPath('data.0.actor', ['type' => 'AGENT', 'id' => 'intelliops-agent-analysis', 'name' => null])
+            ->assertJsonPath('data.0.actor', [
+                'type' => 'AGENT', 'id' => 'intelliops-agent-analysis', 'name' => null, 'email' => null, 'role' => null,
+            ])
             ->assertJsonPath('data.0.subject', null)
             ->assertJsonPath('data.0.details.required_scope', 'events:write')
             ->assertJsonPath('data.0.details.trace_id', 'trace-42')
             ->assertJsonCount(2, 'data.0.details')
-            ->assertJsonPath('data.1.actor', ['type' => 'USER', 'id' => (string) $actor->id, 'name' => 'Fatine Bendiher'])
+            ->assertJsonPath('data.1.actor', [
+                'type' => 'USER', 'id' => (string) $actor->id, 'name' => 'Fatine Bendiher',
+                'email' => 'fatine@intelliops.local', 'role' => 'DEVOPS',
+            ])
             ->assertJsonPath('data.1.action', 'USER_LOGIN_SUCCEEDED')
             ->assertJsonPath('data.1.subject', ['type' => 'USER', 'id' => (string) $actor->id])
             ->assertJsonPath('data.1.ip', '41.250.10.7')
@@ -128,7 +138,7 @@ class AuditLogApiTest extends TestCase
         $response = $this->actingAs($this->admin(), 'web')->getJson(self::LOGS)->assertOk();
 
         $this->assertStringContainsString('"details":{}', (string) $response->getContent());
-        $response->assertJsonPath('data.0.actor', ['type' => 'USER', 'id' => '9999', 'name' => null]);
+        $response->assertJsonPath('data.0.actor', ['type' => 'USER', 'id' => '9999', 'name' => null, 'email' => null, 'role' => null]);
     }
 
     public function test_an_empty_object_inside_details_stays_an_object(): void
@@ -136,7 +146,7 @@ class AuditLogApiTest extends TestCase
         // Recherche sans filtre tracee : {"filters": {}}, jamais {"filters": []}
         $this->insertAuditRow(['action' => 'AUDIT_VIEWED', 'details' => '{"filters": {}, "items": []}']);
 
-        $response = $this->actingAs($this->admin(), 'web')->getJson(self::LOGS)->assertOk();
+        $response = $this->actingAs($this->admin(), 'web')->getJson(self::ACCESS_LOGS)->assertOk();
 
         $details = json_decode(
             (string) $response->getContent(),
@@ -234,8 +244,13 @@ class AuditLogApiTest extends TestCase
             'from=2026-12-02&to=2026-12-01',
             'per_page=0',
             'per_page=101',
+            'actor_role=admin',
+            'actor_role=PIZZA',
+            'search='.str_repeat('a', 256),
+            'search=a%00b',
         ] as $query) {
             $this->actingAs($admin, 'web')->getJson(self::LOGS.'?'.$query)->assertUnprocessable();
+            $this->actingAs($admin, 'web')->getJson(self::ACCESS_LOGS.'?'.$query)->assertUnprocessable();
         }
 
         $this->audit->assertNotRecorded(AuditAction::AuditViewed);
@@ -261,6 +276,99 @@ class AuditLogApiTest extends TestCase
         $this->assertSame([$ids[0]], array_column($third->json('data'), 'id'));
         $this->assertNull($third->json('meta.next_cursor'));
         $this->assertNotNull($second->json('meta.prev_cursor'));
+    }
+
+    public function test_search_by_name_or_email_of_the_actor(): void
+    {
+        $rania = User::factory()->role(Role::Backend)->create(['name' => 'Rania Alaoui', 'email' => 'rania@intelliops.local']);
+        $douae = User::factory()->role(Role::Frontend)->create(['name' => 'Douae', 'email' => 'douae@example.com']);
+        $percent = User::factory()->role(Role::Security)->create(['name' => 'Taux 100%', 'email' => 'taux@example.com']);
+
+        $raniaRow = $this->insertAuditRow(['actor_type' => 'USER', 'actor_id' => (string) $rania->id]);
+        $douaeRow = $this->insertAuditRow(['actor_type' => 'USER', 'actor_id' => (string) $douae->id]);
+        $percentRow = $this->insertAuditRow(['actor_type' => 'USER', 'actor_id' => (string) $percent->id]);
+        // Un agent dont l'identifiant ressemble au numero d'un utilisateur n'est jamais trouve
+        $this->insertAuditRow(['actor_type' => 'AGENT', 'actor_id' => (string) $rania->id]);
+
+        $admin = $this->admin();
+        $ids = fn (string $query): array => array_column(
+            $this->actingAs($admin, 'web')->getJson(self::LOGS.'?'.$query)->assertOk()->json('data'), 'id');
+
+        $this->assertSame([$raniaRow], $ids('search=rania'));
+        $this->assertSame([$raniaRow], $ids('search=ALAOUI'));                // sans tenir compte des majuscules
+        $this->assertSame([$raniaRow], $ids('search=%40intelliops'));         // une partie de l'email
+        $this->assertSame([$percentRow, $douaeRow], $ids('search=example.com'));
+        $this->assertSame([$percentRow], $ids('search=100%25'));              // % cherche tel quel
+        $this->assertSame([], $ids('search=personne'));
+        $this->assertSame([], $ids('search=rania&actor_type=AGENT'));        // combinable avec les autres filtres
+    }
+
+    public function test_filter_by_the_current_role_of_the_actor(): void
+    {
+        $security = User::factory()->role(Role::Security)->create(['name' => 'Equipe Securite']);
+        $otherSecurity = User::factory()->role(Role::Security)->create(['name' => 'Autre']);
+        $backend = User::factory()->role(Role::Backend)->create(['name' => 'Equipe Backend']);
+
+        $securityRow = $this->insertAuditRow(['actor_type' => 'USER', 'actor_id' => (string) $security->id]);
+        $otherRow = $this->insertAuditRow(['actor_type' => 'USER', 'actor_id' => (string) $otherSecurity->id]);
+        $this->insertAuditRow(['actor_type' => 'USER', 'actor_id' => (string) $backend->id]);
+
+        $admin = $this->admin();
+        $ids = fn (string $query): array => array_column(
+            $this->actingAs($admin, 'web')->getJson(self::LOGS.'?'.$query)->assertOk()->json('data'), 'id');
+
+        $this->assertSame([$otherRow, $securityRow], $ids('actor_role=SECURITY'));
+        $this->assertSame([$securityRow], $ids('actor_role=SECURITY&search=equipe'));
+        $this->assertSame([], $ids('actor_role=AI'));
+    }
+
+    // ------------------------------------------------------------------ consultations a part
+
+    public function test_consultations_of_the_journal_are_listed_apart(): void
+    {
+        $admin = $this->admin();
+
+        $appRow = $this->insertAuditRow(['action' => 'USER_LOGOUT']);
+        $viewRow = $this->insertAuditRow([
+            'action' => 'AUDIT_VIEWED', 'actor_type' => 'USER', 'actor_id' => (string) $admin->id,
+            'details' => ['filters' => ['action' => 'USER_LOGOUT']],
+        ]);
+
+        $logs = $this->actingAs($admin, 'web')->getJson(self::LOGS)->assertOk();
+        $this->assertSame([$appRow], array_column($logs->json('data'), 'id'));
+
+        $access = $this->actingAs($admin, 'web')->getJson(self::ACCESS_LOGS)->assertOk();
+        $this->assertSame([$viewRow], array_column($access->json('data'), 'id'));
+        $access->assertJsonPath('data.0.actor.email', $admin->email)
+            ->assertJsonPath('data.0.actor.role', 'ADMIN');
+
+        // Memes filtres et meme recherche sur les deux vues
+        $this->assertSame([], array_column(
+            $this->actingAs($admin, 'web')->getJson(self::LOGS.'?action=AUDIT_VIEWED')->assertOk()->json('data'), 'id'));
+        $this->assertSame([$viewRow], array_column(
+            $this->actingAs($admin, 'web')->getJson(self::ACCESS_LOGS.'?actor_role=ADMIN')->assertOk()->json('data'), 'id'));
+        $this->assertSame([], array_column(
+            $this->actingAs($admin, 'web')->getJson(self::ACCESS_LOGS.'?action=USER_LOGOUT')->assertOk()->json('data'), 'id'));
+
+        // Une consultation reste ouvrable en detail
+        $this->actingAs($admin, 'web')->getJson(self::LOGS."/{$viewRow}")->assertOk()
+            ->assertJsonPath('data.action', 'AUDIT_VIEWED');
+    }
+
+    public function test_reading_the_consultations_is_recorded_too(): void
+    {
+        $admin = $this->admin();
+
+        $this->actingAs($admin, 'web')->getJson(self::ACCESS_LOGS.'?search=fatine')->assertOk();
+
+        $record = $this->audit->assertRecorded(AuditAction::AuditViewed);
+        $this->assertSame((string) $admin->id, $record->actorId);
+        $this->assertEquals(['view' => 'access_logs', 'filters' => (object) ['search' => 'fatine']], $record->details);
+
+        $this->audit->failNextWrites();
+        $this->actingAs($admin, 'web')->getJson(self::ACCESS_LOGS)
+            ->assertServerError()
+            ->assertJsonMissingPath('data');
     }
 
     // ------------------------------------------------------------------ trace de la consultation

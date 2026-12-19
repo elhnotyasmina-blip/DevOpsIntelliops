@@ -29,7 +29,16 @@ RUN mkdir /tmp/src \
 FROM ${POSTGRES_IMAGE} AS production
 # Bibliotheques de pgBackRest absentes de l'image officielle ; jq lit l'etat des sauvegardes ;
 # busybox-extras fournit httpd (mesures pour Prometheus, conteneur postgres-sauvegarde)
-RUN apk add --no-cache libbz2 libxml2 yaml jq busybox-extras
+# upgrade : correctifs de securite d'Alpine sortis depuis l'image officielle
+RUN apk upgrade --no-cache \
+    && apk add --no-cache libbz2 libxml2 yaml jq busybox-extras su-exec
+# gosu (passage de root a postgres au demarrage) est compile avec un Go ancien, dont une faille
+# critique (CVE-2025-68121) : supprime, et remplace par su-exec (meme usage, sans Go). Le script de
+# demarrage officiel appelle "gosu" : lien dans un AUTRE dossier, car Trivy signale encore
+# l'ancien fichier s'il est remplace au meme endroit au lieu d'etre supprime
+RUN rm /usr/local/bin/gosu /usr/local/bin/su-exec \
+    && ln -s /sbin/su-exec /usr/bin/gosu \
+    && gosu postgres true
 COPY --from=build /tmp/src/build/src/pgbackrest /usr/local/bin/pgbackrest
 COPY --chmod=0755 sauvegarde/ /usr/local/bin/
 # Dossier du test de restauration et de ses resultats (volume) : a l'utilisateur postgres (70),
