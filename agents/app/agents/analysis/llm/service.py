@@ -17,6 +17,7 @@ from app.contracts.analyse import Criticality, CriticalityReason
 from app.contracts.event import Event
 
 from ..correlation import Incident
+from ..rag.recherche import ResultatRecherche
 from .boucle import boucle_outils
 from .conclusion import conclure
 from .documentation import Documentation, creer_documentation
@@ -39,6 +40,7 @@ class ResultatLLM:
     echec: str | None  # code court, jamais un message d'erreur (il peut contenir des données)
     lectures: int
     limite_atteinte: bool
+    recherche: ResultatRecherche | None = None  # None : service sans RAG
 
 
 class LLMService:
@@ -77,7 +79,9 @@ class LLMService:
     ) -> ResultatLLM:
         """Dossier → messages → outils → conclusion → vérification."""
         dossier = construire_dossier(evenement, type_incident, criticite, raisons, incident)
-        messages = construire_messages(dossier, self.catalogue)
+        recherche = self.documentation.chercher(dossier) if self.documentation else None
+        passages = recherche.passages if recherche else ()
+        messages = construire_messages(dossier, self.catalogue, passages)
         outils = outils_de_lecture(self.catalogue, type_incident)
         try:
             boucle = boucle_outils(
@@ -87,14 +91,20 @@ class LLMService:
                 self.modele, boucle.messages, schema_pour(self.catalogue, type_incident)
             )
         except Exception:  # réseau, délai, quota... : on ne garde jamais le message d'erreur
-            return ResultatLLM(None, 1, ECHEC_FOURNISSEUR, 0, False)
+            return ResultatLLM(None, 1, ECHEC_FOURNISSEUR, 0, False, recherche)
 
         if conclusion.diagnostic is None:
             return ResultatLLM(
-                None, conclusion.tentatives, conclusion.echec, boucle.appels, boucle.limite_atteinte
+                None,
+                conclusion.tentatives,
+                conclusion.echec,
+                boucle.appels,
+                boucle.limite_atteinte,
+                recherche,
             )
 
-        # Les preuves doivent venir de ce que le modèle a réellement reçu : dossier et outils
+        # Les preuves doivent venir des faits de cet incident : le dossier (dernier message)
+        # et les outils. Jamais de la documentation : elle décrit le cas général.
         texte_source = "\n".join([str(messages[-1].content), *boucle.donnees])
         verifie = verifier_diagnostic(
             conclusion.diagnostic,
@@ -105,7 +115,7 @@ class LLMService:
             type_incident,
         )
         return ResultatLLM(
-            verifie, conclusion.tentatives, None, boucle.appels, boucle.limite_atteinte
+            verifie, conclusion.tentatives, None, boucle.appels, boucle.limite_atteinte, recherche
         )
 
 

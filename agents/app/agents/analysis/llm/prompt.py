@@ -1,10 +1,14 @@
-"""Les messages envoyés au LLM : les règles fixes (system) et le dossier (user).
+"""Les messages envoyés au LLM : les règles fixes (system), la documentation, puis le dossier.
 
 Le dossier est déjà masqué. Ici, on le met en forme entre balises, et on neutralise
 les chevrons du message pour qu'un log ne puisse pas fermer la balise et se faire
-passer pour une instruction.
+passer pour une instruction. Même protection pour les passages de la documentation.
+La documentation est un message à part, avant l'incident : l'incident reste le dernier
+message, seule source acceptée pour les preuves (une fiche décrit le cas général, pas
+cet incident).
 """
 
+from collections.abc import Sequence
 from html import escape
 
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
@@ -12,6 +16,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from app.actions.models import ActionCatalogue, CatalogueActions
 from app.catalogue.models import IncidentType
 
+from ..rag.recherche import Passage
 from .dossier import Dossier
 from .schema import AUCUNE_ACTION, actions_permises
 
@@ -70,6 +75,29 @@ def message_utilisateur(dossier: Dossier) -> HumanMessage:
     return HumanMessage("\n".join(lignes))
 
 
-def construire_messages(dossier: Dossier, catalogue: CatalogueActions) -> list[BaseMessage]:
-    """Les deux premiers messages de la conversation avec le LLM."""
-    return [message_systeme(catalogue, dossier.type_incident), message_utilisateur(dossier)]
+def identifiant_passage(rang: int) -> str:
+    """D1, D2... : l'identifiant que le LLM cite (rang à partir de 1)."""
+    return f"D{rang}"
+
+
+def message_documentation(passages: Sequence[Passage]) -> HumanMessage:
+    """Les passages retrouvés entre balises <documentation>, chacun avec son identifiant."""
+    lignes = ["<documentation>"]
+    for rang, passage in enumerate(passages, start=1):
+        entete = f"{passage.fiche_id} v{passage.version} · {passage.section}"
+        lignes.append(f"[{identifiant_passage(rang)}] {escape(entete, quote=False)}")
+        lignes.append(escape(passage.texte, quote=False))
+    lignes.append("</documentation>")
+    return HumanMessage("\n".join(lignes))
+
+
+def construire_messages(
+    dossier: Dossier, catalogue: CatalogueActions, passages: Sequence[Passage] = ()
+) -> list[BaseMessage]:
+    """Les premiers messages : règles, documentation (s'il y en a), incident en dernier."""
+    documentation = [message_documentation(passages)] if passages else []
+    return [
+        message_systeme(catalogue, dossier.type_incident),
+        *documentation,
+        message_utilisateur(dossier),
+    ]

@@ -7,16 +7,24 @@ from uuid import uuid4
 
 import pytest
 from langchain_core.messages import AIMessage
+from qdrant_client import QdrantClient
 
+from app.actions.chargement import charger_actions
 from app.actions.models import CatalogueActions
 from app.agents.analysis.correlation import Incident
 from app.agents.analysis.llm.conclusion import ECHEC_JSON
+from app.agents.analysis.llm.documentation import Documentation
 from app.agents.analysis.llm.outils import LecteurSimule
 from app.agents.analysis.llm.service import ECHEC_FOURNISSEUR, LLMService
+from app.agents.analysis.rag.fiches import lire_fiche
+from app.agents.analysis.rag.index import publier_index
+from app.agents.analysis.rag.recherche import StatutRecherche
 from app.catalogue.models import IncidentType
 from app.contracts.analyse import Criticality
 from app.contracts.event import Environment, Event
 
+from ..rag.faux_encodeur import FauxEncodeur
+from ..rag.test_fiches import FICHE
 from .faux_llm import FauxModele, ModeleEnPanne, demande_outil, faux_modele
 
 LOGS = "DATABASE_URL: postgresql://app@localhost:5432/test"
@@ -46,7 +54,9 @@ def conclusion(**valeurs: Any) -> AIMessage:
     return AIMessage(json.dumps(base | valeurs))
 
 
-def service(modele: FauxModele, catalogue: CatalogueActions) -> LLMService:
+def service(
+    modele: FauxModele, catalogue: CatalogueActions, documentation: Documentation | None = None
+) -> LLMService:
     return LLMService(
         modele,
         catalogue,
@@ -56,6 +66,7 @@ def service(modele: FauxModele, catalogue: CatalogueActions) -> LLMService:
         fournisseur="openai",
         nom_modele="openai/gpt-oss-120b",
         seuil=0.7,
+        documentation=documentation,
     )
 
 
@@ -134,3 +145,112 @@ def test_fournisseur_injoignable_devient_un_code(
 
     assert resultat.diagnostic is None
     assert resultat.echec == ECHEC_FOURNISSEUR
+
+
+# ---------------------------------------------------------------- recherche automatique
+
+ALIAS = "intelliops_knowledge"
+SYMPTOME_DE_LA_FICHE = "The container restarts in a loop."
+
+
+@pytest.fixture
+def documentation() -> Documentation:
+    """La fiche OOM (types INFRASTRUCTURE et BACKEND, 5 sections) dans un Qdrant en mémoire."""
+    client, encodeur = QdrantClient(":memory:"), FauxEncodeur()
+    publier_index(client, [lire_fiche(FICHE, charger_actions())], encodeur, ALIAS)
+    return Documentation(client, encodeur, ALIAS, top_k=5, seuil=0.0)
+
+
+@pytest.mark.filterwarnings("ignore:Payload indexes have no effect")
+def test_la_recherche_est_faite_avant_le_llm_et_gardee(
+    catalogue_actions: CatalogueActions,
+    evenement: Event,
+    incident: Incident,
+    documentation: Documentation,
+) -> None:
+    modele = faux_modele(conclusion(preuves=["Job unit-tests failed with exit code 1"]))
+
+    resultat = analyser(
+        service(modele, catalogue_actions, documentation),
+        evenement,
+        incident,
+        IncidentType.BACKEND,
+    )
+
+    assert resultat.recherche is not None
+    assert resultat.recherche.statut is StatutRecherche.PASSAGES_TROUVES
+    assert len(resultat.recherche.passages) == 5  # seuil 0 : toutes les sections
+    assert resultat.diagnostic is not None
+    assert resultat.diagnostic.preuves == ("Job unit-tests failed with exit code 1",)
+
+
+@pytest.mark.filterwarnings("ignore:Payload indexes have no effect")
+def test_une_phrase_de_la_documentation_n_est_pas_une_preuve(
+    catalogue_actions: CatalogueActions,
+    evenement: Event,
+    incident: Incident,
+    documentation: Documentation,
+) -> None:
+    """La fiche décrit le cas général : la recopier ne prouve rien sur cet incident."""
+    modele = faux_modele(conclusion(preuves=[SYMPTOME_DE_LA_FICHE]))
+
+    resultat = analyser(
+        service(modele, catalogue_actions, documentation),
+        evenement,
+        incident,
+        IncidentType.BACKEND,
+    )
+
+    assert resultat.recherche is not None
+    assert any(SYMPTOME_DE_LA_FICHE in p.texte for p in resultat.recherche.passages)
+    assert resultat.diagnostic is not None
+    assert resultat.diagnostic.preuves == ()
+    assert resultat.diagnostic.anomalies == ("preuve_absente",)
+
+
+def test_documentation_indisponible_l_analyse_continue(
+    catalogue_actions: CatalogueActions, evenement: Event, incident: Incident
+) -> None:
+    """Index jamais créé : la recherche le signale, le LLM analyse sans documentation."""
+    vide = Documentation(QdrantClient(":memory:"), FauxEncodeur(), ALIAS, top_k=2, seuil=0.0)
+    modele = faux_modele(conclusion(preuves=["Job unit-tests failed with exit code 1"]))
+
+    resultat = analyser(
+        service(modele, catalogue_actions, vide), evenement, incident, IncidentType.BACKEND
+    )
+
+    assert resultat.recherche is not None
+    assert resultat.recherche.statut is StatutRecherche.DOCUMENTATION_INDISPONIBLE
+    assert resultat.diagnostic is not None
+
+
+def test_sans_rag_aucune_recherche(
+    catalogue_actions: CatalogueActions, evenement: Event, incident: Incident
+) -> None:
+    modele = faux_modele(conclusion(preuves=["Job unit-tests failed with exit code 1"]))
+
+    resultat = analyser(
+        service(modele, catalogue_actions), evenement, incident, IncidentType.BACKEND
+    )
+
+    assert resultat.recherche is None
+    assert resultat.diagnostic is not None
+
+
+@pytest.mark.filterwarnings("ignore:Payload indexes have no effect")
+def test_fournisseur_injoignable_la_recherche_est_gardee(
+    catalogue_actions: CatalogueActions,
+    evenement: Event,
+    incident: Incident,
+    documentation: Documentation,
+) -> None:
+    resultat = analyser(
+        service(ModeleEnPanne(messages=iter([])), catalogue_actions, documentation),
+        evenement,
+        incident,
+        IncidentType.BACKEND,
+    )
+
+    assert resultat.echec == ECHEC_FOURNISSEUR
+    assert resultat.recherche is not None
+    assert resultat.recherche.passages
