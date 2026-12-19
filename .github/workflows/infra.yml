@@ -21,6 +21,9 @@ on:
       run_iac:
         required: true
         type: boolean
+      run_edge:
+        required: true
+        type: boolean
 
 permissions:
   contents: read
@@ -186,6 +189,22 @@ jobs:
 
       - name: PostgreSQL integration tests
         run: sh scripts/test-db.sh
+
+  test-edge:
+    if: inputs.run_edge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: HTTPS gateway tests
+        run: sh scripts/test-edge.sh
 
   lint-api:
     if: inputs.run_api
