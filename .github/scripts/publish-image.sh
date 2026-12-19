@@ -7,7 +7,7 @@ IMAGE_TAG="${3:?Missing SHA tag}"
 PUBLISH_TAG="${4:?Missing publication tag}"
 
 case "$COMPONENT" in
-    backend|frontend|agents) ;;
+    backend|frontend|agents|postgres) ;;
     *)
         echo "Invalid component" >&2
         exit 1

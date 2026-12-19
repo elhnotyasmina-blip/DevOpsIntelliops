@@ -62,7 +62,7 @@ jobs:
           COMPONENT: ${{ inputs.component }}
         run: |
           case "$COMPONENT" in
-            backend|frontend|agents) ;;
+            backend|frontend|agents|postgres) ;;
             *) exit 1 ;;
           esac
 
@@ -114,7 +114,20 @@ jobs:
               ;;
           esac
 
-          docker buildx build "$@" "$COMPONENT"
+          case "$COMPONENT" in
+            postgres)
+              BUILD_CONTEXT="infra/postgres"
+              ;;
+            *)
+              BUILD_CONTEXT="$COMPONENT"
+              ;;
+          esac
+
+          docker buildx build "$@" "$BUILD_CONTEXT"
+
+      - name: Test PostgreSQL backup and recovery
+        if: inputs.component == 'postgres'
+        run: sh scripts/test-sauvegarde.sh "$IMAGE_REF"
 
       - name: Restore Trivy database cache
         if: ${{ false }} # Disabled pending cache isolation

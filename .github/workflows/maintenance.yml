@@ -138,3 +138,4 @@ jobs:
       run_database: false
       run_api: false
       run_iac: true
+      run_edge: false

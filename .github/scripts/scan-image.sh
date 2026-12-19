@@ -5,7 +5,7 @@ COMPONENT="${1:?Missing component}"
 IMAGE="${2:?Missing image}"
 
 case "$COMPONENT" in
-    backend|frontend|agents) ;;
+    backend|frontend|agents|postgres) ;;
     *)
         echo "Invalid component: $COMPONENT" >&2
         exit 1
