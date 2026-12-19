@@ -35,9 +35,9 @@ Les ports se changent dans `.env` (`FRONTEND_PORT`, `BACKEND_PORT`, ...).
 |---|---|
 | `docker-compose.yml` | Base commune : services, reseaux segmentes, volumes. Aucun port publie. |
 | `docker-compose.override.yml` | Dev (charge automatiquement) : code monte, rechargement a chaud, ports publies. |
-| `docker-compose.prod.yml` | Prod (`make prod`) : images `production`, durcissement, seul le frontend est publie (Grafana sur 127.0.0.1 : tunnel SSH ou VPN ; entree des webhooks sur 127.0.0.1, fermee par defaut). |
+| `docker-compose.prod.yml` | Prod (`make prod`) : images `production`, durcissement, seul le portier HTTPS (Traefik, 80 et 443) est publie : il mene au frontend, au staging (adresses autorisees) et a l'entree des webhooks (`docs/architecture/https.md`). Grafana sur 127.0.0.1 : tunnel SSH ou VPN ; Qdrant exige `QDRANT_API_KEY` ; serveur email obligatoire et chiffre, le staging garde tout dans sa boite de test (`docs/architecture/emails.md`). Staging : jamais de donnees de la prod, base au nom `..._staging` verifiee au demarrage (`docs/architecture/donnees-staging.md`). Premier administrateur : `php artisan users:invite-admin` (`docs/architecture/premier-admin.md`). |
 
-En production le frontend (Nginx) est le seul point d'entree : il sert l'application et relaie `/api` vers le backend (meme origine, pas de CORS). En dev, Vite fait le meme relais.
+En production le portier HTTPS (Traefik) est la seule porte ouverte ; derriere lui, le frontend (Nginx) sert l'application et relaie `/api` vers le backend (meme origine, pas de CORS). En dev, Vite fait le meme relais.
 
 ## Reseaux (segmentation)
 Chaque service ne voit que ceux dont il a besoin : un conteneur compromis n'atteint pas le reste.
@@ -47,9 +47,10 @@ Chaque service ne voit que ceux dont il a besoin : un conteneur compromis n'atte
 | `frontend-net` | frontend, backend | Relais `/api` : le frontend ne joint **que** le backend |
 | `backend-net` | backend, backend-internal, backend-migrate, backend-worker, agents-api, agents-worker, postgres, qdrant, ollama, mailpit, prometheus, postgres-exporter | Donnees, RAG, LLM, emails, collecte des metriques. `backend-internal` (routes internes des agents) n'est **que** sur ce reseau : ni le frontend ni Internet ne le joignent |
 | `monitoring-net` | prometheus, grafana, alertmanager, cadvisor, node-exporter, mailpit (dev) | Grafana ne joint que Prometheus ; Alertmanager envoie les alertes (Mailpit en dev) |
+| `edge` (prod) | traefik, frontend, webhook-gateway | Le portier HTTPS ne joint que le frontend et l'entree des webhooks. Plusieurs VM : un reseau par environnement (`intelliops-edge-prod`, `intelliops-edge-staging`) |
 | `webhooks-net` | webhook-gateway, agents-api | Entree des webhooks des sources (fermee par defaut, `docs/architecture/sources.md`) : elle ne joint **que** les agents |
 
-`backend`, `agents-api`, `prometheus` et `mailpit` (dev) sont les seuls services sur deux reseaux (ce sont les ponts). Un nouveau service doit etre rattache au(x) reseau(x) des services qu'il appelle.
+`backend`, `agents-api`, `prometheus` et `mailpit` (dev) sont des ponts entre deux reseaux ; en prod, `frontend` et `webhook-gateway` aussi (reseau `edge` du portier). Un nouveau service doit etre rattache au(x) reseau(x) des services qu'il appelle.
 
 ## Base de donnees
 Une seule instance PostgreSQL et une seule base (`POSTGRES_DB`), avec **un role et un schema par service** :
@@ -64,6 +65,8 @@ Chaque role ne voit que son schema : pas de collision de tables, pas d'acces cro
 Roles et schemas sont crees par `infra/postgres/init/` a la premiere initialisation du volume ; sur un volume existant : `make db-init`.
 
 **Journal d'audit** (`audit.audit_logs`, cree par `infra/postgres/init/02-audit.sql`) : appartient a l'administrateur ; `backend` peut seulement **ajouter et lire** ; `agents` n'a aucun acces au journal (UPDATE, DELETE, TRUNCATE refuses). Chaque ligne est chainee a la precedente par une empreinte SHA-256 : `select * from audit.verify_chain();` liste les lignes falsifiees (aucune ligne = journal intact).
+
+**Sauvegardes** (production) : pgBackRest envoie chaque modification au fil de l'eau (au pire une minute perdue) vers un stockage S3 externe, chiffre et non effacable depuis le serveur ; retour possible a n'importe quelle minute des 30 derniers jours ; test de restauration automatique chaque semaine, avec verification du journal d'audit. Staging : aucune sauvegarde. Guide et procedures de restauration : [docs/architecture/sauvegardes.md](docs/architecture/sauvegardes.md).
 
 **Donnees de dev** : en dev, `docker compose up` lance les migrations **et** les seeders (idempotents, refuses en production). Comptes crees, mot de passe `password` :
 
@@ -88,6 +91,7 @@ Contrat d'echange entre agents et backend : [docs/contrat-echange.md](docs/contr
 make test            # les 3 composants via leur cible Docker "test", + la base
 make test-backend    # ou un seul
 make test-db         # base PostgreSQL (journal d'audit) sur un PostgreSQL jetable
+make test-sauvegarde # sauvegardes PostgreSQL : restauration, derniere minute, sinistre, sabotages
 make test-webhooks   # entree des webhooks : signature, adresses, limites (9 sources)
 ```
 **Tests Backend** : `make test-backend` cree automatiquement un PostgreSQL

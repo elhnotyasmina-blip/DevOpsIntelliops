@@ -3,6 +3,8 @@
 # Tests : monitoring/prometheus/tests/alerts.test.yml (make test-monitoring, CI).
 # Jamais de donnee personnelle ni de secret dans les etiquettes ou les textes :
 # un email d'alerte est transfere, archive, lu sur un telephone.
+# Etiquette environment (prod, staging) : absente en dev et sur un seul serveur. Les calculs se font
+# PAR environnement, jamais melanges. Staging n'envoie pas d'email (alertmanager.yml.tmpl).
 groups:
   - name: plateforme
     rules:
@@ -17,12 +19,14 @@ groups:
           description: Toujours active. Si elle s'arrete, Prometheus ou Alertmanager ne fonctionne plus.
 
       - alert: TargetDown
-        expr: up == 0
+        # Derniere lecture de moins de 90 s : quand staging s'arrete, sa derniere mesure (souvent 0)
+        # resterait visible 5 minutes. Collecteur de production muet : alerte CollectorSilent.
+        expr: up == 0 and timestamp(up) > time() - 90
         for: 2m
         labels:
           severity: critical
         annotations:
-          summary: "Cible {{ $labels.job }} injoignable{{ with $labels.vm }} sur vm-{{ . }}{{ end }}"
+          summary: "Cible {{ $labels.job }} injoignable{{ with $labels.vm }} sur vm-{{ . }}{{ end }}{{ if eq $labels.environment \"staging\" }} (staging){{ end }}"
           description: "Prometheus n'arrive plus a lire {{ $labels.instance }} depuis 2 minutes."
 
       - alert: PostgresDown
@@ -31,16 +35,16 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: Base PostgreSQL en panne
+          summary: "Base PostgreSQL en panne{{ if eq $labels.environment \"staging\" }} (staging){{ end }}"
           description: postgres-exporter n'arrive plus a se connecter a PostgreSQL depuis 1 minute.
 
       - alert: PostgresTooManyConnections
-        expr: sum(pg_stat_activity_count) / max(pg_settings_max_connections) > 0.8
+        expr: sum by (environment) (pg_stat_activity_count) / max by (environment) (pg_settings_max_connections) > 0.8
         for: 5m
         labels:
           severity: warning
         annotations:
-          summary: Trop de connexions a PostgreSQL
+          summary: "Trop de connexions a PostgreSQL{{ if eq $labels.environment \"staging\" }} (staging){{ end }}"
           description: "{{ $value | humanizePercentage }} des connexions autorisees sont utilisees."
 
       - alert: DiskAlmostFull
@@ -70,7 +74,7 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "Conteneur arrete par manque de memoire ({{ $labels.image }}){{ with $labels.vm }} sur vm-{{ . }}{{ end }}"
+          summary: "Conteneur arrete par manque de memoire ({{ $labels.image }}){{ with $labels.vm }} sur vm-{{ . }}{{ end }}{{ if eq $labels.environment \"staging\" }} (staging){{ end }}"
           description: "Le conteneur {{ $labels.name }} a depasse sa limite de memoire dans les 5 dernieres minutes."
 
   # Mesures metier du backend (job "backend", GET /api/v1/internal/metrics, toutes les 60 s).
@@ -78,11 +82,11 @@ groups:
   - name: metier
     rules:
       - alert: NotificationsFailing
-        expr: sum by (channel) (intelliops_notifications_failed_15m) > 0
+        expr: sum by (environment, channel) (intelliops_notifications_failed_15m) > 0
         labels:
           severity: warning
         annotations:
-          summary: "Notifications en echec (canal {{ $labels.channel }})"
+          summary: "Notifications en echec (canal {{ $labels.channel }}){{ if eq $labels.environment \"staging\" }} (staging){{ end }}"
           description: "{{ $value }} notification(s) {{ $labels.channel }} en echec sur les 15 dernieres minutes : des equipes ne sont peut-etre pas prevenues d'un incident."
 
       - alert: ApprovalExpired
@@ -90,7 +94,7 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: Demande d'approbation expiree sans decision
+          summary: "Demande d'approbation expiree sans decision{{ if eq $labels.environment \"staging\" }} (staging){{ end }}"
           description: "{{ $value }} action(s) sensible(s) attendaient une validation humaine et n'ont pas ete validees a temps (15 dernieres minutes)."
 
       - alert: ManyLoginFailures
@@ -98,7 +102,7 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: Nombreuses connexions refusees
+          summary: "Nombreuses connexions refusees{{ if eq $labels.environment \"staging\" }} (staging){{ end }}"
           description: "{{ $value }} connexions refusees sur les 15 dernieres minutes : mot de passe devine ? Detail dans le journal d'audit (administrateur)."
 
       # Resultat de la derniere verification (audit:verify, chaque nuit). Reste active jusqu'a une
@@ -108,7 +112,7 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: Journal d'audit altere
+          summary: "Journal d'audit altere{{ if eq $labels.environment \"staging\" }} (staging){{ end }}"
           description: "{{ $value }} ligne(s) du journal d'audit modifiee(s) ou supprimee(s). Detail : logs de backend-scheduler, ou relancer audit:verify."
 
       # Une lecture en erreur ferait disparaitre ses mesures : les alertes ci-dessus se tairaient
@@ -118,7 +122,7 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "Mesures metier illisibles ({{ $labels.collector }})"
+          summary: "Mesures metier illisibles ({{ $labels.collector }}){{ if eq $labels.environment \"staging\" }} (staging){{ end }}"
           description: "Le backend n'arrive plus a lire les mesures {{ $labels.collector }} depuis 5 minutes : voir les logs de backend-internal."
 
   # Requetes HTTP du backend (decision B4), par conteneur : backend-public (utilisateurs),
@@ -130,16 +134,16 @@ groups:
       - alert: HttpErrorRateHigh
         expr: |
           (
-            sum by (job) (rate(intelliops_http_requests_total{status="5xx"}[5m]))
-              / sum by (job) (rate(intelliops_http_requests_total[5m]))
+            sum by (environment, job) (rate(intelliops_http_requests_total{status="5xx"}[5m]))
+              / sum by (environment, job) (rate(intelliops_http_requests_total[5m]))
           ) > 0.05
           and
-          sum by (job) (increase(intelliops_http_requests_total{status="5xx"}[5m])) >= 5
+          sum by (environment, job) (increase(intelliops_http_requests_total{status="5xx"}[5m])) >= 5
         for: 5m
         labels:
           severity: critical
         annotations:
-          summary: "Trop d'erreurs 500 ({{ $labels.job }})"
+          summary: "Trop d'erreurs 500 ({{ $labels.job }}){{ if eq $labels.environment \"staging\" }} (staging){{ end }}"
           description: "{{ $value | humanizePercentage }} des requetes finissent en erreur serveur depuis 5 minutes. Routes en cause : tableau de bord Backend HTTP ; detail dans les logs du backend."
 
       # Les 5 % de requetes les plus lentes au-dessus de 2 s (et non la moyenne, qui cache les lenteurs).
@@ -147,13 +151,13 @@ groups:
       - alert: HttpSlow
         expr: |
           histogram_quantile(0.95,
-            sum by (job, le) (rate(intelliops_http_request_duration_seconds_bucket{route!~"settings.llm.test|users.export"}[10m]))
+            sum by (environment, job, le) (rate(intelliops_http_request_duration_seconds_bucket{route!~"settings.llm.test|users.export"}[10m]))
           ) > 2
           and
-          sum by (job) (rate(intelliops_http_requests_total{route!~"settings.llm.test|users.export"}[10m])) * 60 >= 1
+          sum by (environment, job) (rate(intelliops_http_requests_total{route!~"settings.llm.test|users.export"}[10m])) * 60 >= 1
         for: 10m
         labels:
           severity: warning
         annotations:
-          summary: "Backend lent ({{ $labels.job }})"
+          summary: "Backend lent ({{ $labels.job }}){{ if eq $labels.environment \"staging\" }} (staging){{ end }}"
           description: "Les 5 % de requetes les plus lentes prennent plus de {{ $value | printf \"%.1f\" }} s depuis 10 minutes. Routes en cause : tableau de bord Backend HTTP."

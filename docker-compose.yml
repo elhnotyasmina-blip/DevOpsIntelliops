@@ -13,8 +13,10 @@
 name: intelliops
 
 # ----------------------------------------------------------------- backend
+# Images d'IntelliOps : construites sur le poste en dev (IMAGE_REGISTRY vide = "intelliops").
+# Sur les VM : IMAGE_REGISTRY = registre GitLab ou la CI les publie, IMAGE_TAG = version.
 x-backend: &backend
-  image: intelliops/backend:${IMAGE_TAG:-latest}
+  image: ${IMAGE_REGISTRY:-intelliops}/backend:${IMAGE_TAG:-latest}
   build:
     context: ./backend
     target: production
@@ -25,9 +27,12 @@ x-backend: &backend
     APP_DEBUG: "false"
     APP_KEY: ${BACKEND_APP_KEY:?BACKEND_APP_KEY manquant dans .env (make key)}
     APP_URL: ${BACKEND_APP_URL:-http://localhost:8080}
+    # Debut des liens des emails (invitation, mot de passe oublie) : adresse du frontend
+    FRONTEND_URL: http://localhost:${FRONTEND_PORT:-5173}
     SANCTUM_STATEFUL_DOMAINS: "${BACKEND_SANCTUM_STATEFUL_DOMAINS:-}"
     LOG_CHANNEL: stderr
-    LOG_LEVEL: info
+    # Meme variable que les agents, en majuscules (convertie par config/logging.php)
+    LOG_LEVEL: ${LOG_LEVEL:-INFO}
     DB_CONNECTION: pgsql
     DB_HOST: ${DB_HOST:-postgres}
     DB_PORT: "${DB_PORT:-5432}"
@@ -41,6 +46,8 @@ x-backend: &backend
     MAIL_MAILER: smtp
     MAIL_HOST: ${SMTP_HOST:-mailpit}
     MAIL_PORT: ${SMTP_PORT:-1025}
+    MAIL_USERNAME: ${SMTP_USERNAME:-}
+    MAIL_PASSWORD: ${SMTP_PASSWORD:-}
     MAIL_FROM_ADDRESS: ${SMTP_FROM:-intelliops@example.local}
     MAIL_FROM_NAME: IntelliOps
     AGENTS_API_URL: http://agents-api:8080
@@ -53,7 +60,7 @@ x-backend: &backend
 
 # ----------------------------------------------------------------- agents
 x-agents: &agents
-  image: intelliops/agents:${IMAGE_TAG:-latest}
+  image: ${IMAGE_REGISTRY:-intelliops}/agents:${IMAGE_TAG:-latest}
   build:
     context: ./agents
     target: production
@@ -107,7 +114,7 @@ x-agents: &agents
 services:
   # =============================================================== applications
   frontend:
-    image: intelliops/frontend:${IMAGE_TAG:-latest}
+    image: ${IMAGE_REGISTRY:-intelliops}/frontend:${IMAGE_TAG:-latest}
     build:
       context: ./frontend
       target: production
@@ -227,6 +234,9 @@ services:
 
   qdrant:
     image: qdrant/qdrant:v1.20.2
+    environment:
+      # Pas de statistiques d'utilisation envoyees a l'editeur (actif par defaut)
+      QDRANT__TELEMETRY_DISABLED: "true"
     volumes:
       - qdrant_data:/qdrant/storage
     networks: [backend-net]

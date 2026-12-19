@@ -24,7 +24,7 @@ services:
     environment: &backend-dev-env
       APP_ENV: local
       APP_DEBUG: "true"
-      LOG_LEVEL: debug
+      LOG_LEVEL: DEBUG
       SANCTUM_STATEFUL_DOMAINS: "${BACKEND_SANCTUM_STATEFUL_DOMAINS:-localhost:${FRONTEND_PORT:-5173},localhost:${BACKEND_PORT:-8080},127.0.0.1:${FRONTEND_PORT:-5173},127.0.0.1:${BACKEND_PORT:-8080},localhost:${SWAGGER_UI_PORT:-8081},127.0.0.1:${SWAGGER_UI_PORT:-8081}}"
     volumes: &backend-dev-volumes
       - ./backend:/var/www/html

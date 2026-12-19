@@ -13,7 +13,7 @@ global:
 
 route:
   receiver: exploitation
-  group_by: [alertname, severity, vm]
+  group_by: [alertname, severity, environment, vm]
   # Avertissements : regroupes, au plus un rappel toutes les 4 heures par probleme
   group_wait: 30s
   group_interval: 5m
@@ -25,6 +25,11 @@ route:
       group_wait: 0s
       group_interval: 1m
       repeat_interval: 5m
+    # Staging : on y casse des choses expres, donc aucun email (alertes visibles dans Grafana, tableau
+    # de bord "Alertes"). La machine est commune : ses alertes (disque plein...) portent
+    # environment="prod" et partent par email, meme si staging en est la cause.
+    - matchers: ['environment="staging"']
+      receiver: grafana-seulement
     # Critiques : envoyees tout de suite, rappel toutes les heures
     - matchers: ['severity="critical"']
       receiver: exploitation
@@ -52,3 +57,6 @@ receivers:
     webhook_configs:                                            #si:watchdog
       - url_file: '__SECRETS__/watchdog_url'                    #si:watchdog
         send_resolved: false                                    #si:watchdog
+
+  # Aucun envoi
+  - name: grafana-seulement

@@ -17,7 +17,33 @@
   "schemaVersion": 39,
   "version": 1,
   "templating": {
-    "list": []
+    "list": [
+      {
+        "name": "environnement",
+        "label": "Environnement",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(up, environment)",
+          "refId": "environnement"
+        },
+        "definition": "label_values(up, environment)",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": [],
+        "description": "prod et staging, jamais additionnés. Vide en dev et sur un seul serveur."
+      }
+    ]
   },
   "annotations": {
     "list": []
@@ -69,8 +95,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum(intelliops_incidents{status=~\"OPEN|ACKNOWLEDGED\"})",
-          "legendFormat": "",
+          "expr": "sum by (environment) (intelliops_incidents{environment=~\"$environnement\",status=~\"OPEN|ACKNOWLEDGED\"})",
+          "legendFormat": "{{environment}}",
           "range": true
         }
       ]
@@ -126,8 +152,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum(intelliops_incidents{severity=\"CRITICAL\",status=~\"OPEN|ACKNOWLEDGED\"})",
-          "legendFormat": "",
+          "expr": "sum by (environment) (intelliops_incidents{environment=~\"$environnement\",severity=\"CRITICAL\",status=~\"OPEN|ACKNOWLEDGED\"})",
+          "legendFormat": "{{environment}}",
           "range": true
         }
       ]
@@ -178,8 +204,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "intelliops_approvals{status=\"PENDING\"}",
-          "legendFormat": "",
+          "expr": "intelliops_approvals{environment=~\"$environnement\",status=\"PENDING\"}",
+          "legendFormat": "{{environment}}",
           "range": true
         }
       ]
@@ -235,8 +261,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "intelliops_approvals_expired",
-          "legendFormat": "",
+          "expr": "intelliops_approvals_expired{environment=~\"$environnement\"}",
+          "legendFormat": "{{environment}}",
           "range": true
         }
       ]
@@ -292,8 +318,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum(intelliops_notifications_24h{status=\"FAILED\"})",
-          "legendFormat": "",
+          "expr": "sum by (environment) (intelliops_notifications_24h{environment=~\"$environnement\",status=\"FAILED\"})",
+          "legendFormat": "{{environment}}",
           "range": true
         }
       ]
@@ -349,8 +375,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum(intelliops_events_suspected_injection_24h)",
-          "legendFormat": "",
+          "expr": "sum by (environment) (intelliops_events_suspected_injection_24h{environment=~\"$environnement\"})",
+          "legendFormat": "{{environment}}",
           "range": true
         }
       ]
@@ -411,8 +437,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "clamp_min(sum by (source_type) (intelliops_events) - sum by (source_type) (intelliops_events offset 1h), 0)",
-          "legendFormat": "{{source_type}}",
+          "expr": "clamp_min(sum by (environment, source_type) (intelliops_events{environment=~\"$environnement\"}) - sum by (environment, source_type) (intelliops_events{environment=~\"$environnement\"} offset 1h), 0)",
+          "legendFormat": "{{environment}} {{source_type}}",
           "range": true
         }
       ]
@@ -473,8 +499,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum by (status) (intelliops_events)",
-          "legendFormat": "{{status}}",
+          "expr": "sum by (environment, status) (intelliops_events{environment=~\"$environnement\"})",
+          "legendFormat": "{{environment}} {{status}}",
           "range": true
         }
       ]
@@ -528,8 +554,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum by (severity) (intelliops_incidents{status=~\"OPEN|ACKNOWLEDGED\"})",
-          "legendFormat": "{{severity}}",
+          "expr": "sum by (environment, severity) (intelliops_incidents{environment=~\"$environnement\",status=~\"OPEN|ACKNOWLEDGED\"})",
+          "legendFormat": "{{environment}} {{severity}}",
           "range": true
         }
       ]
@@ -583,8 +609,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "intelliops_incidents_by_method",
-          "legendFormat": "{{method}}",
+          "expr": "intelliops_incidents_by_method{environment=~\"$environnement\"}",
+          "legendFormat": "{{environment}} {{method}}",
           "range": true
         }
       ]
@@ -638,8 +664,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "intelliops_users",
-          "legendFormat": "{{status}}",
+          "expr": "intelliops_users{environment=~\"$environnement\"}",
+          "legendFormat": "{{environment}} {{status}}",
           "range": true
         }
       ]
@@ -700,8 +726,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum by (channel, status) (intelliops_notifications_24h)",
-          "legendFormat": "{{channel}} {{status}}",
+          "expr": "sum by (environment, channel, status) (intelliops_notifications_24h{environment=~\"$environnement\"})",
+          "legendFormat": "{{environment}} {{channel}} {{status}}",
           "range": true
         }
       ]
@@ -766,8 +792,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "intelliops_login_failures_15m",
-          "legendFormat": "connexions refusées",
+          "expr": "intelliops_login_failures_15m{environment=~\"$environnement\"}",
+          "legendFormat": "{{environment}} connexions refusées",
           "range": true
         },
         {
@@ -776,8 +802,8 @@
             "uid": "prometheus"
           },
           "refId": "B",
-          "expr": "intelliops_agent_scope_denied_15m",
-          "legendFormat": "agents refusés (droit manquant)",
+          "expr": "intelliops_agent_scope_denied_15m{environment=~\"$environnement\"}",
+          "legendFormat": "{{environment}} agents refusés (droit manquant)",
           "range": true
         }
       ]
@@ -840,8 +866,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "time() - max by (source_type) (intelliops_last_event_timestamp_seconds)",
-          "legendFormat": "{{source_type}}",
+          "expr": "time() - max by (environment, source_type) (intelliops_last_event_timestamp_seconds{environment=~\"$environnement\"})",
+          "legendFormat": "{{environment}} {{source_type}}",
           "range": true
         }
       ]
@@ -897,8 +923,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "intelliops_audit_altered_rows",
-          "legendFormat": "",
+          "expr": "intelliops_audit_altered_rows{environment=~\"$environnement\"}",
+          "legendFormat": "{{environment}}",
           "range": true
         }
       ]
@@ -955,8 +981,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "time() - (intelliops_audit_last_verification_timestamp_seconds > 0)",
-          "legendFormat": "",
+          "expr": "time() - (intelliops_audit_last_verification_timestamp_seconds{environment=~\"$environnement\"} > 0)",
+          "legendFormat": "{{environment}}",
           "range": true
         }
       ]
@@ -1022,8 +1048,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "intelliops_metrics_collector_success",
-          "legendFormat": "{{collector}}",
+          "expr": "intelliops_metrics_collector_success{environment=~\"$environnement\"}",
+          "legendFormat": "{{environment}} {{collector}}",
           "range": true
         }
       ]
