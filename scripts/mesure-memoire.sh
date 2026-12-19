@@ -25,7 +25,7 @@ echo "== Demarrage (projet jetable $P)"
 # shellcheck disable=SC2086
 dc up -d --no-build $SERVICES >/dev/null
 i=0
-until [ -z "$(dc ps --format '{{.Health}}' | grep -E 'starting|unhealthy')" ]; do
+while dc ps --format '{{.Health}}' | grep -qE 'starting|unhealthy'; do
     i=$((i + 1)); [ "$i" -lt 60 ] || { dc ps; echo "ECHEC : services pas prets en 10 minutes" >&2; exit 1; }
     sleep 10
 done
@@ -33,6 +33,7 @@ dc ps --format '{{.Service}} {{.Status}}' | sed 's/^/  /'
 
 echo "== Repos (2 minutes)"
 sleep 120
+# shellcheck disable=SC2046 # un identifiant par mot : decoupage voulu
 repos=$(docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' $(dc ps -q))
 
 echo "== Trafic : 500 requetes sur le backend, le frontend et les agents"
