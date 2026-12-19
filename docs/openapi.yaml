@@ -2089,6 +2089,55 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/incidents/{incident}/timeline:
+    get:
+      tags:
+        - Incidents
+      summary: Processing timeline of an incident
+      operationId: getIncidentTimeline
+      description: |
+        The 6 stages of the processing, always present and always in this order:
+        EVENT_RECEIVED, EXTRACTION, ANALYSIS, HUMAN_APPROVAL, NOTIFICATION, HUMAN_HANDLING.
+        Built only from backend data (events, analyses, approvals, notifications, status
+        history). Never the audit log (ADMIN only), never LangGraph internal steps (kept by
+        the agents), never recipients or message contents.
+
+        Stage status: COMPLETED; PENDING (in progress or waiting for someone); FAILED
+        (notification failed, approval rejected or expired); SKIPPED (no sensitive action
+        proposed, so no approval needed); NOT_REACHED (not yet).
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: incident
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: The timeline.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidentTimelineResponse'
+              example:
+                data:
+                  incident_id: 12
+                  stages:
+                    - { key: EVENT_RECEIVED, status: COMPLETED, at: '2026-12-18T10:42:05Z', details: { events_count: 2, sources: [TRIVY], first_occurred_at: '2026-12-18T10:42:00Z' } }
+                    - { key: EXTRACTION, status: COMPLETED, at: '2026-12-18T10:42:08Z', details: { events_count: 2 } }
+                    - { key: ANALYSIS, status: COMPLETED, at: '2026-12-18T10:42:14Z', details: { analysis_id: 5, method: LLM, confidence: 0.92, llm_model: llama3, analyses_count: 1 } }
+                    - { key: HUMAN_APPROVAL, status: PENDING, at: '2026-12-18T10:42:23Z', details: { approval_id: 42, action: RESTART_SERVICE, risk: HIGH, approval_status: PENDING, is_expired: false, requested_at: '2026-12-18T10:42:23Z', decided_by: null, approvals_count: 1 } }
+                    - { key: NOTIFICATION, status: NOT_REACHED, at: null, details: {} }
+                    - { key: HUMAN_HANDLING, status: PENDING, at: null, details: { current_status: OPEN, changes: [] } }
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: The incident is not in the user's space.
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/incidents/{incident}/status:
     patch:
       tags:
@@ -3710,6 +3759,49 @@ components:
                   severity: { $ref: '#/components/schemas/Severity' }
                   component: { type: string }
                   message: { type: string }
+
+    IncidentTimelineStage:
+      type: object
+      required: [key, status, at, details]
+      properties:
+        key:
+          type: string
+          enum: [EVENT_RECEIVED, EXTRACTION, ANALYSIS, HUMAN_APPROVAL, NOTIFICATION, HUMAN_HANDLING]
+        status:
+          type: string
+          enum: [COMPLETED, PENDING, FAILED, SKIPPED, NOT_REACHED]
+        at:
+          type: [string, 'null']
+          format: date-time
+          description: When the stage happened (null if not reached, or no date yet).
+        details:
+          type: object
+          description: |
+            Summary of the stage, always a JSON object ({} when empty). Content per key:
+            - EVENT_RECEIVED: events_count, sources (SourceType list), first_occurred_at.
+            - EXTRACTION: events_count.
+            - ANALYSIS: analysis_id, method (RULE or LLM), confidence, llm_model, analyses_count.
+            - HUMAN_APPROVAL: approval_id, action, risk, approval_status, is_expired, requested_at,
+              decided_by ({id, name, role} or null), approvals_count.
+            - NOTIFICATION: deliveries_count, failed_count, channels (best result per channel, e.g. {"EMAIL": "SENT"}).
+            - HUMAN_HANDLING: current_status, changes (list of from_status, to_status,
+              changed_by ({id, name, role}, CURRENT values, null if the user was deleted), changed_at), oldest first.
+
+    IncidentTimelineResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [incident_id, stages]
+          properties:
+            incident_id: { type: integer }
+            stages:
+              type: array
+              minItems: 6
+              maxItems: 6
+              items:
+                $ref: '#/components/schemas/IncidentTimelineStage'
 
     IncidentDetailResponse:
       type: object

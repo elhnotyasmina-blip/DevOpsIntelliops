@@ -21,6 +21,11 @@ Route::prefix('incidents')
             ->whereNumber('incident')
             ->name('show');
 
+        // Chronologie du traitement (6 etapes)
+        Route::get('{incident}/timeline', [IncidentController::class, 'timeline'])
+            ->whereNumber('incident')
+            ->name('timeline');
+
         Route::patch('{incident}/status', [IncidentController::class, 'changeStatus'])
             ->whereNumber('incident')
             ->name('status');

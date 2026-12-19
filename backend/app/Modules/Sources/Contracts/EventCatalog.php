@@ -40,4 +40,11 @@ interface EventCatalog
      * @return list<EventSummary>
      */
     public function summaries(array $eventIds, int $limit): array;
+
+    /**
+     * Dates cles des evenements demandes (null si aucun n'existe).
+     *
+     * @param  list<int>  $eventIds
+     */
+    public function times(array $eventIds): ?EventTimes;
 }

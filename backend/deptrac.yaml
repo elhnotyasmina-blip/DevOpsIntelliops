@@ -118,7 +118,9 @@ deptrac:
     AgentsContracts: [Shared]
     Users: [Shared, UsersContracts, IncidentsContracts, AuditContracts]
     Sources: [Shared, SourcesContracts, UsersContracts]
-    Incidents: [Shared, IncidentsContracts, SourcesContracts, UsersContracts]
+    # NotificationsContracts : chronologie d'un incident (envois de l'agent 3)
+    Incidents:
+      [Shared, IncidentsContracts, SourcesContracts, NotificationsContracts, UsersContracts]
     Notifications:
       [Shared, NotificationsContracts, IncidentsContracts, UsersContracts]
     Audit: [Shared, UsersContracts, AuditContracts]

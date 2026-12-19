@@ -17,7 +17,8 @@ use Illuminate\Support\Facades\Gate;
 /**
  * Changement de statut d'un incident par un humain (les agents ne changent jamais un statut).
  * Passages permis : IncidentStatus::allowedTransitions(). Chaque changement est trace
- * (INCIDENT_STATUS_CHANGED) dans la meme transaction : pas de changement sans trace.
+ * (INCIDENT_STATUS_CHANGED) et ajoute a l'historique de l'incident (incident_status_changes),
+ * dans la meme transaction : pas de changement sans trace.
  */
 class IncidentStatusService
 {
@@ -55,6 +56,14 @@ class IncidentStatusService
                 IncidentStatus::Closed => $incident->resolved_at,
             };
             $incident->save();
+
+            // Historique visible par l'espace (la chronologie) ; l'audit ci-dessous reste reserve a l'administrateur
+            $incident->statusChanges()->create([
+                'from_status' => $previous,
+                'to_status' => $next,
+                'changed_by' => $actor->getId(),
+                'changed_at' => now(),
+            ]);
 
             $this->audit->record(AuditRecord::user(
                 $actor->getId(),
