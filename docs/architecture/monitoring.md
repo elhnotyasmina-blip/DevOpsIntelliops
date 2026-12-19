@@ -338,11 +338,12 @@ Staging est « allumé » quand son collecteur envoie des mesures depuis 5 minut
 ```sh
 # Production (sur vm-app)
 docker compose -f docker-compose.yml -f docker-compose.prod.yml \
-  -f docker-compose.vm-app.yml -f monitoring/compose/vm-app.yml up -d
+  -f docker-compose.vm-app.yml -f monitoring/compose/vm-app.yml \
+  -f infra/edge/compose/vm-app.yml up -d
 # Staging (sur vm-app) : le meme assemblage, plus un fichier
 docker compose -f docker-compose.yml -f docker-compose.prod.yml \
   -f docker-compose.vm-app.yml -f monitoring/compose/vm-app.yml \
-  -f docker-compose.staging.yml up -d
+  -f infra/edge/compose/vm-app.yml -f docker-compose.staging.yml up -d
 ```
 
 Le dev ne change pas. La production sur **un seul serveur** (`make prod`) non plus, sauf `monitoring-net` fermé (voir le début) : `INTELLIOPS_ENV` vide.
@@ -353,15 +354,16 @@ Le dev ne change pas. La production sur **un seul serveur** (`make prod`) non pl
 
 | VM | Projet | À ajouter après `docker-compose.vm-<vm>.yml` |
 |---|---|---|
-| app | prod | `monitoring/compose/vm-app.yml` |
-| app | staging | `monitoring/compose/vm-app.yml`, puis `docker-compose.staging.yml` |
+| app | partagé (portier HTTPS, à déployer **avant** les deux autres) | `infra/edge/compose/partage.yml` |
+| app | prod | `monitoring/compose/vm-app.yml`, puis `infra/edge/compose/vm-app.yml` |
+| app | staging | `monitoring/compose/vm-app.yml`, `infra/edge/compose/vm-app.yml`, puis `docker-compose.staging.yml` |
 | data | prod | `monitoring/compose/vm-data.yml` |
 | data | staging | `monitoring/compose/vm-data.yml`, puis `docker-compose.staging.yml` |
 | llm | partagé | `monitoring/compose/vm-llm.yml` |
 | monitoring | partagé | `monitoring/compose/vm-monitoring.yml` |
 
-Le dossier `monitoring/` entier est copié dans **chaque** projet (chemins relatifs). Pas de projet
-partagé en plus sur vm-app et vm-data.
+Le dossier `monitoring/` entier est copié dans **chaque** projet (chemins relatifs). Le projet
+partagé de vm-app ne contient que le portier HTTPS (`https.md`) ; vm-data n'en a pas.
 
 #### 2. Variables du `.env`
 
@@ -580,10 +582,9 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml exec grafana \
   Créer les siens dans un **autre dossier** : ils sont alors stockés dans le volume
   `grafana_data`, à sauvegarder (ou exporter en JSON).
 - Les mesures de Prometheus ne sont pas sauvegardées : c'est un historique technique pour réagir
-  maintenant. Ce qu'il faut garder (incidents, journal d'audit) est dans PostgreSQL, gardé dans le
-  volume `pgdata` : il survit aux redémarrages, mais pas à la perte du disque ni à une suppression
-  par erreur. **Sa sauvegarde hors du serveur n'est pas fournie par le projet : elle reste à
-  mettre en place** (pareil pour Keycloak, volume `keycloak_pgdata`).
+  maintenant. Ce qu'il faut garder (incidents, journal d'audit) est dans PostgreSQL, **sauvegardé
+  en continu hors du serveur**, chiffré, avec un test de restauration chaque semaine
+  (`sauvegardes.md`). La base de Keycloak n'est pas sauvegardée : elle se recrée au démarrage.
   Si vous voulez quand même garder l'historique des mesures :
 
   | Option | Comment |
