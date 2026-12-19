@@ -18,6 +18,7 @@ Un incident d'un autre espace : `403` sur le détail, absent de la liste et des 
 | `GET /api/v1/incidents` | Liste, filtrée et paginée (dernière mise à jour d'abord) |
 | `GET /api/v1/incidents/summary` | Compteurs du bandeau et des onglets, sur tout l'espace (sans les filtres) |
 | `GET /api/v1/incidents/{id}` | Détail : analyse de l'agent 2, demandes de validation, événements (50 plus récents) |
+| `GET /api/v1/incidents/{id}/timeline` | Chronologie du traitement : 6 étapes, toujours dans le même ordre |
 | `PATCH /api/v1/incidents/{id}/status` | Changer le statut (`{"status": "ACKNOWLEDGED"}`) |
 
 ## Statuts
@@ -40,7 +41,29 @@ Les agents créent l'incident (`OPEN`). Ensuite, **seuls les humains** changent 
 | `RESOLVED` | `OPEN` | Rouvrir (`resolved_at` effacé) |
 | `CLOSED` | — | Aucun : si le problème revient, les agents créent un nouvel incident |
 
-Un autre passage : `422`. Chaque changement écrit `INCIDENT_STATUS_CHANGED` dans le journal d'audit, dans la même transaction (voir [`audit.md`](audit.md)).
+Un autre passage : `422`. Chaque changement est écrit **deux fois, dans la même transaction** (tout ou rien) :
+
+| Où | Pour qui | Pourquoi |
+|---|---|---|
+| Table `incident_status_changes` | Membres de l'espace + admin (chronologie) | Historique de l'incident, gardé avec lui |
+| Journal d'audit (`INCIDENT_STATUS_CHANGED`) | Admin uniquement | Preuve de sécurité (voir [`audit.md`](audit.md)) |
+
+La chronologie ne lit **jamais** le journal d'audit : il reste réservé à l'administrateur.
+
+## Chronologie du traitement
+
+`GET /api/v1/incidents/{id}/timeline` : les 6 étapes, construites avec les données du backend.
+
+| Étape (`key`) | D'où vient la donnée | États possibles |
+|---|---|---|
+| `EVENT_RECEIVED` | Premier événement collecté par l'agent 1 (`collected_at`) | `COMPLETED`, `NOT_REACHED` |
+| `EXTRACTION` | Premier événement enregistré dans le backend | `COMPLETED`, `NOT_REACHED` |
+| `ANALYSIS` | Dernière analyse de l'agent 2 (règles ou LLM) | `COMPLETED`, `PENDING` (incident créé, analyse pas encore reçue) |
+| `HUMAN_APPROVAL` | Dernière demande de validation | `COMPLETED` (approuvée), `PENDING`, `FAILED` (refusée ou expirée), `SKIPPED` (analyse sans action sensible), `NOT_REACHED` |
+| `NOTIFICATION` | Envois de l'agent 3 (canal et résultat, jamais le destinataire) | `COMPLETED` (au moins un envoi réussi), `PENDING`, `FAILED` (tous échoués), `NOT_REACHED` |
+| `HUMAN_HANDLING` | Historique des statuts (`incident_status_changes`) | `COMPLETED` (résolu ou clos), `PENDING` (ouvert ou pris en charge) |
+
+Ce n'est **pas** le workflow LangGraph (nœuds, état de chaque nœud) : ces étapes internes restent chez les agents, et viendront au prochain sprint avec l'équipe IA.
 
 ## Pour l'équipe frontend
 
@@ -101,11 +124,19 @@ Mêmes noms de paramètres que la page des demandes de validation. Valeurs fixes
 - `approvals` : demandes de validation, avec `can_decide` pour les boutons (la décision passe par `/api/v1/approvals/{id}/decide`) ;
 - `events` (50 plus récents) et `events_count` (tous).
 
-### 6. Rafraîchissement automatique
+### 6. Chronologie (onglet du détail)
+
+- Toujours **6 étapes dans le même ordre** : afficher les 6 cases, avec l'icône de `status` (✅ `COMPLETED`, ⏳ `PENDING`, ❌ `FAILED`, ➖ `SKIPPED`, ⚪ `NOT_REACHED`) et l'heure `at` (à l'heure locale).
+- Libellés à traduire côté frontend : `EVENT_RECEIVED` → « Événement reçu », `EXTRACTION` → « Agent 1 · Extraction », `ANALYSIS` → « Agent 2 · Analyse », `HUMAN_APPROVAL` → « Validation humaine », `NOTIFICATION` → « Agent 3 · Notification », `HUMAN_HANDLING` → « Traitement humain ».
+- Le bloc « input & output JSON » de la maquette peut afficher `details` (toujours un objet, contenu selon l'étape : voir l'OpenAPI, schéma `IncidentTimelineStage`).
+- `HUMAN_HANDLING.details.changes` : qui a pris en charge, résolu, clos, et quand (`changed_by` vaut `null` si l'utilisateur a été supprimé).
+- Charger la chronologie **quand l'onglet est ouvert**, et la recharger après un changement de statut.
+
+### 7. Rafraîchissement automatique
 
 Possible (aucune lecture n'est tracée dans l'audit), mais **pas plus d'une fois toutes les 10 secondes**, et seulement quand la page est visible.
 
-### 7. Erreurs
+### 8. Erreurs
 
 | Code | Signification | Que faire |
 |---|---|---|
