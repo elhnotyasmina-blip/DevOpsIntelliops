@@ -19,6 +19,7 @@ from app.contracts.event import Event
 from ..correlation import Incident
 from .boucle import boucle_outils
 from .conclusion import conclure
+from .documentation import Documentation, creer_documentation
 from .dossier import construire_dossier
 from .fournisseurs import creer_modele, nom_modele
 from .outils import LecteurDonnees, outils_de_lecture
@@ -54,6 +55,7 @@ class LLMService:
         fournisseur: str,
         nom_modele: str,
         seuil: float,
+        documentation: Documentation | None = None,
     ) -> None:
         self.modele = modele
         self.catalogue = catalogue
@@ -63,6 +65,7 @@ class LLMService:
         self.fournisseur = fournisseur  # pour llm_meta de l'analyse
         self.nom_modele = nom_modele  # pour llm_meta de l'analyse
         self.seuil = seuil  # confiance minimale sans revue humaine
+        self.documentation = documentation  # None : analyse sans RAG
 
     def analyser(
         self,
@@ -122,4 +125,5 @@ def creer_service(
         fournisseur=config.llm_provider,
         nom_modele=nom_modele(config),
         seuil=config.llm_confidence_threshold,
+        documentation=creer_documentation(config),
     )

@@ -1,17 +1,34 @@
 """Tests de la question de recherche construite à partir du dossier."""
 
+import logging
 from dataclasses import replace
 from datetime import UTC, datetime
+from typing import Any
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
+from qdrant_client import QdrantClient
 
+from app.actions.chargement import charger_actions
 from app.agents.analysis.correlation import Incident
-from app.agents.analysis.llm.documentation import question_recherche
+from app.agents.analysis.llm.documentation import (
+    Documentation,
+    creer_documentation,
+    question_recherche,
+)
 from app.agents.analysis.llm.dossier import Dossier, construire_dossier
+from app.agents.analysis.rag.encodeurs import ModeleNonSupporte
+from app.agents.analysis.rag.fiches import lire_fiche
+from app.agents.analysis.rag.index import publier_index
+from app.agents.analysis.rag.recherche import StatutRecherche
 from app.catalogue.models import IncidentType
+from app.config import Settings
 from app.contracts.analyse import Criticality
 from app.contracts.event import Environment, Event, Source
+
+from ..rag.faux_encodeur import FauxEncodeur
+from ..rag.test_fiches import FICHE
 
 MOMENT = datetime(2026, 12, 2, 9, 0, tzinfo=UTC)
 
@@ -74,3 +91,88 @@ def test_un_secret_de_l_evenement_n_arrive_jamais_dans_la_question(evenement: Ev
 
     assert faux_jeton not in question_recherche(dossier)
     assert "push refused" in question_recherche(dossier)
+
+
+# ---------------------------------------------------------------- accès à la documentation
+
+
+def reglages(**valeurs: Any) -> Settings:
+    return Settings(_env_file=None, **valeurs)  # type: ignore[call-arg]
+
+
+def test_creee_avec_les_reglages_de_la_config() -> None:
+    noms: list[str] = []
+
+    def fabrique(nom: str) -> FauxEncodeur:
+        noms.append(nom)
+        return FauxEncodeur()
+
+    documentation = creer_documentation(
+        reglages(rag_top_k=3, rag_seuil_cosinus=0.6),
+        fabrique_encodeur=fabrique,
+        fabrique_client=lambda config: QdrantClient(":memory:"),
+    )
+
+    assert documentation is not None
+    assert noms == [reglages().rag_embedding_model]
+    assert (documentation.alias, documentation.top_k, documentation.seuil) == (
+        "intelliops_knowledge",
+        3,
+        0.6,
+    )
+
+
+def test_desactivee_par_la_config_aucun_modele_charge() -> None:
+    def fabrique(nom: str) -> FauxEncodeur:
+        raise AssertionError("le modèle ne doit pas être chargé")
+
+    assert creer_documentation(reglages(rag_active=False), fabrique_encodeur=fabrique) is None
+
+
+def test_modele_non_supporte_message_affiche(caplog: pytest.LogCaptureFixture) -> None:
+    def fabrique(nom: str) -> FauxEncodeur:
+        raise ModeleNonSupporte(f"modèle d'embedding non supporté : {nom}")
+
+    documentation = creer_documentation(reglages(), fabrique_encodeur=fabrique)
+
+    assert documentation is None
+    assert "non supporté" in caplog.text
+
+
+def test_chargement_impossible_sans_detail_dans_les_journaux(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Le worker démarre quand même ; le message inconnu n'est jamais journalisé."""
+    secret = "cle-" + "x" * 12  # construit à l'exécution
+
+    def fabrique(nom: str) -> FauxEncodeur:
+        raise OSError(f"/models/{secret}/model.onnx introuvable")
+
+    documentation = creer_documentation(reglages(), fabrique_encodeur=fabrique)
+
+    assert documentation is None
+    assert "OSError" in caplog.text
+    assert secret not in caplog.text
+    assert any(r.levelno == logging.ERROR for r in caplog.records)
+
+
+@pytest.mark.parametrize("valeurs", [{"rag_top_k": 0}, {"rag_seuil_cosinus": 1.5}])
+def test_reglages_invalides_refuses_au_demarrage(valeurs: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        reglages(**valeurs)
+
+
+@pytest.mark.filterwarnings("ignore:Payload indexes have no effect")
+def test_chercher_depuis_le_dossier(dossier: Dossier) -> None:
+    """Bout à bout : dossier → question → recherche filtrée par le type du dossier."""
+    client, encodeur = QdrantClient(":memory:"), FauxEncodeur()
+    publier_index(client, [lire_fiche(FICHE, charger_actions())], encodeur, "intelliops_knowledge")
+    documentation = Documentation(client, encodeur, "intelliops_knowledge", top_k=2, seuil=0.0)
+
+    resultat = documentation.chercher(dossier)
+
+    assert resultat.statut is StatutRecherche.PASSAGES_TROUVES
+    assert len(resultat.passages) == 2
+    assert encodeur.questions == [question_recherche(dossier)]
+    autre_type = documentation.chercher(replace(dossier, type_incident=IncidentType.PIPELINE))
+    assert autre_type.statut is StatutRecherche.AUCUN_PASSAGE_PERTINENT

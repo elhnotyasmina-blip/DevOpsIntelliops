@@ -26,7 +26,9 @@ class Settings(BaseSettings):
     qdrant_api_key: SecretStr | None = None  # vide = pas de clé (dev)
     rag_collection: str = "intelliops_knowledge"
     rag_knowledge_dir: str = "/app/knowledge"
-    rag_top_k: int = 4
+    rag_active: bool = True  # false : analyse sans RAG (mesure avec / sans, exploitation)
+    rag_top_k: int = Field(default=4, ge=1, le=20)
+    rag_seuil_cosinus: float = Field(default=0.5, ge=0, le=1)  # provisoire : calibré tâche 4
     # Modèle d'embedding : doit être celui préchargé dans l'image (ARG du Dockerfile)
     rag_embedding_model: str = "Qwen/Qwen3-Embedding-0.6B-Q"
 
