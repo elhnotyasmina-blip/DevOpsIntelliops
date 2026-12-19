@@ -60,7 +60,7 @@ x-agents: &agents
     target: production
     args:
       # Modele d'embeddings integre a l'image de production (reconstruire si on le change)
-      RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}
+      RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL:-Qwen/Qwen3-Embedding-0.6B-Q}
   # Variables explicites : chaque service ne recoit que ce dont il a besoin
   # (pas de env_file : le .env contient aussi le mot de passe admin PostgreSQL)
   environment:
@@ -98,7 +98,7 @@ x-agents: &agents
     QDRANT_API_KEY: ${QDRANT_API_KEY:-}
     RAG_COLLECTION: ${RAG_COLLECTION:-intelliops_knowledge}
     RAG_KNOWLEDGE_DIR: ${RAG_KNOWLEDGE_DIR:-/app/knowledge}
-    RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}
+    RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL:-Qwen/Qwen3-Embedding-0.6B-Q}
     RAG_TOP_K: ${RAG_TOP_K:-4}
     SMTP_HOST: ${SMTP_HOST:-mailpit}
     SMTP_PORT: ${SMTP_PORT:-1025}
@@ -181,6 +181,16 @@ services:
     healthcheck:
       disable: true
 
+  # Indexation du RAG a chaque demarrage (comme backend-migrate), puis s'arrete.
+  # Sans effet si fiches et modele inchanges. Le worker n'en depend PAS :
+  # en cas d'echec, l'analyse par regles continue (le RAG sera signale indisponible).
+  agents-index:
+    <<: *agents
+    command: ["python", "-m", "app.agents.analysis.rag.indexer"]
+    restart: "no"
+    healthcheck:
+      disable: true
+      
   # =============================================================== donnees
   postgres:
     image: postgres:16.16-alpine
