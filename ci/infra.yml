@@ -1,0 +1,337 @@
+# =============================================================================
+# Fichiers hors composants : configuration, scripts, contrat d'API.
+# gitleaks (ci/global.yml) cherche deja les secrets PARTOUT. Ici : les
+# erreurs qu'un secret ne revele pas (config cassee, script bogue, mauvaise
+# configuration de securite). Chaque job ne tourne que si SES fichiers changent.
+# Simple texte (docs/, README.md) : gitleaks suffit.
+# =============================================================================
+
+# Meme condition que dans ci/templates.yml (push sur une branche de travail :
+# comparer a dev). Recopiee : une ancre YAML ne traverse pas les fichiers inclus.
+.infra-conditions:
+  feature-push: &feature-push $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH != "dev" && $CI_COMMIT_BRANCH != "main"
+
+# docker-compose : la configuration se charge-t-elle (YAML, variables, fusion
+# des fichiers) ? Sinon "docker compose up" casse pour toute l'equipe.
+# Verifie aussi que .env.example declare toutes les variables.
+# Les secrets sont vides dans .env.example : valeurs factices ici (pas des secrets).
+lint-compose:
+  stage: lint
+  needs: []
+  image: $DOCKER_CLI_IMAGE
+  variables:
+    BACKEND_APP_KEY: ci-placeholder
+    BACKEND_DB_PASSWORD: ci-placeholder
+    AGENTS_DB_PASSWORD: ci-placeholder
+    POSTGRES_PASSWORD: ci-placeholder
+    GRAFANA_ADMIN_PASSWORD: ci-placeholder
+    # Obligatoires en production (Keycloak, ADR 0004), vides dans .env.example
+    AGENT_EXTRACTION_SECRET: ci-placeholder
+    AGENT_ANALYSIS_SECRET: ci-placeholder
+    AGENT_NOTIFICATION_SECRET: ci-placeholder
+    ORCHESTRATOR_SECRET: ci-placeholder
+    PROMETHEUS_CLIENT_SECRET: ci-placeholder
+    KEYCLOAK_ADMIN_PASSWORD: ci-placeholder
+    KEYCLOAK_DB_PASSWORD: ci-placeholder
+    QDRANT_API_KEY: ci-placeholder
+  script:
+    - docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.override.yml config --quiet
+    - docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+    - docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.prod.yml --profile edge config --quiet
+    # Plusieurs VM, production et staging : services, rangement par environnement, mots de passe,
+    # reseau du monitoring ferme et reseaux de sortie
+    - sh scripts/test-monitoring-vm.sh
+    # Porte des mesures HTTP du backend (9102) : jamais publiee sur la machine (decision B2)
+    - |
+      for f in docker-compose.override.yml docker-compose.prod.yml; do
+        if docker compose --env-file .env.example -f docker-compose.yml -f "$f" config | grep -Eq '^ +target: 9102$'; then
+          echo "Port 9102 (mesures HTTP du backend) publie dans $f : interdit" >&2; exit 1
+        fi
+      done
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: *feature-push
+      changes:
+        paths: &compose-changes
+          - docker-compose*.yml
+          - .env.example
+          - ci/infra.yml
+          - monitoring/compose/**/*
+          - infra/edge/compose/**/*
+          - scripts/test-monitoring-vm.sh
+        compare_to: refs/heads/dev
+    - if: *feature-push
+      when: never
+    - changes: *compose-changes
+
+# Scripts shell (init PostgreSQL, entrypoint, scripts/) : erreurs classiques
+# (variable non protegee par des guillemets, commande qui echoue en silence...),
+# sinon visibles seulement a la creation du volume ou au demarrage du conteneur.
+lint-shell:
+  stage: lint
+  needs: []
+  image: $SHELLCHECK_IMAGE
+  script:
+    - find . -name '*.sh' -not -path '*/vendor/*' -not -path '*/node_modules/*' -not -path './.git/*' -print -exec shellcheck {} +
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: *feature-push
+      changes:
+        paths: &shell-changes
+          - "**/*.sh"
+          - ci/infra.yml
+        compare_to: refs/heads/dev
+    - if: *feature-push
+      when: never
+    - changes: *shell-changes
+
+# Base PostgreSQL : le journal d'audit (ajout seul, chainage, droits, detection de fraude,
+# ecritures simultanees) teste sur un VRAI PostgreSQL jetable, initialise par
+# infra/postgres/init comme en production. Complete les tests PHP sur PostgreSQL.
+test-db:
+  stage: test
+  needs: []
+  image: $DOCKER_CLI_IMAGE
+  services:
+    - $DOCKER_DIND_IMAGE      # joignable sous le nom "docker"
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  script:
+    - sh scripts/test-db.sh
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: *feature-push
+      changes:
+        paths: &db-changes
+          - infra/postgres/**/*
+          - scripts/test-db.sh
+          - docker-compose.yml
+          - ci/infra.yml
+        compare_to: refs/heads/dev
+    - if: *feature-push
+      when: never
+    - changes: *db-changes
+
+# Portier HTTPS : un VRAI Traefik (meme image, memes fichiers qu'en production) avec un certificat
+# de test : redirection, HSTS, TLS 1.2 minimum, vraie adresse du client, staging reserve, webhooks.
+# Une erreur ici exposerait le staging ou ferait passer l'application en HTTP.
+test-edge:
+  stage: test
+  needs: []
+  image: $DOCKER_CLI_IMAGE
+  services:
+    - $DOCKER_DIND_IMAGE      # joignable sous le nom "docker"
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  script:
+    - sh scripts/test-edge.sh
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: *feature-push
+      changes:
+        paths: &edge-changes
+          - infra/edge/**/*
+          - scripts/test-edge.sh
+          - scripts/test-edge/**/*
+          - scripts/edge-certificat.sh
+          - frontend/docker/nginx.conf
+          - docker-compose.yml
+          - docker-compose.prod.yml
+          - ci/infra.yml
+        compare_to: refs/heads/dev
+    - if: *feature-push
+      when: never
+    - changes: *edge-changes
+
+# Entree des webhooks : nginx et agent 1 reels. Une erreur ici ouvrirait les agents a Internet.
+# Image des agents : reprend le cache de test-agents (lecture seule), sans tout reconstruire.
+test-webhooks:
+  extends: .docker
+  stage: test
+  needs: []
+  variables:
+    COMPONENT: agents
+  script:
+    - docker buildx build --target test --load --cache-from "type=registry,ref=$CACHE_REF:test" -t intelliops/agents:test agents
+    - sh scripts/test-webhooks.sh intelliops/agents:test
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: *feature-push
+      changes:
+        paths: &webhooks-changes
+          - infra/webhooks/**/*
+          - scripts/test-webhooks.sh
+          - scripts/send_webhook.py
+          - scripts/check_webhooks.py
+          - scripts/samples/webhooks/**/*
+          - agents/app/security/**/*
+          - agents/app/api/**/*
+          - docker-compose.yml
+          - ci/infra.yml
+        compare_to: refs/heads/dev
+    - if: *feature-push
+      when: never
+    - changes: *webhooks-changes
+
+# Monitoring : une regle d'alerte cassee ne sonne jamais, et rien ne le signale.
+# Memes verifications que "make test-monitoring" (scripts/test-monitoring.sh).
+lint-monitoring:
+  stage: lint
+  needs: []
+  image:
+    name: $PROMETHEUS_IMAGE
+    entrypoint: [""]
+  script:
+    # --syntax-only : les fichiers de regles sont montes sous /etc/prometheus dans le conteneur
+    - promtool check config --syntax-only monitoring/prometheus/prometheus.yml
+    - promtool check config --syntax-only monitoring/prometheus/central.yml
+    - for f in monitoring/collecteurs/*/*.yml; do promtool check config --agent --syntax-only "$f" || exit 1; done
+    - promtool check rules monitoring/prometheus/rules/*.yml monitoring/prometheus/rules-prod/*.yml monitoring/prometheus/attendus/*.yml
+    # Chaque alerte sonne quand il faut, et pas avant
+    - promtool test rules monitoring/prometheus/tests/*.test.yml
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: *feature-push
+      changes:
+        paths: &monitoring-changes
+          - monitoring/**/*
+          - scripts/test-monitoring.sh
+          - ci/infra.yml
+        compare_to: refs/heads/dev
+    - if: *feature-push
+      when: never
+    - changes: *monitoring-changes
+
+# Alertmanager : configuration generee par render.sh valide (dev et prod complete),
+# valeurs piegees refusees (une valeur du .env ne doit pas pouvoir ajouter de configuration)
+lint-alertmanager:
+  stage: lint
+  needs: []
+  image:
+    name: $ALERTMANAGER_IMAGE
+    entrypoint: [""]
+  variables:
+    ALERTMANAGER_MODELE_DIR: monitoring/alertmanager
+    ALERTMANAGER_CONFIG: /tmp/alertmanager.yml
+    ALERT_SMTP_SMARTHOST: smtp.example.com:587
+    ALERT_EMAIL_FROM: alertes@example.com
+    ALERT_EMAIL_TO: exploitation@example.com
+  script:
+    - ALERT_SMTP_SMARTHOST=mailpit:1025 ALERT_SMTP_REQUIRE_TLS=false sh monitoring/alertmanager/render.sh --verifier
+    - mkdir -p /tmp/secrets
+    - echo factice > /tmp/secrets/smtp_password
+    - echo https://example.com/teams > /tmp/secrets/teams_webhook_url
+    - echo https://example.com/ping > /tmp/secrets/watchdog_url
+    - ALERT_SMTP_USERNAME=alertes@example.com ALERTMANAGER_SECRETS_DIR=/tmp/secrets sh monitoring/alertmanager/render.sh --verifier
+    # Valeurs piegees : render.sh doit refuser de demarrer
+    - |
+      if ALERT_EMAIL_TO="a@example.com', evil: '1" sh monitoring/alertmanager/render.sh --verifier; then
+        echo "injection YAML acceptee" >&2; exit 1
+      fi
+      if ALERT_EMAIL_TO="a@example.com|x" sh monitoring/alertmanager/render.sh --verifier; then
+        echo "caractere special de sed accepte" >&2; exit 1
+      fi
+      if ALERT_SMTP_USERNAME=alertes sh monitoring/alertmanager/render.sh --verifier; then
+        echo "compte email sans fichier de mot de passe accepte" >&2; exit 1
+      fi
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: *feature-push
+      changes:
+        paths: *monitoring-changes
+        compare_to: refs/heads/dev
+    - if: *feature-push
+      when: never
+    - changes: *monitoring-changes
+
+# Tableaux de bord : JSON valide, source de donnees a uid fixe, pas d'export
+# "for sharing externally" (graphiques vides une fois charges)
+lint-dashboards:
+  stage: lint
+  needs: []
+  image: $PYTHON_IMAGE
+  script:
+    - |
+      for f in monitoring/grafana/provisioning/dashboards/*.json; do
+        python -m json.tool "$f" > /dev/null
+        grep -q '"uid": "prometheus"' "$f" || { echo "$f : source de donnees uid prometheus absente" >&2; exit 1; }
+        if grep -qF '${DS_' "$f"; then echo "$f : exporte for sharing externally" >&2; exit 1; fi
+        echo "ok $f"
+      done
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: *feature-push
+      changes:
+        paths: *monitoring-changes
+        compare_to: refs/heads/dev
+    - if: *feature-push
+      when: never
+    - changes: *monitoring-changes
+
+# Contrat d'API OpenAPI : un contrat invalide casserait le travail du frontend
+# et la documentation Swagger. exists : le job attend que le contrat existe.
+lint-api:
+  stage: lint
+  needs: []
+  image:
+    name: $REDOCLY_IMAGE
+    entrypoint: [""]
+  script:
+    - redocly lint docs/openapi.yaml
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: *feature-push
+      exists: [docs/openapi.yaml]
+      changes:
+        paths: &api-changes
+          - docs/openapi.yaml
+          - docs/api/**/*
+          - ci/infra.yml
+        compare_to: refs/heads/dev
+    - if: *feature-push
+      when: never
+    - exists: [docs/openapi.yaml]
+      changes: *api-changes
+
+# Mauvaises configurations de securite (Trivy en mode IaC) : Dockerfiles,
+# Kubernetes, Terraform... ex. conteneur en root, conteneur privilegie,
+# pas de limites de ressources. N'analyse pas docker-compose (lint-compose).
+# Non bloquant comme le scan des images : signale, l'equipe decide.
+# Pipeline programme : les regles de Trivy evoluent, on revérifie chaque semaine.
+scan-config:
+  stage: security
+  needs: []
+  image:
+    name: $TRIVY_IMAGE
+    entrypoint: [""]
+  variables:
+    TRIVY_CACHE_DIR: .trivycache/
+  cache:
+    key: trivy-db
+    paths: [.trivycache/]
+  script:
+    - trivy config --severity HIGH,CRITICAL --exit-code 1 .
+  allow_failure: true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: *feature-push
+      changes:
+        paths: &config-changes
+          - "**/Dockerfile"
+          - k8s/**/*
+          - infra/**/*
+          - monitoring/**/*
+          - ci/infra.yml
+        compare_to: refs/heads/dev
+    - if: *feature-push
+      when: never
+    - changes: *config-changes

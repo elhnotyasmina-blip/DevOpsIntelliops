@@ -1,7 +1,7 @@
 # =============================================================================
-# Developpement - charge automatiquement par `docker compose up`
-# Code monte depuis le poste, rechargement a chaud, ports publies (voir .env).
-# =============================================================================
+#  Code monte depuis le poste, rechargement a chaud, ports publies (voir .env).
+# Ports lies a 127.0.0.1 : joignables uniquement depuis ce PC, pas depuis le reseau (Wi-Fi).
+#=============================================================================
 services:
   frontend:
     build:
@@ -9,7 +9,7 @@ services:
     environment:
       API_PROXY_TARGET: http://backend:8080
       VITE_USE_POLLING: "true"           # montage Windows : pas d'evenements fichiers
-    ports: ["${FRONTEND_PORT:-5173}:8080"]
+    ports: ["127.0.0.1:${FRONTEND_PORT:-5173}:8080"]
     volumes:
       - ./frontend:/app
       - frontend_node_modules:/app/node_modules   # sinon le montage masque node_modules
@@ -19,10 +19,13 @@ services:
   backend-migrate:
     build:
       target: development
+    # Dev : migrations + contenu partage (seeders idempotents, interdits en prod)
+    command: ["php", "artisan", "migrate", "--seed", "--force"]
     environment: &backend-dev-env
       APP_ENV: local
       APP_DEBUG: "true"
-      LOG_LEVEL: debug
+      LOG_LEVEL: DEBUG
+      SANCTUM_STATEFUL_DOMAINS: "${BACKEND_SANCTUM_STATEFUL_DOMAINS:-localhost:${FRONTEND_PORT:-5173},localhost:${BACKEND_PORT:-8080},127.0.0.1:${FRONTEND_PORT:-5173},127.0.0.1:${BACKEND_PORT:-8080},localhost:${SWAGGER_UI_PORT:-8081},127.0.0.1:${SWAGGER_UI_PORT:-8081}}"
     volumes: &backend-dev-volumes
       - ./backend:/var/www/html
       - backend_vendor:/var/www/html/vendor       # sinon le montage masque vendor
@@ -31,7 +34,15 @@ services:
     build:
       target: development
     environment: *backend-dev-env
-    ports: ["${BACKEND_PORT:-8080}:8080"]
+    ports: ["127.0.0.1:${BACKEND_PORT:-8080}:8080"]
+    volumes: *backend-dev-volumes
+
+  # Pas de port publie : joignable seulement par les agents, sur backend-net
+  # (INTERNAL_API vient de docker-compose.yml : les variables sont fusionnees)
+  backend-internal:
+    build:
+      target: development
+    environment: *backend-dev-env
     volumes: *backend-dev-volumes
 
   backend-worker:
@@ -42,16 +53,41 @@ services:
     environment: *backend-dev-env
     volumes: *backend-dev-volumes
 
+  backend-scheduler:
+    build:
+      target: development
+    environment: *backend-dev-env
+    volumes: *backend-dev-volumes
+
   agents-api:
     build:
       target: development
     environment:
       WATCHFILES_FORCE_POLLING: "true"   # montage Windows : uvicorn --reload par polling
-    ports: ["${AGENTS_API_PORT:-8000}:8080"]
+    ports: ["127.0.0.1:${AGENTS_API_PORT:-8000}:8080"]
     volumes: &agents-dev-volumes
       - ./agents/app:/app/app
       - ./agents/tests:/app/tests
       - ./agents/knowledge:/app/knowledge
+
+  webhook-gateway:
+    ports: ["127.0.0.1:${WEBHOOK_PORT:-8090}:8080"]
+    environment:
+      # Dev : les 9 sources ouvertes, port publie sur 127.0.0.1 seulement
+      WEBHOOK_SOURCES: >-
+        gitlab=any jenkins=any trivy=any zap=any sonarqube=any prometheus=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 docker=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 kubernetes=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 linux_logs=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+
+  # Envoie un message de test signe a chaque source (make webhooks-check)
+  webhook-check:
+    image: python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+    profiles: ["webhooks-check"]
+    command: ["python", "/scripts/check_webhooks.py", "http://webhook-gateway:8080", "/secrets"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./scripts:/scripts:ro
+      - ./secrets/webhooks:/secrets:ro
+    networks: [webhooks-net]
 
   agents-worker:
     build:
@@ -59,28 +95,99 @@ services:
     volumes: *agents-dev-volumes
 
   postgres:
-    ports: ["${POSTGRES_PORT:-5432}:5432"]
+    ports: ["127.0.0.1:${POSTGRES_PORT:-5432}:5432"]
+    environment:
+      # Meme valeur par defaut que postgres-exporter : le role monitoring existe toujours en dev
+      MONITORING_DB_PASSWORD: ${MONITORING_DB_PASSWORD:-dev-only-monitoring}
+
+  # Dev : base integree (rien a creer), royaume reimporte depuis infra/keycloak/ a la creation
+  # du conteneur. Console d'administration : http://localhost:8180 (admin / admin).
+  # Les jetons pris depuis ta machine ont un autre emetteur (localhost:8180) que ceux des
+  # agents (keycloak:8080) : le backend ne les accepte pas, c'est voulu.
+  keycloak:
+    command: ["start-dev", "--import-realm"]
+    ports: ["127.0.0.1:${KEYCLOAK_PORT:-8180}:8080"]
 
   qdrant:
-    ports: ["${QDRANT_PORT:-6333}:6333"]   # dashboard : http://localhost:6333/dashboard
+    ports: ["127.0.0.1:${QDRANT_PORT:-6333}:6333"]   # dashboard : http://localhost:6333/dashboard
 
   ollama:
-    ports: ["${OLLAMA_PORT:-11434}:11434"]
+    ports: ["127.0.0.1:${OLLAMA_PORT:-11434}:11434"]
 
+  # ============================================================ monitoring (dev)
+  # Demarre seulement a la demande : make up-monitoring
+  # (docker compose --profile monitoring up -d). Voir docs/architecture/monitoring.md.
   prometheus:
-    ports: ["${PROMETHEUS_PORT:-9090}:9090"]
+    profiles: ["monitoring"]
+    # Dev : moins d'historique pour ne pas remplir le poste (prod : 15 jours, 5 Go)
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION_TIME:-7d}
+      - --storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-2GB}
+    ports: ["127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"]
+    # Secret du client Keycloak intelliops-prometheus (mesures metier du backend) : valeur de dev
+    secrets: [prometheus_client_secret]
 
   grafana:
-    ports: ["${GRAFANA_PORT:-3000}:3000"]
+    profiles: ["monitoring"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD manquant dans .env}
+    ports: ["127.0.0.1:${GRAFANA_PORT:-3000}:3000"]
+
+  # Dev : les alertes arrivent dans Mailpit (http://localhost:8025), rien a configurer
+  alertmanager:
+    profiles: ["monitoring"]
+    environment:
+      ALERT_SMTP_SMARTHOST: mailpit:1025
+      ALERT_SMTP_REQUIRE_TLS: "false"
+      ALERT_SMTP_USERNAME: ""
+      ALERT_EMAIL_FROM: alertmanager@intelliops.local
+      ALERT_EMAIL_TO: exploitation@intelliops.local
+
+  cadvisor:
+    profiles: ["monitoring"]
+
+  postgres-exporter:
+    profiles: ["monitoring"]
+    environment:
+      # Valeur de dev par defaut (comme Keycloak) : un .env ancien ne casse pas "make up"
+      DATA_SOURCE_PASS: ${MONITORING_DB_PASSWORD:-dev-only-monitoring}
+
+  # Sur Docker Desktop, il voit la machine virtuelle de Docker, pas le PC : sert a construire
+  # le tableau de bord "Serveur" et a tester l'alerte de disque.
+  node-exporter:
+    profiles: ["monitoring"]
 
   # Faux serveur SMTP pour tester les emails (UI : http://localhost:8025)
   mailpit:
     image: axllent/mailpit:v1.34.0
     ports:
-      - "${MAILPIT_UI_PORT:-8025}:8025"
-      - "${MAILPIT_SMTP_PORT:-1025}:1025"
-    networks: [backend-net]   # SMTP pour le backend et les agents
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
+      - "127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025"
+    networks: [backend-net, monitoring-net]   # SMTP pour le backend, les agents et Alertmanager
+
+    # Documentation interactive du contrat API OpenAPI
+  swagger-ui:
+    image: swaggerapi/swagger-ui:v5.31.0
+    ports:
+      - "127.0.0.1:${SWAGGER_UI_PORT:-8081}:8080"
+    environment:
+      SWAGGER_JSON: /docs/openapi.yaml
+      VALIDATOR_URL: "none"
+    volumes:
+      - ./docs/openapi.yaml:/docs/openapi.yaml:ro
+      - ./infra/swagger/nginx.conf:/etc/nginx/templates/default.conf.template:ro
+      - ./infra/swagger/swagger-initializer.js:/docs/swagger-initializer.js:ro
+    networks: [frontend-net]
+    depends_on:
+      - backend
 
 volumes:
   backend_vendor:
   frontend_node_modules:
+
+secrets:
+  # Dev seulement : valeur connue de tous, comme les autres secrets "dev-only-*"
+  prometheus_client_secret:
+    file: ./monitoring/prometheus/dev-only-client-secret

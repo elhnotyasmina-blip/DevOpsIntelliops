@@ -9,13 +9,14 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': { target: apiTarget, changeOrigin: true },
+      '/sanctum': { target: apiTarget, changeOrigin: true },
     },
     watch: usePolling ? { usePolling: true, interval: 300 } : undefined,
   },
-    test: {
+  test: {
     environment: 'jsdom',
     globals: true,
-    setupFiles: './tests/setup/setupTests.ts',
-    include: ['tests/unit/**/*.test.{ts,tsx}', 'tests/integration/**/*.test.{ts,tsx}'],
+    setupFiles: ['./src/test/setup.ts'],
+    include: ['src/**/*.{test,spec}.{ts,tsx}'],
   },
 });

@@ -1,0 +1,36 @@
+# Monitoring sur la VM monitoring : Prometheus central, reception, Grafana, Alertmanager.
+# A ajouter APRES docker-compose.vm-monitoring.yml (equipe infra) :
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
+#     -f docker-compose.vm-monitoring.yml -f monitoring/compose/vm-monitoring.yml up -d
+# Projet partage : une seule supervision pour prod et staging (INTELLIOPS_ENV=prod).
+# cadvisor et node-exporter tournent sur chaque VM : rien a ecrire ici.
+x-hors-vm: &hors-vm
+  profiles: !override [hors-vm]
+
+services:
+  postgres-exporter: *hors-vm
+  # Sauvegardes de PostgreSQL : sur vm-data, a cote de la base
+  postgres-sauvegarde: *hors-vm
+
+  prometheus:
+    # Le central ne lit pas le backend : ni secret Keycloak, ni controle de ce secret
+    secrets: !reset []
+    entrypoint: !override ["/bin/prometheus"]
+    command: !override
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION_TIME:-15d}
+      - --storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-5GB}
+      # Accepte les mesures des collecteurs. Port jamais publie : la reception est devant
+      - --web.enable-remote-write-receiver
+    volumes:
+      - ./monitoring/prometheus/central.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/attendus/vm.yml:/etc/prometheus/attendus/attendus.yml:ro
+    # Ne lit que les services de cette VM : plus de backend-net, donc aucune sortie
+    networks: !override [monitoring-net]
+
+  # SEUL port du monitoring ouvert aux autres VM, sur l'IP privee. Pare-feu : vm-app, vm-data
+  # et vm-llm seulement.
+  reception:
+    profiles: !reset []
+    ports: ["${BIND_IP:?BIND_IP manquant dans .env (IP privee de cette VM)}:${RECEPTION_PORT:-9443}:9443"]

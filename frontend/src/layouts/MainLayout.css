@@ -45,3 +45,12 @@
     padding: 1.25rem 1rem;
   }
 }
+.main-layout-error {
+  margin-bottom: var(--spacing-md);
+  padding: var(--spacing-sm) var(--spacing-md);
+  border: 1px solid rgba(239, 68, 68, 0.25);
+  border-radius: var(--radius-sm);
+  background: rgba(239, 68, 68, 0.08);
+  color: #fca5a5;
+  font-size: var(--font-size-sm);
+}

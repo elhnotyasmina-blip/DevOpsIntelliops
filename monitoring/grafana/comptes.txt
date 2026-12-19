@@ -1,0 +1,8 @@
+# Comptes Grafana nominatifs de la production : un par personne, jamais de compte partage.
+# Applique par : sh scripts/grafana-comptes.sh (sur vm-monitoring, Grafana demarre)
+# Format : <identifiant> <role>     role : Admin (comptes, reglages), Editor (tableaux), Viewer (lecture)
+# Le compte "admin" de Grafana reste reserve aux urgences (mot de passe dans le coffre).
+fatine  Admin
+rania   Admin
+aya     Viewer
+yasmina Viewer

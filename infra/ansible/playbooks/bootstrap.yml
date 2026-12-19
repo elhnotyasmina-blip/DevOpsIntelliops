@@ -1,0 +1,9 @@
+---
+# Une fois apres le clonage, sur les IP DHCP (inventories/bootstrap). Hors de machines.yml.
+#   ./run.sh check bootstrap   puis   ./run.sh apply bootstrap
+- name: Bootstrap des clones (nom d'hote, cles d'hote SSH, IP statique)
+  hosts: all
+  become: true
+  gather_facts: true
+  roles:
+    - bootstrap

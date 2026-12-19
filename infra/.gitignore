@@ -1,0 +1,26 @@
+# Terraform : état, variables locales, journaux, plans
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+*.tfplan
+crash.log
+terraform-*.log
+override.tf
+override.tf.json
+*_override.tf
+
+# Ansible : fichiers temporaires et mot de passe du vault
+*.retry
+.vault_pass*
+vault_password*
+# Inventaires generes (IP issues de terraform.tfvars, lui-meme ignore) et collections installees
+ansible/inventories/*/hosts.json
+ansible/inventories/bootstrap/hosts.yml
+ansible/collections/
+
+# Secrets
+.env
+*.pem
+*.key

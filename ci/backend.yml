@@ -5,12 +5,32 @@
 .backend:
   variables:
     COMPONENT: backend
+# Changements affectant les tests Backend et leur environnement PostgreSQL.
+.backend-test-rules:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev" && $SONAR_ANALYSIS == "true"'
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH != "dev" && $CI_COMMIT_BRANCH != "main"'
+      changes:
+        paths: &backend-test-changes
+          - backend/**/*
+          - ci/backend.yml
+          - ci/templates.yml
+          - scripts/test-backend.sh
+          - infra/postgres/init/**/*
+          - docker-compose.yml
+        compare_to: refs/heads/dev
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH != "dev" && $CI_COMMIT_BRANCH != "main"'
+      when: never
+    - changes: *backend-test-changes
 
 # Pint (style), sur PHP 8.4 comme le Dockerfile. Composer est telecharge a la
 # version exacte et verifie par empreinte. --ignore-platform-reqs : les
 # extensions du projet (pdo_pgsql...) sont inutiles pour le lint.
 lint-backend:
-  extends: [.lint, .backend]
+  extends: [.lint, .backend, .backend-test-rules]
   image: $PHP_IMAGE
   cache:
     key:
@@ -29,8 +49,18 @@ lint-backend:
 
 # Pint + PHPStan + Deptrac + PHPUnit (cible Docker "test")
 test-backend:
-  extends: [.test, .backend]
+  extends: [.test, .backend, .backend-test-rules]
   needs: [lint-backend]
+  script:
+    - >
+      docker buildx build --target test --load
+      --cache-from "type=registry,ref=$CACHE_REF:test"
+      --cache-to "type=registry,ref=$CACHE_REF:test,mode=max,image-manifest=true,oci-mediatypes=true"
+      -t "$COMPONENT:test" "$COMPONENT"
+    - sh scripts/test-backend.sh "$COMPONENT:test"
+  after_script:
+    - mkdir -p "$COMPONENT/reports"
+    - cp -r "reports/backend/." "$COMPONENT/reports/" || true
 
 audit-backend:
   extends: [.audit, .backend]

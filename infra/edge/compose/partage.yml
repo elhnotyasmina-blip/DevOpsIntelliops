@@ -1,0 +1,38 @@
+# Portier HTTPS sur plusieurs VM : projet PARTAGE de la VM app (comme vm-llm et vm-monitoring,
+# deploye par la production, INTELLIOPS_ENV=prod). Un seul portier pour prod et staging.
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
+#     -f docker-compose.vm-app.yml -f infra/edge/compose/partage.yml up -d
+# Cree les reseaux edge des deux environnements : a deployer AVANT les projets prod et staging.
+# Le portier ne voit que les frontends et l'entree des webhooks, chacun sur son reseau.
+x-hors-vm: &hors-vm
+  profiles: !override [hors-vm]
+
+services:
+  agents-api: *hors-vm
+  agents-worker: *hors-vm
+  alertmanager: *hors-vm
+  backend: *hors-vm
+  backend-internal: *hors-vm
+  backend-migrate: *hors-vm
+  backend-scheduler: *hors-vm
+  backend-worker: *hors-vm
+  cadvisor: *hors-vm
+  collecteur: *hors-vm
+  frontend: *hors-vm
+  keycloak: *hors-vm
+  keycloak-db: *hors-vm
+  node-exporter: *hors-vm
+  postgres-exporter: *hors-vm
+  postgres-sauvegarde: *hors-vm
+  reception: *hors-vm
+  webhook-gateway: *hors-vm
+
+  traefik:
+    profiles: !reset []
+    networks: !override [edge-prod, edge-staging]
+
+networks:
+  edge-prod:
+    name: intelliops-edge-prod
+  edge-staging:
+    name: intelliops-edge-staging

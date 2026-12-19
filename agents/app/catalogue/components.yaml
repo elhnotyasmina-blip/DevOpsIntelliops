@@ -1,0 +1,54 @@
+# Catalogue des composants de l'application surveillée par IntelliOps.
+# Partagé par les 3 agents. Toute modification passe par une Merge Request.
+#
+# id            : identifiant unique (minuscules, chiffres, tirets)
+# name          : nom lisible
+# critical      : true si sa panne arrête le service pour les utilisateurs
+# incident_type : type d'incident par défaut (backend, frontend, infrastructure, ai)
+# depends_on    : composants dont il a besoin pour fonctionner
+# aliases       : autres noms reçus des sources (conteneurs, pods, services)
+
+version: 1
+
+components:
+  - id: frontend
+    name: Interface web
+    critical: true
+    incident_type: FRONTEND
+    depends_on: [backend]
+    aliases: [web, ui, nginx]
+
+  - id: backend
+    name: API de l'application
+    critical: true
+    incident_type: BACKEND
+    depends_on: [postgres, redis]
+    aliases: [api, backend-api]
+
+  - id: worker
+    name: Tâches de fond
+    critical: false
+    incident_type: BACKEND
+    depends_on: [postgres, redis]
+    aliases: [jobs, queue-worker]
+
+  - id: postgres
+    name: Base de données PostgreSQL
+    critical: true
+    incident_type: INFRASTRUCTURE
+    depends_on: [host]
+    aliases: [postgresql, db, database]
+
+  - id: redis
+    name: Cache et file de messages
+    critical: false
+    incident_type: INFRASTRUCTURE
+    depends_on: [host]
+    aliases: [cache]
+
+  - id: host
+    name: Serveur hôte (disque, CPU, mémoire)
+    critical: true
+    incident_type: INFRASTRUCTURE
+    depends_on: []
+    aliases: [node, vm, server]

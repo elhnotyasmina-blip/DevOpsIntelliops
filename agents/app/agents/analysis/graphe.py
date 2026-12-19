@@ -1,0 +1,113 @@
+"""Sous-graphe LangGraph de l'Agent 2.
+
+Idempotence, empreinte, filtrage, corrélation, criticité, type d'incident, classification.
+"""
+
+from typing import Any
+
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.state import CompiledStateGraph
+from langgraph.runtime import Runtime
+from langgraph.types import Checkpointer
+
+from .classification.moteur import classifier
+from .classification.routage import choisir_route
+from .contexte import ContexteAgent2
+from .correlation import correler
+from .criticite import calculer_criticite, maintenir
+from .empreinte import calculer_empreinte
+from .etat import EtatAgent2
+from .filtrage.models import Decision
+from .filtrage.moteur import filtrer
+from .type_incident import determiner_type
+
+
+def noeud_idempotence(state: EtatAgent2, *, runtime: Runtime[ContexteAgent2]) -> dict[str, Any]:
+    """Enregistre l'origin_id. Un événement déjà vu est marqué comme déjà traité."""
+    nouveau = runtime.context.deja_vus.marquer(state["evenement"].origin_id)
+    return {"deja_traite": not nouveau}
+
+
+def noeud_empreinte(state: EtatAgent2) -> dict[str, Any]:
+    """Calcule l'empreinte : même problème, même empreinte."""
+    return {"empreinte": calculer_empreinte(state["evenement"])}
+
+
+def noeud_filtrage(state: EtatAgent2, *, runtime: Runtime[ContexteAgent2]) -> dict[str, Any]:
+    """Applique les règles de filtrage et garde la trace de la décision."""
+    contexte = runtime.context
+    return {"filtrage": filtrer(state["evenement"], contexte.regles, contexte.aujourd_hui)}
+
+
+def noeud_correlation(state: EtatAgent2, *, runtime: Runtime[ContexteAgent2]) -> dict[str, Any]:
+    """Compte, rattache à un incident ouvert, ou crée un incident."""
+    contexte = runtime.context
+    action, incident = correler(
+        state["evenement"], state["empreinte"], contexte.incidents, contexte.voisins
+    )
+    return {"correlation": action, "incident_id": incident.id}
+
+
+def noeud_criticite(state: EtatAgent2, *, runtime: Runtime[ContexteAgent2]) -> dict[str, Any]:
+    """Criticité de l'événement, jamais sous celle de son incident ouvert."""
+    contexte = runtime.context
+    evenement = state["evenement"]
+    incident = contexte.incidents.obtenir(state["incident_id"])
+    criticite, raisons = calculer_criticite(
+        evenement,
+        critique=evenement.component in contexte.critiques,
+        occurrences=incident.occurrences[state["empreinte"]],
+    )
+    criticite, raisons = maintenir(criticite, raisons, incident.criticite)
+    incident.criticite = criticite
+    contexte.incidents.enregistrer(incident)
+    return {"criticite": criticite, "raisons_criticite": raisons}
+
+
+def noeud_type_incident(state: EtatAgent2, *, runtime: Runtime[ContexteAgent2]) -> dict[str, Any]:
+    """Domaine de l'incident : type d'événement, sinon composant, sinon INFRASTRUCTURE."""
+    evenement = state["evenement"]
+    composant = runtime.context.composants.get(evenement.component)
+    return {"type_incident": determiner_type(evenement.event_type, composant)}
+
+
+def noeud_classification(state: EtatAgent2, *, runtime: Runtime[ContexteAgent2]) -> dict[str, Any]:
+    """Cas connu ? Diagnostic de la première règle, puis route : règle seule ou RAG + LLM."""
+    resultat = classifier(state["evenement"], runtime.context.classification)
+    return {"classification": resultat, "route": choisir_route(resultat)}
+
+
+def apres_idempotence(etat: EtatAgent2) -> str:
+    """Aiguillage : un doublon s'arrête ici, sinon on calcule son empreinte."""
+    return END if etat["deja_traite"] else "empreinte"
+
+
+def apres_filtrage(etat: EtatAgent2) -> str:
+    """Aiguillage : un événement écarté s'arrête ici, sinon on le corrèle."""
+    return END if etat["filtrage"].decision is Decision.ECARTER else "correlation"
+
+
+def construire_graphe(
+    checkpointer: Checkpointer = None,
+) -> CompiledStateGraph[EtatAgent2, ContexteAgent2, EtatAgent2, EtatAgent2]:
+    """Assemble et compile le sous-graphe de l'Agent 2.
+
+    Sans checkpointer, il hérite de celui du graphe principal dont il est un nœud.
+    """
+    graphe = StateGraph(EtatAgent2, context_schema=ContexteAgent2)
+    graphe.add_node("idempotence", noeud_idempotence)
+    graphe.add_node("empreinte", noeud_empreinte)
+    graphe.add_node("filtrage", noeud_filtrage)
+    graphe.add_node("correlation", noeud_correlation)
+    graphe.add_node("criticite", noeud_criticite)
+    graphe.add_node("type_incident", noeud_type_incident)
+    graphe.add_node("classification", noeud_classification)
+    graphe.add_edge(START, "idempotence")
+    graphe.add_conditional_edges("idempotence", apres_idempotence, ["empreinte", END])
+    graphe.add_edge("empreinte", "filtrage")
+    graphe.add_conditional_edges("filtrage", apres_filtrage, ["correlation", END])
+    graphe.add_edge("correlation", "criticite")
+    graphe.add_edge("criticite", "type_incident")
+    graphe.add_edge("type_incident", "classification")
+    graphe.add_edge("classification", END)
+    return graphe.compile(checkpointer=checkpointer)

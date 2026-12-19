@@ -1,0 +1,12 @@
+# Portier HTTPS sur plusieurs VM : projets PROD et STAGING de la VM app.
+# A ajouter APRES monitoring/compose/vm-app.yml (staging : avant docker-compose.staging.yml).
+# Le reseau edge (intelliops-edge-<env>) est cree par le projet partage de vm-app, qui fait
+# tourner le seul portier (infra/edge/compose/partage.yml) : a deployer AVANT ces projets.
+networks:
+  edge:
+    external: true
+
+services:
+  # Le portier tourne dans le projet partage, jamais dans un projet d'environnement
+  traefik:
+    profiles: !override [hors-vm]

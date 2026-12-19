@@ -1,0 +1,53 @@
+# Catalogue fermé des actions que l'Agent 2 peut RECOMMANDER.
+# L'Agent 2 n'exécute rien : il propose. Toute action hors de cette liste est refusée.
+# Toute modification de ce fichier passe par une Merge Request.
+#
+# id             : code stable (snake_case), repris dans recommended_action.action_id
+# description    : ce que fait l'action
+# effect         : read (lecture seule) ou write (modifie un système)
+# risk           : LOW pour une lecture ; MEDIUM, HIGH ou CRITICAL pour une modification
+# incident_types : types d'incident pour lesquels l'action a un sens
+#
+# Une action write exige toujours une approbation humaine (déduit de effect).
+
+version: 1
+
+actions:
+  # Scénario A : échec de pipeline
+  - id: get_job_logs
+    description: Lire les logs d'un job de pipeline.
+    effect: READ
+    risk: LOW
+    incident_types: [PIPELINE]
+
+  - id: retrigger_pipeline
+    description: Relancer le pipeline (échec lié à l'environnement CI, pas au code).
+    effect: WRITE
+    risk: HIGH
+    incident_types: [PIPELINE]
+
+  # Scénario B : vulnérabilité d'image
+  - id: get_image_info
+    description: Lire la version, les couches et les CVE connues d'une image.
+    effect: READ
+    risk: LOW
+    incident_types: [VULNERABILITY]
+
+  - id: redeploy_image
+    description: Redéployer le service avec une image corrigée.
+    effect: WRITE
+    risk: HIGH
+    incident_types: [VULNERABILITY]
+
+  # Scénario C : conteneur ou service en panne
+  - id: get_container_logs
+    description: Lire les derniers logs d'un conteneur.
+    effect: READ
+    risk: LOW
+    incident_types: [BACKEND, FRONTEND, INFRASTRUCTURE, AI]
+
+  - id: restart_service
+    description: Redémarrer un service (coupure courte).
+    effect: WRITE
+    risk: HIGH
+    incident_types: [BACKEND, FRONTEND, INFRASTRUCTURE, AI]

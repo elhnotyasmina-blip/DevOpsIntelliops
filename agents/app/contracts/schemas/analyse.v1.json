@@ -1,0 +1,444 @@
+{
+  "$defs": {
+    "AnalysisStatus": {
+      "description": "État de l'analyse.",
+      "enum": [
+        "PRELIMINARY",
+        "COMPLETE",
+        "DEGRADED",
+        "INCOMPLETE"
+      ],
+      "title": "AnalysisStatus",
+      "type": "string"
+    },
+    "Change": {
+      "description": "Ce qui a changé par rapport à la version précédente.",
+      "enum": [
+        "CRITICALITY",
+        "ACTION",
+        "APPROVAL"
+      ],
+      "title": "Change",
+      "type": "string"
+    },
+    "Criticality": {
+      "description": "Criticité d'un incident, de la plus faible à la plus forte (INFO n'existe pas ici).",
+      "enum": [
+        "LOW",
+        "MEDIUM",
+        "HIGH",
+        "CRITICAL"
+      ],
+      "title": "Criticality",
+      "type": "string"
+    },
+    "CriticalityReason": {
+      "additionalProperties": false,
+      "description": "Un facteur qui a modifié la criticité (code stable, effet en niveaux).",
+      "properties": {
+        "effect": {
+          "maximum": 3,
+          "minimum": -3,
+          "title": "Effect",
+          "type": "integer"
+        },
+        "factor": {
+          "maxLength": 50,
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Factor",
+          "type": "string"
+        }
+      },
+      "required": [
+        "factor",
+        "effect"
+      ],
+      "title": "CriticalityReason",
+      "type": "object"
+    },
+    "Environment": {
+      "description": "Environnement concerné par l'événement.",
+      "enum": [
+        "DEVELOPMENT",
+        "TEST",
+        "STAGING",
+        "PRODUCTION",
+        "UNKNOWN"
+      ],
+      "title": "Environment",
+      "type": "string"
+    },
+    "IncidentType": {
+      "description": "Types d'incident du contrat d'échange (docs/contrat-echange.md).",
+      "enum": [
+        "BACKEND",
+        "FRONTEND",
+        "PIPELINE",
+        "VULNERABILITY",
+        "INFRASTRUCTURE",
+        "AI"
+      ],
+      "title": "IncidentType",
+      "type": "string"
+    },
+    "LlmMeta": {
+      "additionalProperties": false,
+      "description": "Trace de l'appel au LLM (sans le prompt ni la réponse brute).",
+      "properties": {
+        "attempts": {
+          "minimum": 1,
+          "title": "Attempts",
+          "type": "integer"
+        },
+        "failure_cause": {
+          "anyOf": [
+            {
+              "maxLength": 50,
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Failure Cause"
+        },
+        "model": {
+          "maxLength": 100,
+          "pattern": "\\S",
+          "title": "Model",
+          "type": "string"
+        },
+        "provider": {
+          "maxLength": 50,
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Provider",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "model",
+        "attempts"
+      ],
+      "title": "LlmMeta",
+      "type": "object"
+    },
+    "Method": {
+      "description": "Qui a produit l'analyse (mêmes valeurs que l'enum AnalysisMethod du backend).",
+      "enum": [
+        "RULE",
+        "LLM"
+      ],
+      "title": "Method",
+      "type": "string"
+    },
+    "RagSource": {
+      "additionalProperties": false,
+      "description": "Document du RAG utilisé pour l'analyse, avec son score de pertinence.",
+      "properties": {
+        "document": {
+          "maxLength": 300,
+          "pattern": "\\S",
+          "title": "Document",
+          "type": "string"
+        },
+        "score": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Score",
+          "type": "number"
+        }
+      },
+      "required": [
+        "document",
+        "score"
+      ],
+      "title": "RagSource",
+      "type": "object"
+    },
+    "RecommendedAction": {
+      "additionalProperties": false,
+      "description": "Action proposée, prise dans le catalogue fermé. Proposée ne veut pas dire exécutée.",
+      "properties": {
+        "action_id": {
+          "maxLength": 100,
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Action Id",
+          "type": "string"
+        },
+        "justification": {
+          "maxLength": 1000,
+          "pattern": "\\S",
+          "title": "Justification",
+          "type": "string"
+        },
+        "requires_approval": {
+          "title": "Requires Approval",
+          "type": "boolean"
+        },
+        "risk": {
+          "$ref": "#/$defs/Criticality"
+        },
+        "target": {
+          "maxLength": 100,
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "title": "Target",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action_id",
+        "target",
+        "justification",
+        "risk",
+        "requires_approval"
+      ],
+      "title": "RecommendedAction",
+      "type": "object"
+    },
+    "Severity": {
+      "description": "Gravité d'origine normalisée, de la plus faible à la plus forte.\n\nUNKNOWN : la source ne donne aucune gravité.",
+      "enum": [
+        "INFO",
+        "LOW",
+        "MEDIUM",
+        "HIGH",
+        "CRITICAL",
+        "UNKNOWN"
+      ],
+      "title": "Severity",
+      "type": "string"
+    },
+    "Stats": {
+      "additionalProperties": false,
+      "description": "Chiffres de l'incident au moment de l'analyse.",
+      "properties": {
+        "events_count": {
+          "minimum": 1,
+          "title": "Events Count",
+          "type": "integer"
+        },
+        "first_seen": {
+          "format": "date-time",
+          "title": "First Seen",
+          "type": "string"
+        },
+        "last_seen": {
+          "format": "date-time",
+          "title": "Last Seen",
+          "type": "string"
+        }
+      },
+      "required": [
+        "events_count",
+        "first_seen",
+        "last_seen"
+      ],
+      "title": "Stats",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Analyse versionnée d'un incident : un message complet, jamais modifié après envoi.",
+  "properties": {
+    "analysis_status": {
+      "$ref": "#/$defs/AnalysisStatus"
+    },
+    "changes_from_previous": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/Change"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Changes From Previous"
+    },
+    "components": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10,
+      "minItems": 1,
+      "title": "Components",
+      "type": "array"
+    },
+    "confidence": {
+      "anyOf": [
+        {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Confidence"
+    },
+    "config_version": {
+      "minimum": 1,
+      "title": "Config Version",
+      "type": "integer"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "criticality": {
+      "$ref": "#/$defs/Criticality"
+    },
+    "criticality_reasons": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/CriticalityReason"
+      },
+      "title": "Criticality Reasons",
+      "type": "array"
+    },
+    "environment": {
+      "$ref": "#/$defs/Environment"
+    },
+    "event_ids": {
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "maxItems": 10,
+      "minItems": 1,
+      "title": "Event Ids",
+      "type": "array"
+    },
+    "evidence": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Evidence",
+      "type": "array"
+    },
+    "human_review_required": {
+      "title": "Human Review Required",
+      "type": "boolean"
+    },
+    "incident_id": {
+      "format": "uuid",
+      "title": "Incident Id",
+      "type": "string"
+    },
+    "llm_meta": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LlmMeta"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "method": {
+      "$ref": "#/$defs/Method"
+    },
+    "probable_cause": {
+      "anyOf": [
+        {
+          "maxLength": 1000,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Probable Cause"
+    },
+    "rag_sources": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/RagSource"
+      },
+      "title": "Rag Sources",
+      "type": "array"
+    },
+    "recommended_action": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RecommendedAction"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "schema_version": {
+      "const": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "source_severity": {
+      "$ref": "#/$defs/Severity"
+    },
+    "stats": {
+      "$ref": "#/$defs/Stats"
+    },
+    "summary": {
+      "maxLength": 2000,
+      "pattern": "\\S",
+      "title": "Summary",
+      "type": "string"
+    },
+    "title": {
+      "maxLength": 200,
+      "pattern": "\\S",
+      "title": "Title",
+      "type": "string"
+    },
+    "trace_id": {
+      "maxLength": 100,
+      "pattern": "\\S",
+      "title": "Trace Id",
+      "type": "string"
+    },
+    "type": {
+      "$ref": "#/$defs/IncidentType"
+    },
+    "version": {
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema_version",
+    "incident_id",
+    "version",
+    "created_at",
+    "trace_id",
+    "config_version",
+    "title",
+    "type",
+    "environment",
+    "components",
+    "event_ids",
+    "stats",
+    "criticality",
+    "source_severity",
+    "analysis_status",
+    "method",
+    "summary",
+    "human_review_required"
+  ],
+  "title": "Analyse",
+  "type": "object"
+}

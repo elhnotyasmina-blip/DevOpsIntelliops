@@ -1,0 +1,84 @@
+# Jeu d'évaluation de l'empreinte : paires de messages annotées à la main.
+# meme: true  -> même problème, le gabarit doit être identique.
+# meme: false -> problèmes différents, le gabarit doit différer.
+# Les autres champs (source, environnement, type, composant) sont supposés égaux.
+
+# --- GitLab CI (messages produits par l'adaptateur de l'Agent 1) ---
+- nom: pipeline_numeros_differents
+  a: "GitLab pipeline 48213 failed"
+  b: "GitLab pipeline 48977 failed"
+  meme: true
+- nom: job_meme_nom
+  a: "GitLab job unit-tests failed"
+  b: "GitLab job unit-tests failed"
+  meme: true
+- nom: jobs_differents
+  a: "GitLab job unit-tests failed"
+  b: "GitLab job lint failed"
+  meme: false
+- nom: job_duree_et_numero_variables
+  a: "Job 48213 failed with exit code 1 in 42s"
+  b: "Job 48214 failed with exit code 1 in 57s"
+  meme: true
+- nom: exit_codes_differents
+  a: "Job 48213 failed with exit code 1"
+  b: "Job 48213 failed with exit code 137"
+  meme: false
+- nom: commit_different
+  a: "Build broken by commit 8f3a21c"
+  b: "Build broken by commit 77b0c4e"
+  meme: true
+
+# --- Trivy (vulnérabilités) ---
+- nom: meme_cve_images_differentes
+  a: "CVE-2024-3094 CRITICAL in xz-utils 5.6.0 (image sha256:4f2a9c81d0e3)"
+  b: "CVE-2024-3094 CRITICAL in xz-utils 5.6.0 (image sha256:9b7e11aa52c4)"
+  meme: true
+- nom: cve_differentes
+  a: "CVE-2024-3094 CRITICAL in xz-utils 5.6.0"
+  b: "CVE-2023-44487 HIGH in golang.org/x/net 0.15.0"
+  meme: false
+- nom: meme_cve_paquets_differents
+  a: "CVE-2023-44487 HIGH in golang.org/x/net 0.15.0"
+  b: "CVE-2023-44487 HIGH in nghttp2 1.55.1"
+  meme: false
+
+# --- Docker (événements de conteneurs) ---
+- nom: conteneur_id_different
+  a: "Container 3f9a8b7c6d5e exited with exit code 137"
+  b: "Container a1b2c3d4e5f6 exited with exit code 137"
+  meme: true
+- nom: conteneur_codes_differents
+  a: "Container 3f9a8b7c6d5e exited with exit code 137"
+  b: "Container 3f9a8b7c6d5e exited with exit code 1"
+  meme: false
+- nom: healthcheck_horodatage
+  a: "Health check failed at 2026-11-20T10:15:00Z"
+  b: "Health check failed at 2026-11-21T08:02:41Z"
+  meme: true
+
+# --- Réseau et HTTP ---
+- nom: connexion_ip_et_essais
+  a: "Connection to 10.0.4.12:5432 refused after 3 retries"
+  b: "Connection to 10.0.4.19:5432 refused after 5 retries"
+  meme: true
+- nom: http_codes_differents
+  a: "Upstream returned HTTP 503"
+  b: "Upstream returned HTTP 404"
+  meme: false
+- nom: requete_uuid
+  a: "request 3f6c2b1e-8d4a-4c3b-9f1e-2a7d5c9b0e14 timed out"
+  b: "request 9a1d7e22-1b3c-4e5f-8a9b-0c1d2e3f4a5b timed out"
+  meme: true
+- nom: messages_differents
+  a: "Connection to 10.0.4.12:5432 refused"
+  b: "Disk usage above 90% on 10.0.4.12"
+  meme: false
+
+# --- Limites connues : la regex ne comprend pas le sens ---
+# limite: true -> on sait que la regex se trompe ; le test est marqué xfail.
+- nom: meme_probleme_formule_autrement
+  a: "Out of memory: Killed process 4321 (java)"
+  b: "Container backend OOMKilled"
+  meme: true
+  limite: true

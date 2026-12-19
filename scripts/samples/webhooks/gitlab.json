@@ -1,0 +1,42 @@
+{
+  "object_kind": "pipeline",
+  "project": {
+    "id": 89687416,
+    "name": "intelliops-devsecops-lab"
+  },
+  "object_attributes": {
+    "id": 3140206476,
+    "iid": 2,
+    "status": "failed",
+    "ref": "main",
+    "sha": "f86a0e207618432564069e66b3ec7836635f4104",
+    "source": "web",
+    "created_at": "2026-12-01T22:24:01.536Z",
+    "finished_at": "2026-12-01T22:24:21.540Z",
+    "duration": 16
+  },
+  "builds": [
+    {
+      "id": 18547708465,
+      "name": "build_application",
+      "stage": "build",
+      "status": "success",
+      "failure_reason": null,
+      "created_at": "2026-12-01 22:24:01 UTC",
+      "started_at": "2026-12-01 22:24:01 UTC",
+      "finished_at": "2026-12-01 22:24:12 UTC",
+      "duration": 10.165613
+    },
+    {
+      "id": 18547708466,
+      "name": "unit_tests",
+      "stage": "test",
+      "status": "failed",
+      "failure_reason": "script_failure",
+      "created_at": "2026-12-01 22:24:01 UTC",
+      "started_at": "2026-12-01 22:24:13 UTC",
+      "finished_at": "2026-12-01 22:24:20 UTC",
+      "duration": 6.583343
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+---
+# Regles reseau resolues : "depuis: app" devient une regle par IP des VM du groupe app.
+# Un groupe vide ne produit aucune regle : le port reste ferme (echec ferme).
+base_regles_hote: >-
+  {{ lookup('ansible.builtin.template', 'regles.yml.j2',
+            template_vars={'base_ports': base_ports_hote + base_ports_supervision}) | from_yaml | default([], true) }}
+base_regles_conteneurs: >-
+  {{ lookup('ansible.builtin.template', 'regles.yml.j2',
+            template_vars={'base_ports': base_ports_conteneurs}) | from_yaml | default([], true) }}

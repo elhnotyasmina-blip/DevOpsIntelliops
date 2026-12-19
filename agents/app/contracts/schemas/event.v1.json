@@ -1,0 +1,192 @@
+{
+  "$defs": {
+    "Environment": {
+      "description": "Environnement concerné par l'événement.",
+      "enum": [
+        "DEVELOPMENT",
+        "TEST",
+        "STAGING",
+        "PRODUCTION",
+        "UNKNOWN"
+      ],
+      "title": "Environment",
+      "type": "string"
+    },
+    "EventType": {
+      "description": "Types d'événement normalisés par l'Agent 1.",
+      "enum": [
+        "PIPELINE_FAILURE",
+        "VULNERABILITY",
+        "SECURITY_FINDING",
+        "QUALITY_ISSUE",
+        "CONTAINER_FAILURE",
+        "SERVICE_DOWN",
+        "METRIC_ALERT",
+        "AUTH_FAILED",
+        "LOG",
+        "UNKNOWN"
+      ],
+      "title": "EventType",
+      "type": "string"
+    },
+    "Flag": {
+      "description": "Marqueurs posés par l'Agent 1 lors de la normalisation.",
+      "enum": [
+        "SUSPECTED_INJECTION",
+        "TRUNCATED",
+        "SECRET_REDACTED",
+        "TIMESTAMP_ESTIMATED"
+      ],
+      "title": "Flag",
+      "type": "string"
+    },
+    "Severity": {
+      "description": "Gravité d'origine normalisée, de la plus faible à la plus forte.\n\nUNKNOWN : la source ne donne aucune gravité.",
+      "enum": [
+        "INFO",
+        "LOW",
+        "MEDIUM",
+        "HIGH",
+        "CRITICAL",
+        "UNKNOWN"
+      ],
+      "title": "Severity",
+      "type": "string"
+    },
+    "Source": {
+      "description": "Sources autorisées",
+      "enum": [
+        "GITLAB",
+        "JENKINS",
+        "SONARQUBE",
+        "TRIVY",
+        "ZAP",
+        "DOCKER",
+        "KUBERNETES",
+        "PROMETHEUS",
+        "LINUX_LOGS"
+      ],
+      "title": "Source",
+      "type": "string"
+    },
+    "SourceStatus": {
+      "description": "État signalé par la source (pas l'état de l'incident).",
+      "enum": [
+        "NEW",
+        "FIRING",
+        "RESOLVED"
+      ],
+      "title": "SourceStatus",
+      "type": "string"
+    }
+  },
+  "description": "Événement normalisé produit par l'Agent 1 et consommé par l'Agent 2.",
+  "properties": {
+    "collected_at": {
+      "format": "date-time",
+      "title": "Collected At",
+      "type": "string"
+    },
+    "component": {
+      "maxLength": 100,
+      "pattern": "\\S",
+      "title": "Component",
+      "type": "string"
+    },
+    "environment": {
+      "$ref": "#/$defs/Environment"
+    },
+    "event_type": {
+      "$ref": "#/$defs/EventType"
+    },
+    "flags": {
+      "items": {
+        "$ref": "#/$defs/Flag"
+      },
+      "title": "Flags",
+      "type": "array"
+    },
+    "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+    },
+    "log_level": {
+      "anyOf": [
+        {
+          "maxLength": 20,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Log Level"
+    },
+    "message": {
+      "maxLength": 4000,
+      "pattern": "\\S",
+      "title": "Message",
+      "type": "string"
+    },
+    "origin_id": {
+      "maxLength": 256,
+      "pattern": "^\\S+$",
+      "title": "Origin Id",
+      "type": "string"
+    },
+    "payload": {
+      "additionalProperties": true,
+      "title": "Payload",
+      "type": "object"
+    },
+    "raw_ref": {
+      "maxLength": 255,
+      "title": "Raw Ref",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "severity": {
+      "$ref": "#/$defs/Severity"
+    },
+    "source": {
+      "$ref": "#/$defs/Source"
+    },
+    "source_status": {
+      "$ref": "#/$defs/SourceStatus"
+    },
+    "timestamp": {
+      "format": "date-time",
+      "title": "Timestamp",
+      "type": "string"
+    },
+    "trace_id": {
+      "maxLength": 100,
+      "title": "Trace Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "id",
+    "origin_id",
+    "timestamp",
+    "collected_at",
+    "source",
+    "component",
+    "environment",
+    "event_type",
+    "severity",
+    "message",
+    "source_status",
+    "raw_ref",
+    "trace_id"
+  ],
+  "title": "Event",
+  "type": "object"
+}

@@ -1,0 +1,239 @@
+name: IntelliOps DevSecOps CI
+
+on:
+  push:
+    branches:
+      - dev
+      - main
+    tags:
+      - '**'
+
+  workflow_dispatch:
+    inputs:
+      sonar_only:
+        description: Run full SonarQube analysis only
+        type: boolean
+        default: false
+
+  schedule:
+    - cron: '17 5 * * 1'
+    - cron: '37 5 * * 3'
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    if: >-
+      github.event_name != 'schedule' &&
+      (github.ref == 'refs/heads/dev' ||
+       github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/tags/'))
+
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    outputs:
+      ref: ${{ steps.plan.outputs.ref }}
+      backend: ${{ steps.plan.outputs.backend }}
+      backend_test: ${{ steps.plan.outputs.backend_test }}
+      frontend: ${{ steps.plan.outputs.frontend }}
+      agents: ${{ steps.plan.outputs.agents }}
+      audit_backend: ${{ steps.plan.outputs.audit_backend }}
+      audit_frontend: ${{ steps.plan.outputs.audit_frontend }}
+      audit_agents: ${{ steps.plan.outputs.audit_agents }}
+      compose: ${{ steps.plan.outputs.compose }}
+      shell: ${{ steps.plan.outputs.shell }}
+      database: ${{ steps.plan.outputs.database }}
+      api: ${{ steps.plan.outputs.api }}
+      iac: ${{ steps.plan.outputs.iac }}
+      sonar: ${{ steps.plan.outputs.sonar }}
+      publish: ${{ steps.plan.outputs.publish }}
+      publish_tag: ${{ steps.plan.outputs.publish_tag }}
+
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Prepare execution plan
+        id: plan
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          SONAR_ONLY: ${{ inputs.sonar_only }}
+          PUBLISH_ENABLED: ${{ vars.REGISTRY_PUBLISH_ENABLED }}
+        shell: bash
+        run: |
+          HEAD_SHA=$(git rev-parse HEAD)
+
+          echo "ref=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
+          KEYS="backend backend_test frontend agents audit_backend audit_frontend audit_agents compose shell database api iac"
+
+          if [ "$SONAR_ONLY" = "true" ]; then
+            for KEY in $KEYS; do
+              echo "$KEY=false" >> "$GITHUB_OUTPUT"
+            done
+
+          elif [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] ||
+               [[ "$GITHUB_REF" == refs/tags/* ]]; then
+
+            for KEY in $KEYS; do
+              echo "$KEY=true" >> "$GITHUB_OUTPUT"
+            done
+
+          elif [ -n "$BEFORE_SHA" ] &&
+               git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
+
+            sh .github/scripts/detect-changes.sh \
+              "$BEFORE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
+          else
+            for KEY in $KEYS; do
+              echo "$KEY=true" >> "$GITHUB_OUTPUT"
+            done
+          fi
+
+          SONAR=false
+          PUBLISH=false
+          PUBLISH_TAG=""
+
+          case "$GITHUB_REF" in
+            refs/heads/dev)
+              SONAR=true
+              PUBLISH_TAG=dev
+              ;;
+            refs/heads/main)
+              SONAR=false
+              PUBLISH_TAG=latest
+              ;;
+            refs/tags/*)
+              PUBLISH_TAG="${GITHUB_REF#refs/tags/}"
+              ;;
+          esac
+
+          if [ "$PUBLISH_ENABLED" = "true" ] &&
+             [ "$SONAR_ONLY" != "true" ] &&
+             [ -n "$PUBLISH_TAG" ]; then
+            PUBLISH=true
+          fi
+
+          {
+            echo "sonar=$SONAR"
+            echo "publish=$PUBLISH"
+            echo "publish_tag=$PUBLISH_TAG"
+          } >> "$GITHUB_OUTPUT"
+
+  backend:
+    needs: [prepare, gitleaks]
+    uses: ./.github/workflows/backend.yml
+    secrets:
+      REGISTRY_PUBLISH_USER: ${{ secrets.REGISTRY_PUBLISH_USER }}
+      REGISTRY_PUBLISH_PASSWORD: ${{ secrets.REGISTRY_PUBLISH_PASSWORD }}
+    with:
+      ref: ${{ needs.prepare.outputs.ref }}
+      run_tests: >-
+        ${{ needs.prepare.outputs.backend_test == 'true' ||
+            needs.prepare.outputs.sonar == 'true' }}
+      run_audit: ${{ needs.prepare.outputs.audit_backend == 'true' }}
+      run_production: ${{ needs.prepare.outputs.backend == 'true' }}
+      publish: ${{ needs.prepare.outputs.publish == 'true' }}
+      publish_tag: ${{ needs.prepare.outputs.publish_tag }}
+
+  frontend:
+    needs: [prepare, gitleaks]
+    uses: ./.github/workflows/frontend.yml
+    secrets:
+      REGISTRY_PUBLISH_USER: ${{ secrets.REGISTRY_PUBLISH_USER }}
+      REGISTRY_PUBLISH_PASSWORD: ${{ secrets.REGISTRY_PUBLISH_PASSWORD }}
+    with:
+      ref: ${{ needs.prepare.outputs.ref }}
+      run_tests: >-
+        ${{ needs.prepare.outputs.frontend == 'true' ||
+            needs.prepare.outputs.sonar == 'true' }}
+      run_audit: ${{ needs.prepare.outputs.audit_frontend == 'true' }}
+      run_production: ${{ needs.prepare.outputs.frontend == 'true' }}
+      publish: ${{ needs.prepare.outputs.publish == 'true' }}
+      publish_tag: ${{ needs.prepare.outputs.publish_tag }}
+
+  agents:
+    needs: [prepare, gitleaks]
+    uses: ./.github/workflows/agents.yml
+    secrets:
+      REGISTRY_PUBLISH_USER: ${{ secrets.REGISTRY_PUBLISH_USER }}
+      REGISTRY_PUBLISH_PASSWORD: ${{ secrets.REGISTRY_PUBLISH_PASSWORD }}
+    with:
+      ref: ${{ needs.prepare.outputs.ref }}
+      run_tests: >-
+        ${{ needs.prepare.outputs.agents == 'true' ||
+            needs.prepare.outputs.sonar == 'true' }}
+      run_audit: ${{ needs.prepare.outputs.audit_agents == 'true' }}
+      run_production: ${{ needs.prepare.outputs.agents == 'true' }}
+      publish: ${{ needs.prepare.outputs.publish == 'true' }}
+      publish_tag: ${{ needs.prepare.outputs.publish_tag }}
+
+  infrastructure:
+    needs: prepare
+    uses: ./.github/workflows/infra.yml
+    with:
+      ref: ${{ needs.prepare.outputs.ref }}
+      run_compose: ${{ needs.prepare.outputs.compose == 'true' }}
+      run_shell: ${{ needs.prepare.outputs.shell == 'true' }}
+      run_database: ${{ needs.prepare.outputs.database == 'true' }}
+      run_api: ${{ needs.prepare.outputs.api == 'true' }}
+      run_iac: ${{ needs.prepare.outputs.iac == 'true' }}
+
+  gitleaks:
+    needs: prepare
+    uses: ./.github/workflows/global.yml
+    with:
+      ref: ${{ needs.prepare.outputs.ref }}
+      run_gitleaks: true
+      run_sonar: false
+
+  sonar:
+    needs:
+      - prepare
+      - backend
+      - frontend
+      - agents
+
+    if: >-
+      always() &&
+      needs.prepare.result == 'success' &&
+      needs.prepare.outputs.sonar == 'true' &&
+      !cancelled()
+
+    uses: ./.github/workflows/global.yml
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    with:
+      ref: ${{ needs.prepare.outputs.ref }}
+      run_gitleaks: false
+      run_sonar: true
+
+  maintenance:
+    if: >-
+      github.event_name == 'schedule' &&
+      github.event.schedule == '17 5 * * 1' &&
+      vars.MAINTENANCE_ENABLED == 'true' &&
+      github.ref == 'refs/heads/dev'
+
+    uses: ./.github/workflows/maintenance.yml
+    secrets:
+      REGISTRY_READ_USER: ${{ secrets.REGISTRY_READ_USER }}
+      REGISTRY_READ_PASSWORD: ${{ secrets.REGISTRY_READ_PASSWORD }}
+
+  renovate:
+    if: >-
+      github.event_name == 'schedule' &&
+      github.event.schedule == '37 5 * * 3' &&
+      vars.RENOVATE_ENABLED == 'true' &&
+      github.ref == 'refs/heads/dev'
+
+    uses: ./.github/workflows/renovate.yml
+    secrets:
+      RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
+      RENOVATE_GITHUB_COM_TOKEN: ${{ secrets.RENOVATE_GITHUB_COM_TOKEN }}

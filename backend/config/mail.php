@@ -47,6 +47,8 @@ return [
             'password' => env('MAIL_PASSWORD'),
             'timeout' => null,
             'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
+            // Refuse d'envoyer si la connexion n'est pas chiffree (TLS ou STARTTLS) : vrai en production
+            'require_tls' => (bool) env('MAIL_REQUIRE_TLS', false),
         ],
 
         'ses' => [

@@ -74,8 +74,13 @@ export const sidebarConfig: SidebarSection[] = [
   },
 ];
 
-/** Retourne uniquement les sections/items visibles pour un rôle. */
-export function getSidebarForRole(role: Role): SidebarSection[] {
+export function getSidebarForRole(role: Role | null): SidebarSection[] {
+  // TODO: appliquer le RBAC réel lorsque le backend
+  // fournira les rôles et permissions de l'utilisateur.
+  if (role === null) {
+    return sidebarConfig;
+  }
+
   return sidebarConfig
     .map((section) => ({
       ...section,

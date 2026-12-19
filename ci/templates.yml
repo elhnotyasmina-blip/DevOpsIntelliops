@@ -16,10 +16,15 @@ variables:
   COMPOSER_VERSION: "2.11.2"
   COMPOSER_SHA256: dd158c0afd41d15fac89e1b4e47b5d42911fe316c3687cd5edac98319b25d028
   NODE_IMAGE: node:22.23.5-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
-  PYTHON_IMAGE: python:3.12.16-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df
+  PYTHON_IMAGE: python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
   TRIVY_IMAGE: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
   SONAR_IMAGE: sonarsource/sonar-scanner-cli:12.3@sha256:38207bba3d98c8ce6f6c051ea2b9f05a24480da78c9ee5945ceafc3d9de02b88
   GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+  SHELLCHECK_IMAGE: koalaman/shellcheck-alpine:v0.11.0@sha256:9955be09ea7f0dbf7ae942ac1f2094355bb30d96fffba0ec09f5432207544002
+  REDOCLY_IMAGE: redocly/cli:2.11.1@sha256:681bd61aa0c5a0bdc8860d482746dc02747118ef7a0488710cfae87f1b4848ca
+  # Monitoring : memes versions que docker-compose.yml (promtool, amtool)
+  PROMETHEUS_IMAGE: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+  ALERTMANAGER_IMAGE: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
 
 # Un nouveau push annule le pipeline precedent encore en cours (sauf publish)
 default:
@@ -28,6 +33,16 @@ default:
 # ----------------------------------------------------------------- regles
 # Le composant ne tourne que si son dossier (ou sa config CI) a change.
 # Jamais dans le pipeline programme (qui ne fait qu'audits + Trivy).
+#
+# "A change" = compare a quoi ?
+#   - Merge Request        : au contenu de la branche cible (GitLab le fait seul)
+#   - push sur dev / main  : au push precedent
+#   - push sur une branche de travail : a dev (compare_to). Sans cela, le
+#     PREMIER push d'une nouvelle branche n'a pas de "push precedent" et
+#     GitLab considere que tout a change : tout le pipeline tournait.
+.conditions:
+  feature-push: &feature-push $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH != "dev" && $CI_COMMIT_BRANCH != "main"
+
 .component-changes: &component-changes
   - $COMPONENT/**/*
   - ci/$COMPONENT.yml
@@ -35,9 +50,23 @@ default:
 
 .rules-component:
   rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev" && $SONAR_ANALYSIS == "true"'
+      when: never
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev"'
+    - if: *feature-push
+      changes:
+        paths: *component-changes
+        compare_to: refs/heads/dev
+    - if: *feature-push
+      when: never
     - changes: *component-changes
+
+.rules-sonar-test:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev" && $SONAR_ANALYSIS == "true"'
+    - !reference [.rules-component, rules]
 
 # ----------------------------------------------------------------- Docker
 # Construction d'images dans le job (Docker-in-Docker) + cache des couches
@@ -61,14 +90,14 @@ default:
 # memes fichiers verrouilles que les Dockerfiles (memes versions).
 # Le meme lint est refait dans la cible Docker "test" (identique en local).
 .lint:
-  extends: .rules-component
+  extends: .rules-sonar-test
   stage: lint
   needs: []
 
 # ----------------------------------------------------------------- test
 # Cible Docker "test" : lint + types + tests + couverture (/reports).
 .test:
-  extends: [.docker, .rules-component]
+  extends: [.docker, .rules-sonar-test]
   stage: test
   script:
     - >
@@ -95,9 +124,15 @@ default:
   allow_failure: true
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
-    - changes:
-        - $COMPONENT/$LOCK_FILE
-        - ci/$COMPONENT.yml
+    - if: *feature-push
+      changes:
+        paths: &audit-changes
+          - $COMPONENT/$LOCK_FILE
+          - ci/$COMPONENT.yml
+        compare_to: refs/heads/dev
+    - if: *feature-push
+      when: never
+    - changes: *audit-changes
 
 # ----------------------------------------------------------------- build
 # Image de production construite UNE fois et poussee dans le registre,
@@ -115,9 +150,9 @@ default:
 
 # ----------------------------------------------------------------- scan
 # Trivy sur l'image poussee :
-#   1. rapport HIGH + CRITICAL (informatif)
-#   2. echec si une faille CRITICAL a un correctif disponible
-# allow_failure : le job passe en orange, il ne bloque pas encore le pipeline.
+#   1. rapport JSON de toutes les vulnerabilites
+#   2. affichage HIGH + CRITICAL dans les logs
+#   3. blocage si une faille CRITICAL a un correctif disponible
 # Pipeline programme : rescanne l'image "dev" deja publiee.
 .scan:
   stage: scan
@@ -133,13 +168,28 @@ default:
     key: trivy-db
     paths: [.trivycache/]
   script:
+    - trivy image --scanners vuln --format json --output "trivy-$COMPONENT.json" --exit-code 0 "$CI_REGISTRY_IMAGE/$COMPONENT:$SCAN_TAG"
     - trivy image --severity HIGH,CRITICAL --exit-code 0 "$CI_REGISTRY_IMAGE/$COMPONENT:$SCAN_TAG"
     - trivy image --severity CRITICAL --ignore-unfixed --exit-code 1 "$CI_REGISTRY_IMAGE/$COMPONENT:$SCAN_TAG"
-  allow_failure: true
+  allow_failure: false
+  artifacts:
+    when: always
+    paths:
+      - trivy-$COMPONENT.json
+    expire_in: 1 week
   rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev" && $SONAR_ANALYSIS == "true"'
+      when: never
     - if: $CI_PIPELINE_SOURCE == "schedule"
       variables:
         SCAN_TAG: dev
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev"'
+    - if: *feature-push
+      changes:
+        paths: *component-changes
+        compare_to: refs/heads/dev
+    - if: *feature-push
+      when: never
     - changes: *component-changes
 
 # ----------------------------------------------------------------- publish
@@ -153,8 +203,13 @@ default:
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
     - docker buildx imagetools create -t "$CI_REGISTRY_IMAGE/$COMPONENT:$PUBLISH_TAG" "$CI_REGISTRY_IMAGE/$COMPONENT:$IMAGE_TAG"
   rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev" && $SONAR_ANALYSIS == "true"'
+      when: never
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev"'
+      variables:
+        PUBLISH_TAG: dev
     - if: $CI_COMMIT_TAG
       variables:
         PUBLISH_TAG: $CI_COMMIT_TAG

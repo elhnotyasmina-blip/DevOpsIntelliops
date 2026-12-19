@@ -43,6 +43,39 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Internal API (conteneur backend-internal)
+    |--------------------------------------------------------------------------
+    |
+    | false (conteneur "backend", public) : routes du tableau de bord seulement
+    |   (Routes/api.php de chaque module).
+    | true (conteneur "backend-internal", reseau backend-net seulement) : routes
+    |   des agents seulement (Routes/internal.php), jamais joignables par le
+    |   frontend ni depuis Internet.
+    |
+    */
+
+    'internal_api' => (bool) env('INTERNAL_API', false),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Proxys de confiance (vraie IP de l'utilisateur)
+    |--------------------------------------------------------------------------
+    |
+    | Le navigateur n'appelle jamais le backend directement : il passe par le
+    | frontend (nginx), qui indique la vraie IP dans l'en-tete X-Forwarded-For.
+    | Le backend ne croit cet en-tete que s'il vient d'une de ces adresses :
+    | les reseaux prives de Docker (le backend public n'est joignable que par
+    | le frontend). Sans cela, toutes les requetes ont l'IP du frontend : journal
+    | d'audit inutile, et limite de connexions partagee par tous les utilisateurs.
+    | Jamais applique au conteneur backend-internal (agents : pas de proxy).
+    |
+    */
+
+    'trusted_proxies' => array_values(array_filter(array_map('trim', explode(',',
+        (string) env('TRUSTED_PROXIES', '10.0.0.0/8,172.16.0.0/12,192.168.0.0/16'))))),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application URL
     |--------------------------------------------------------------------------
     |
@@ -53,6 +86,9 @@ return [
     */
 
     'url' => env('APP_URL', 'http://localhost'),
+    'frontend_url' => env('FRONTEND_URL', 'http://localhost:5173'),
+    'frontend_reset_path' => env('FRONTEND_RESET_PATH', '/reset-password'),
+    'frontend_activation_path' => env('FRONTEND_ACTIVATION_PATH', '/activate-account'),
 
     /*
     |--------------------------------------------------------------------------

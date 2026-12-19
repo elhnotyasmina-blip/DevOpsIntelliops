@@ -1,0 +1,108 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "baseBranchPatterns": ["dev"],
+  "automerge": false,
+  "dependencyDashboard": {
+    "enabled": true
+  },
+  "prConcurrentLimit": 5,
+  "prHourlyLimit": 2,
+  "enabledManagers": [
+    "composer",
+    "npm",
+    "dockerfile",
+    "docker-compose",
+    "gitlabci",
+    "github-actions",
+    "pip_requirements",
+    "custom.regex"
+  ],
+  "pip_requirements": {
+    "managerFilePatterns": [
+      "/^agents/requirements(-dev)?\\.txt$/"
+    ]
+  },
+  "gitlabci": {
+    "managerFilePatterns": ["ci/*.yml"]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Update pinned Docker images in GitHub Actions CI variables",
+      "managerFilePatterns": [
+        "/^\\.github/ci\\.env$/"
+      ],
+      "matchStrings": [
+        "(?:^|\\r\\n|\\r|\\n)[A-Z0-9_]+_IMAGE=(?<depName>[^:\\s@]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Update pinned Docker images in GitLab CI variables",
+      "managerFilePatterns": [
+        "/^ci/templates\\.yml$/"
+      ],
+      "matchStrings": [
+        "(?:^|\\r\\n|\\r|\\n)[ \\t]*[A-Z0-9_]+_IMAGE:[ \\t]*(?<depName>[^:\\s@]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Disable major updates initially",
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "Preserve Composer version and checksum consistency",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["composer", "docker.io/library/composer"],
+      "enabled": false
+    },
+    {
+      "description": "Keep Docker CLI and DinD updates together",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["docker", "docker.io/library/docker"],
+      "groupName": "Docker CLI and DinD"
+    },
+    {
+      "description": "Regenerate Python lock files after dependency updates",
+      "matchManagers": ["pip_requirements"],
+      "rangeStrategy": "bump",
+      "postUpgradeTasks": {
+        "commands": [
+          "uv pip compile agents/requirements.txt --universal --python-version 3.12 --generate-hashes -o agents/requirements.lock",
+          "uv pip compile agents/requirements-dev.txt --universal --python-version 3.12 --generate-hashes -c agents/requirements.lock -o agents/requirements-dev.lock"
+        ],
+        "fileFilters": [
+          "agents/requirements.lock",
+          "agents/requirements-dev.lock"
+        ],
+        "executionMode": "branch"
+      }
+    },
+    {
+      "description": "Preserve Python 3.12 compatibility",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["python", "docker.io/library/python"],
+      "allowedVersions": "/^3\\.12\\.[0-9]+(-.*)?$/"
+    },
+    {
+      "description": "Preserve PHP 8.4 compatibility",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["php", "docker.io/library/php"],
+      "allowedVersions": "/^8\\.4\\.[0-9]+(-.*)?$/"
+    },
+    {
+      "description": "Preserve Node.js 22 compatibility",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["node", "docker.io/library/node"],
+      "allowedVersions": "/^22\\.[0-9]+\\.[0-9]+(-.*)?$/"
+    }
+  ]
+}

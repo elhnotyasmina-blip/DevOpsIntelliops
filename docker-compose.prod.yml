@@ -1,66 +1,533 @@
 # =============================================================================
-# Production : docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
-# Seuls le frontend (point d'entree, proxy /api) et Grafana sont publies.
+# Production : docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile edge up -d
+# (make prod). SEULE entree publique : le portier HTTPS (traefik, profil "edge", ports 80 et 443),
+# qui joint le frontend et l'entree des webhooks par le reseau "edge" : eux ne publient aucun port.
+# Guide HTTPS : docs/architecture/https.md. Grafana ecoute sur 127.0.0.1 par defaut
+# (GRAFANA_BIND) : acces par tunnel SSH ou VPN, jamais par le portier public.
+# Secrets du monitoring : fichiers dans secrets/ (jamais dans Git, voir secrets/README.md).
+# Reseau du monitoring FERME (monitoring-net, sans sortie) : seuls Alertmanager (email),
+# Grafana (son port, SSO) et la reception (son port) ont chacun leur propre reseau de sortie.
 # =============================================================================
+
+# Dossier systeme des conteneurs, un par environnement : seul moyen pour cAdvisor de distinguer
+# prod et staging sur la meme VM sans lui donner le socket Docker (= les droits administrateur).
+# INTELLIOPS_ENV vide (un seul serveur) : aucun effet. ".slice" : nom exige par systemd (Ubuntu).
+x-dossier: &dossier
+  cgroup_parent: ${INTELLIOPS_ENV:+intelliops-${INTELLIOPS_ENV}.slice}
+
 x-hardening: &hardening
+  <<: *dossier
   restart: unless-stopped
   security_opt: ["no-new-privileges:true"]
 
+# Sauvegardes de PostgreSQL (pgBackRest) : guide dans docs/architecture/sauvegardes.md.
+# Lues par postgres (envoi continu des journaux de modifications) et postgres-sauvegarde
+# (sauvegarde chaque nuit, test de restauration, mesures). Stockage S3 externe : fourni par
+# l'equipe cloud, ou le serveur peut ecrire mais pas effacer.
+# Secrets (cle de chiffrement, acces au stockage) : secrets/sauvegarde/secrets.conf, lu par
+# pgBackRest lui-meme, jamais en variable (absent de "docker inspect"). Variables SANS ":?" :
+# staging herite de ce fichier et n'a pas de sauvegarde ; un oubli en production arrete
+# postgres-sauvegarde avec un message clair, et les alertes BackupMetricsMissing / BackupTooOld sonnent.
+x-sauvegarde-env: &sauvegarde-env
+  PGBACKREST_STANZA: intelliops
+  PGBACKREST_PG1_PATH: /var/lib/postgresql/data
+  PGBACKREST_PG1_USER: ${POSTGRES_USER}
+  PGBACKREST_REPO1_TYPE: s3
+  PGBACKREST_REPO1_PATH: /intelliops-${INTELLIOPS_ENV:-prod}
+  PGBACKREST_REPO1_S3_BUCKET: ${SAUVEGARDE_S3_BUCKET:-}
+  PGBACKREST_REPO1_S3_ENDPOINT: ${SAUVEGARDE_S3_ENDPOINT:-}
+  PGBACKREST_REPO1_S3_REGION: ${SAUVEGARDE_S3_REGION:-}
+  PGBACKREST_REPO1_S3_URI_STYLE: ${SAUVEGARDE_S3_URI_STYLE:-host}
+  # Chiffre AVANT de quitter le serveur : le stockage ne voit que des donnees illisibles
+  PGBACKREST_REPO1_CIPHER_TYPE: aes-256-cbc
+  # Retour possible a n'importe quelle minute des 30 derniers jours (ADR 0005 : pas de donnees
+  # personnelles gardees indefiniment). Les plus anciennes sont expirees apres chaque sauvegarde.
+  PGBACKREST_REPO1_RETENTION_FULL_TYPE: time
+  PGBACKREST_REPO1_RETENTION_FULL: "30"
+  PGBACKREST_COMPRESS_TYPE: zst
+  PGBACKREST_START_FAST: "y"
+  # Envoi des journaux (chaque minute) : seulement les problemes dans les logs de postgres
+  PGBACKREST_LOG_LEVEL_CONSOLE: warn
+  PGBACKREST_LOG_LEVEL_FILE: "off"
+  PGBACKREST_LOCK_PATH: /tmp/pgbackrest
+  PGBACKREST_CONFIG_INCLUDE_PATH: /run/secrets/sauvegarde
+
+# Emails (invitations, mot de passe oublie) : vrai serveur OBLIGATOIRE, sinon ils echouent sans
+# bruit (Mailpit n'existe qu'en dev), et connexion chiffree exigee. Staging : remplace par sa
+# boite de test, aucun email ne sort (docker-compose.staging.yml).
+x-mail-prod: &mail-prod
+  # Liens des emails : l'adresse publique (le frontend relaie /api, meme origine), jamais localhost
+  APP_URL: ${BACKEND_APP_URL:?BACKEND_APP_URL manquant dans .env (https://<EDGE_APP_DOMAINE>)}
+  FRONTEND_URL: ${BACKEND_APP_URL:?BACKEND_APP_URL manquant dans .env (https://<EDGE_APP_DOMAINE>)}
+  MAIL_HOST: ${SMTP_HOST:?SMTP_HOST manquant dans .env (serveur email)}
+  MAIL_PORT: "${SMTP_PORT:-587}"
+  MAIL_FROM_ADDRESS: ${SMTP_FROM:?SMTP_FROM manquant dans .env (expediteur des emails)}
+  MAIL_REQUIRE_TLS: "true"
+# Un secret par identite Keycloak (agents 1, 2, 3 et orchestrateur), obligatoires.
+# Lus par les agents et par Keycloak (import du royaume)
+x-agents-prod-secrets: &agents-prod-secrets
+  AGENT_EXTRACTION_SECRET: ${AGENT_EXTRACTION_SECRET:?AGENT_EXTRACTION_SECRET manquant dans .env (make agent-secret)}
+  AGENT_ANALYSIS_SECRET: ${AGENT_ANALYSIS_SECRET:?AGENT_ANALYSIS_SECRET manquant dans .env (make agent-secret)}
+  AGENT_NOTIFICATION_SECRET: ${AGENT_NOTIFICATION_SECRET:?AGENT_NOTIFICATION_SECRET manquant dans .env (make agent-secret)}
+  ORCHESTRATOR_SECRET: ${ORCHESTRATOR_SECRET:?ORCHESTRATOR_SECRET manquant dans .env (make agent-secret)}
+
+# Agents. APP_ENV : "production" en prod ET en staging (le staging teste la vraie configuration ;
+# prod ou staging se lit dans INTELLIOPS_ENV). Notifications : meme serveur email que le backend
+x-agents-prod-env: &agents-prod-env
+  APP_ENV: production
+  SMTP_HOST: ${SMTP_HOST:?SMTP_HOST manquant dans .env (serveur email)}
+  SMTP_PORT: "${SMTP_PORT:-587}"
+
 services:
+  # Portier HTTPS : seule entree publique. Routes dans un FICHIER (infra/edge/routes.yml) : pas de
+  # socket Docker, donc pirate il ne prend pas la main sur la machine. Plusieurs VM : un seul par
+  # VM app, dans le projet partage (infra/edge/compose/partage.yml), pour prod et staging.
+  traefik:
+    <<: *hardening
+    image: traefik:v3.8.3@sha256:1701c98c915dcfb1e7b38d2aac9b0ac9e0383c7f6fbc5a41bea5a8b5bef183ec
+    profiles: ["edge"]
+    read_only: true
+    tmpfs: [/tmp]
+    # Ports 8080 et 8443 dans le conteneur : aucun droit particulier necessaire
+    cap_drop: [ALL]
+    entrypoint: ["/bin/sh", "/etc/traefik/demarrer.sh"]
+    environment:
+      EDGE_CERTIFICATS: ${EDGE_CERTIFICATS:-acme}
+      EDGE_APP_DOMAINE: ${EDGE_APP_DOMAINE:-}
+      EDGE_STAGING_DOMAINE: ${EDGE_STAGING_DOMAINE:-}
+      EDGE_STAGING_IP_AUTORISEES: ${EDGE_STAGING_IP_AUTORISEES:-}
+      EDGE_HOOKS_DOMAINE: ${EDGE_HOOKS_DOMAINE:-}
+      EDGE_ACME_EMAIL: ${EDGE_ACME_EMAIL:-}
+      EDGE_ACME_SERVEUR: ${EDGE_ACME_SERVEUR:-}
+      EDGE_DNS_FOURNISSEUR: ${EDGE_DNS_FOURNISSEUR:-}
+      EDGE_DNS_VARIABLE: ${EDGE_DNS_VARIABLE:-}
+      EDGE_HTTPS_PORT: ${EDGE_HTTPS_PORT:-443}
+    volumes:
+      - ./infra/edge:/etc/traefik:ro
+      # Jeton DNS ou certificats deposes (secrets/README.md)
+      - ./secrets/edge:/run/secrets/edge:ro
+      # Certificats obtenus par Let's Encrypt (cles privees) : gardes entre deux redemarrages
+      - edge_acme:/data
+    ports:
+      - "${EDGE_BIND:-0.0.0.0}:${EDGE_HTTP_PORT:-80}:8080"
+      - "${EDGE_BIND:-0.0.0.0}:${EDGE_HTTPS_PORT:-443}:8443"
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping", "--ping.entrypoint=ping", "--entrypoints.ping.address=127.0.0.1:8082"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 128m }
+    networks: [edge]
+
+  # Plus de port publie : seul le portier le joint, par le reseau edge, sous le nom frontend-<env>
   frontend:
     <<: *hardening
     read_only: true
     tmpfs: [/tmp]
-    ports: ["${FRONTEND_PORT:-80}:8080"]
     deploy:
       resources:
         limits: { cpus: "0.5", memory: 256m }
+    networks:
+      frontend-net: {}
+      edge:
+        aliases: ["frontend-${INTELLIOPS_ENV:-prod}"]
+
+  backend-migrate:
+    <<: *dossier
 
   # Pas de read_only : Laravel ecrit dans storage/ et bootstrap/cache
   backend:
     <<: *hardening
     environment:
+      <<: *mail-prod
       LARAVEL_CACHE: "true"
+      # Cookie de session envoye seulement en HTTPS (le portier chiffre tout)
+      SESSION_SECURE_COOKIE: "true"
     deploy:
       resources:
         limits: { cpus: "1.0", memory: 512m }
 
-  backend-worker:
+  backend-internal:
     <<: *hardening
     environment:
+      <<: *mail-prod
       LARAVEL_CACHE: "true"
     deploy:
       resources:
         limits: { cpus: "0.5", memory: 512m }
 
+  backend-worker:
+    <<: *hardening
+    environment:
+      <<: *mail-prod
+      LARAVEL_CACHE: "true"
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 512m }
+
+  backend-scheduler:
+    <<: *hardening
+    environment:
+      <<: *mail-prod
+      LARAVEL_CACHE: "true"
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 256m }
+
   agents-api:
     <<: *hardening
     read_only: true
     tmpfs: [/tmp]
+    environment:
+      <<: [*agents-prod-secrets, *agents-prod-env]
     deploy:
       resources:
         limits: { cpus: "1.0", memory: 1g }
+
+  webhook-gateway:
+    <<: *hardening
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    # Plus de port publie : le portier HTTPS la joint (nom webhooks-<env>, domaine EDGE_HOOKS_DOMAINE)
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 64m }
+    networks:
+      webhooks-net: {}
+      edge:
+        aliases: ["webhooks-${INTELLIOPS_ENV:-prod}"]
 
   agents-worker:
     <<: *hardening
     read_only: true
     tmpfs: [/tmp]
+    environment:
+      <<: [*agents-prod-secrets, *agents-prod-env]
     deploy:
       resources:
         limits: { cpus: "1.0", memory: 1g }
 
+  # Image d'IntelliOps : l'officielle + pgBackRest (infra/postgres/Dockerfile)
   postgres:
+    <<: *dossier
+    image: ${IMAGE_REGISTRY:-intelliops}/postgres:${IMAGE_TAG:-latest}
+    build:
+      context: ./infra/postgres
+      target: production
     restart: unless-stopped
+    # Chaque journal de modifications (WAL) part au depot des qu'il est plein, et au plus tard
+    # chaque minute (archive_timeout) : au pire, une minute de modifications perdue
+    command:
+      - postgres
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=pgbackrest archive-push %p
+      - -c
+      - archive_timeout=60
+    environment:
+      <<: *sauvegarde-env
+      # Role "monitoring" de postgres-exporter : obligatoire en production
+      MONITORING_DB_PASSWORD: ${MONITORING_DB_PASSWORD:?MONITORING_DB_PASSWORD manquant dans .env (make agent-secret)}
+    volumes:
+      # Connexion locale partagee avec postgres-sauvegarde seulement (aucun mot de passe sur le reseau)
+      - postgres_socket:/var/run/postgresql
+      - ./secrets/sauvegarde:/run/secrets/sauvegarde:ro
 
+  # Sauvegarde chaque nuit (complete le dimanche), test de restauration chaque semaine dans une
+  # base jetable avec verification du journal d'audit, mesures pour Prometheus (port 9854).
+  # Meme image que postgres. Donnees de la base en LECTURE SEULE.
+  postgres-sauvegarde:
+    <<: *hardening
+    image: ${IMAGE_REGISTRY:-intelliops}/postgres:${IMAGE_TAG:-latest}
+    user: "70:70"
+    read_only: true
+    cap_drop: [ALL]
+    command: [sauvegarde-service]
+    environment:
+      <<: *sauvegarde-env
+      PGBACKREST_LOG_LEVEL_CONSOLE: info
+      SAUVEGARDE_BASE: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data:ro
+      - postgres_socket:/var/run/postgresql
+      # Base jetable du test de restauration (aussi grande que la base, le temps du test)
+      - postgres_restauration:/restauration
+      - ./secrets/sauvegarde:/run/secrets/sauvegarde:ro
+    tmpfs:
+      - /tmp:size=64m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9854/metrics"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512m }
+    # backend-net : sortie vers le stockage S3, lecture des mesures par Prometheus / le collecteur
+    networks: [backend-net]
+
+  # Base PostgreSQL dediee a Keycloak (ADR 0004) : separee de la base de l'application,
+  # sur un reseau a elle, joignable par Keycloak seulement.
+  # En dev, Keycloak utilise sa base integree : ce service n'existe qu'en production.
+  keycloak-db:
+    <<: *hardening
+    image: postgres:16.16-alpine
+    environment:
+      POSTGRES_USER: keycloak
+      POSTGRES_DB: keycloak
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?KEYCLOAK_DB_PASSWORD manquant dans .env (make agent-secret)}
+    volumes:
+      - keycloak_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 512m }
+    networks: [keycloak-db-net]
+
+  # Emetteur fixe des jetons, console d'administration jamais publiee
+  keycloak:
+    <<: *hardening
+    environment:
+      KC_HOSTNAME: http://keycloak:8080
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?KEYCLOAK_DB_PASSWORD manquant dans .env (make agent-secret)}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD manquant dans .env}
+      PROMETHEUS_CLIENT_SECRET: ${PROMETHEUS_CLIENT_SECRET:?PROMETHEUS_CLIENT_SECRET manquant dans .env (make agent-secret)}
+      <<: *agents-prod-secrets
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1g }
+    # backend-net pour les agents et le backend, keycloak-db-net pour sa base
+    networks: [backend-net, keycloak-db-net]
+
+  # Memoire des agents (RAG). Cle OBLIGATOIRE : sans elle, toute machine qui joint Qdrant (sur
+  # plusieurs VM : vm-app par le reseau prive) pourrait lire ou effacer. Meme valeur que celle des
+  # agents (QDRANT_API_KEY), une par environnement. Dev : sans cle, sur 127.0.0.1 seulement.
   qdrant:
-    restart: unless-stopped
+    <<: *hardening
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?QDRANT_API_KEY manquant dans .env (make agent-secret)}
 
   ollama:
+    <<: *dossier
     restart: unless-stopped
 
+  # ================================================================ monitoring
+  # Guide des responsables de production : docs/architecture/monitoring.md
   prometheus:
-    restart: unless-stopped
+    <<: *hardening
+    read_only: true
+    # Secret du client Keycloak intelliops-prometheus, remis en FICHIER (/run/secrets/...) :
+    # absent de "docker inspect". Meme controle que Grafana : fichier absent = dossier vide.
+    secrets: [prometheus_client_secret]
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        if [ ! -f /run/secrets/prometheus_client_secret ] || [ ! -s /run/secrets/prometheus_client_secret ];
+        then echo "secrets/prometheus_client_secret absent ou vide : Prometheus ne demarre pas (secrets/README.md)" >&2; exit 1;
+        fi; exec /bin/prometheus "$$@"
+      - prometheus
+    volumes:
+      # Alertes qui n'ont de sens qu'en production (conteneur arrete, audit non verifie...)
+      - ./monitoring/prometheus/rules-prod:/etc/prometheus/rules-prod:ro
+      # Cibles de production seulement (sauvegardes de PostgreSQL)
+      - ./monitoring/prometheus/scrape-prod:/etc/prometheus/scrape-prod:ro
+      # Conteneurs attendus : tout sur un serveur (plusieurs VM : monitoring/compose/vm-monitoring.yml)
+      - ./monitoring/prometheus/attendus/serveur-unique.yml:/etc/prometheus/attendus/attendus.yml:ro
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1g }
+
+  # --- Production sur plusieurs VM seulement (profil "vm", actives par monitoring/compose/vm-*.yml)
+  # Collecteur : Prometheus en mode agent. Lit les services de sa VM, envoie au central.
+  collecteur:
+    <<: *hardening
+    image: prom/prometheus:v3.16.0
+    profiles: ["vm"]
+    read_only: true
+    secrets: [collecteur_password, reception_cert]
+    # Memes controles que Prometheus : un fichier secret absent devient un dossier vide
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        for f in /run/secrets/*; do
+        if [ ! -f "$$f" ] || [ ! -s "$$f" ]; then echo "$$f absent ou vide : le collecteur ne demarre pas (secrets/README.md)" >&2; exit 1; fi;
+        done; exec /bin/prometheus "$$@"
+      - collecteur
+    command:
+      - --agent
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.agent.path=/prometheus
+    volumes:
+      # Mesures gardees pendant une coupure du reseau, envoyees ensuite
+      - collecteur_data:/prometheus
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256m }
+    networks: [backend-net, monitoring-net]
+
+  # Reception des mesures des collecteurs sur vm-monitoring (HTTPS + mot de passe, envoi seulement)
+  reception:
+    <<: *hardening
+    image: nginx/nginx-unprivileged:1.30.7-alpine-slim@sha256:8432c57ac86f178741af2b89948bd9087cb9df1c415bc1ab4d23735c4f0e3e61
+    profiles: ["vm"]
+    read_only: true
+    tmpfs: [/tmp]
+    secrets: [reception_cert, reception_key, reception_htpasswd]
+    volumes:
+      - ./monitoring/reception/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on: [prometheus]
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 64m }
+    # reception-net : son port publie (Docker ne publie rien sur un reseau ferme)
+    networks: [monitoring-net, reception-net]
 
   grafana:
-    restart: unless-stopped
-    ports: ["${GRAFANA_PORT:-3000}:3000"]
+    <<: *hardening
+    read_only: true
+    tmpfs: [/tmp]
+    # Sans fichier secret, Docker cree un dossier vide a sa place et Grafana demarrerait avec
+    # admin / admin (verifie) : on refuse de demarrer.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        if [ ! -f /run/secrets/grafana_admin_password ] || [ ! -s /run/secrets/grafana_admin_password ];
+        then echo "secrets/grafana_admin_password absent ou vide : Grafana ne demarre pas (secrets/README.md)" >&2; exit 1;
+        fi; exec /run.sh
+    environment:
+      # Mot de passe admin lu dans un fichier : invisible dans "docker inspect".
+      # Lu au PREMIER demarrage seulement (ensuite : grafana cli admin reset-admin-password)
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      # Derriere le proxy HTTPS de l'entreprise : adresse publique et cookies HTTPS seulement
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:3000/}
+      GF_SECURITY_COOKIE_SECURE: ${GRAFANA_COOKIE_SECURE:-false}
+      # SSO de l'entreprise (Keycloak, Azure AD...), desactive par defaut. Les roles viennent
+      # des groupes de l'annuaire ; mode strict : hors de ces groupes, l'acces est refuse.
+      GF_AUTH_GENERIC_OAUTH_ENABLED: ${GRAFANA_OAUTH_ENABLED:-false}
+      GF_AUTH_GENERIC_OAUTH_NAME: ${GRAFANA_OAUTH_NAME:-SSO}
+      GF_AUTH_GENERIC_OAUTH_CLIENT_ID: ${GRAFANA_OAUTH_CLIENT_ID:-}
+      GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET: ${GRAFANA_OAUTH_CLIENT_SECRET:-}
+      GF_AUTH_GENERIC_OAUTH_SCOPES: ${GRAFANA_OAUTH_SCOPES:-openid email profile}
+      GF_AUTH_GENERIC_OAUTH_AUTH_URL: ${GRAFANA_OAUTH_AUTH_URL:-}
+      GF_AUTH_GENERIC_OAUTH_TOKEN_URL: ${GRAFANA_OAUTH_TOKEN_URL:-}
+      GF_AUTH_GENERIC_OAUTH_API_URL: ${GRAFANA_OAUTH_API_URL:-}
+      GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH: "${GRAFANA_OAUTH_ROLE_ATTRIBUTE_PATH:-contains(groups[*], 'monitoring-admins') && 'Admin' || contains(groups[*], 'monitoring-editors') && 'Editor' || contains(groups[*], 'monitoring-viewers') && 'Viewer'}"
+      GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT: "true"
+      GF_AUTH_GENERIC_OAUTH_ALLOW_ASSIGN_GRAFANA_ADMIN: "false"
+      GF_AUTH_GENERIC_OAUTH_USE_PKCE: "true"
+      GF_AUTH_GENERIC_OAUTH_ALLOW_SIGN_UP: "true"
+    secrets: [grafana_admin_password]
+    # 127.0.0.1 par defaut : invisible depuis le reseau. GRAFANA_BIND = adresse du VPN ou du
+    # reseau interne. Jamais 0.0.0.0 sans proxy HTTPS devant.
+    ports: ["${GRAFANA_BIND:-127.0.0.1}:${GRAFANA_PORT:-3000}:3000"]
+    # grafana-net : son port publie et le SSO. Ne voit ni Alertmanager ni la reception dehors
+    networks: [monitoring-net, grafana-net]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 512m }
+
+  alertmanager:
+    <<: *hardening
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      ALERT_SMTP_SMARTHOST: ${ALERT_SMTP_SMARTHOST:?ALERT_SMTP_SMARTHOST manquant dans .env (serveur email des alertes)}
+      ALERT_EMAIL_FROM: ${ALERT_EMAIL_FROM:?ALERT_EMAIL_FROM manquant dans .env}
+      ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:?ALERT_EMAIL_TO manquant dans .env (destinataires des alertes)}
+    volumes:
+      # smtp_password, teams_webhook_url, watchdog_url : chacun optionnel (render.sh)
+      - ./secrets/alertmanager:/run/secrets/alertmanager:ro
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 128m }
+    # alertes-net : seule sortie vers le serveur email (et Teams, la sentinelle). Vers OU il a le
+    # droit d'aller : pare-feu de la VM (equipe infra)
+    networks: [monitoring-net, alertes-net]
+
+  cadvisor:
+    <<: *hardening
+    read_only: true
+    tmpfs: [/tmp]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256m }
+
+  postgres-exporter:
+    <<: *hardening
+    read_only: true
+    environment:
+      DATA_SOURCE_PASS: ${MONITORING_DB_PASSWORD:?MONITORING_DB_PASSWORD manquant dans .env (make agent-secret)}
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 128m }
+
+  node-exporter:
+    <<: *hardening
+    read_only: true
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 128m }
+
+networks:
+  # Keycloak <-> sa base uniquement, sans sortie vers l'exterieur
+  keycloak-db-net:
+    internal: true
+  # Portier HTTPS <-> frontend et entree des webhooks, rien d'autre. Un par environnement : le
+  # frontend de staging ne voit pas celui de prod. Plusieurs VM : cree par le projet partage.
+  edge:
+    name: intelliops-edge-${INTELLIOPS_ENV:-prod}
+  # Monitoring sans sortie : Prometheus, cAdvisor, node-exporter pirates ne joignent pas Internet.
+  # Le collecteur sort par backend-net (lecture du backend, envoi vers vm-monitoring).
+  monitoring-net:
+    internal: true
+  # Une sortie par service qui en a besoin, chacune separee des autres
+  alertes-net:
+  grafana-net:
+  reception-net:
+
+volumes:
+  keycloak_pgdata:
+  postgres_socket:
+  postgres_restauration:
+  collecteur_data:
+  edge_acme:
+
+secrets:
+  # Cree par les responsables de production (secrets/README.md)
+  grafana_admin_password:
+    file: ./secrets/grafana_admin_password
+  # Meme valeur que celle donnee a Keycloak (PROMETHEUS_CLIENT_SECRET dans .env). Un fichier, pas
+  # "environment:" : Compose le refuse pour un service en lecture seule (verifie).
+  prometheus_client_secret:
+    file: ./secrets/prometheus_client_secret
+  # Production sur plusieurs VM : crees par scripts/monitoring-secrets.sh
+  # Un mot de passe par environnement : celui de staging ne sert a rien en production
+  collecteur_password:
+    file: ./secrets/collecteur/password-${INTELLIOPS_ENV:-prod}
+  reception_cert:
+    file: ./secrets/reception/reception.crt
+  reception_key:
+    file: ./secrets/reception/reception.key
+  reception_htpasswd:
+    file: ./secrets/reception/htpasswd
