@@ -4,10 +4,12 @@ namespace App\Modules\Sources\Services;
 
 use App\Modules\Sources\Contracts\EventCatalog;
 use App\Modules\Sources\Contracts\EventSummary;
+use App\Modules\Sources\Contracts\EventTimes;
 use App\Modules\Sources\Enums\SourceType;
 use App\Modules\Sources\Models\Event;
 use App\Modules\Sources\Models\Source;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Carbon;
 
 class EloquentEventCatalog implements EventCatalog
 {
@@ -63,5 +65,29 @@ class EloquentEventCatalog implements EventCatalog
             ))
             ->values()
             ->all();
+    }
+
+    public function times(array $eventIds): ?EventTimes
+    {
+        if ($eventIds === []) {
+            return null;
+        }
+
+        $row = Event::query()
+            ->whereIn('id', array_values(array_unique($eventIds)))
+            ->toBase()
+            ->selectRaw('COUNT(*) AS total, MIN(occurred_at) AS occurred, MIN(collected_at) AS collected, MIN(created_at) AS recorded')
+            ->first();
+
+        if ($row === null || (int) $row->total === 0) {
+            return null;
+        }
+
+        return new EventTimes(
+            count: (int) $row->total,
+            firstOccurredAt: Carbon::parse($row->occurred),
+            firstCollectedAt: Carbon::parse($row->collected),
+            firstRecordedAt: Carbon::parse($row->recorded ?? $row->collected),
+        );
     }
 }

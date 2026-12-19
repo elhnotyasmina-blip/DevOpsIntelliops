@@ -84,6 +84,16 @@ class Incident extends Model
     }
 
     /**
+     * Historique des statuts, du plus ancien au plus recent.
+     *
+     * @return HasMany<IncidentStatusChange, $this>
+     */
+    public function statusChanges(): HasMany
+    {
+        return $this->hasMany(IncidentStatusChange::class)->orderBy('changed_at')->orderBy('id');
+    }
+
+    /**
      * @return HasMany<Approval, $this>
      */
     public function approvals(): HasMany

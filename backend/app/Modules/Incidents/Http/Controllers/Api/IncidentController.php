@@ -10,6 +10,7 @@ use App\Modules\Incidents\Http\Resources\IncidentListResource;
 use App\Modules\Incidents\Models\Incident;
 use App\Modules\Incidents\Services\IncidentListService;
 use App\Modules\Incidents\Services\IncidentStatusService;
+use App\Modules\Incidents\Services\IncidentTimeline;
 use App\Modules\Sources\Contracts\EventCatalog;
 use App\Modules\Users\Contracts\HasRole;
 use Illuminate\Database\Eloquent\Collection;
@@ -48,6 +49,21 @@ class IncidentController
         Gate::authorize('view', $incident);
 
         return $this->detail($incident);
+    }
+
+    /**
+     * Chronologie du traitement : 6 etapes, toujours dans le meme ordre.
+     */
+    public function timeline(IncidentRequest $request, IncidentTimeline $timeline): JsonResponse
+    {
+        $incident = Incident::query()->findOrFail($request->incidentId());
+
+        Gate::authorize('view', $incident);
+
+        return response()->json(['data' => [
+            'incident_id' => $incident->id,
+            'stages' => $timeline->stages($incident),
+        ]]);
     }
 
     public function changeStatus(ChangeIncidentStatusRequest $request): IncidentDetailResource
