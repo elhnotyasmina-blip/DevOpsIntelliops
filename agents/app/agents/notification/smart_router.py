@@ -2,9 +2,37 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Protocol
+from uuid import UUID
 
+
+class RecommendedActionView(Protocol):
+    """Interface minimale d'une action recommandée."""
+
+    @property
+    def target(self) -> object: ...
+
+
+class RoutingAnalysisView(Protocol):
+    """Interface minimale de l'analyse utilisée par le routage."""
+
+    @property
+    def incident_id(self) -> UUID: ...
+
+    @property
+    def type(self) -> object: ...
+
+    @property
+    def environment(self) -> object: ...
+
+    @property
+    def components(self) -> Sequence[object]: ...
+
+    @property
+    def recommended_action(self) -> RecommendedActionView | None: ...
 
 
 @dataclass(frozen=True)
@@ -48,7 +76,10 @@ class SmartNotificationRouter:
         raw = getattr(value, "value", value)
         return re.sub(r"\s+", "_", str(raw).strip().lower())
 
-    def _get_required_skills(self, analysis: Analyse) -> set[str]:
+    def _get_required_skills(
+        self,
+        analysis: RoutingAnalysisView,
+    ) -> set[str]:
         """Déduit les compétences à partir de règles configurées."""
 
         signals = {
@@ -58,7 +89,9 @@ class SmartNotificationRouter:
         }
 
         if analysis.recommended_action is not None:
-            signals.add(self._normalize(analysis.recommended_action.target))
+            signals.add(
+                self._normalize(analysis.recommended_action.target)
+            )
 
         required: set[str] = set()
 
@@ -69,7 +102,7 @@ class SmartNotificationRouter:
 
     def propose(
         self,
-        analysis: Analyse,
+        analysis: RoutingAnalysisView,
         recipients: list[RecipientProfile],
     ) -> RoutingProposal:
         """Classe les destinataires sans déclencher aucun envoi."""
@@ -77,7 +110,9 @@ class SmartNotificationRouter:
         identifiers = [recipient.identifier for recipient in recipients]
 
         if len(identifiers) != len(set(identifiers)):
-            raise ValueError("Les identifiants des destinataires doivent être uniques.")
+            raise ValueError(
+                "Les identifiants des destinataires doivent être uniques."
+            )
 
         required = self._get_required_skills(analysis)
         candidates: list[RoutingCandidate] = []
@@ -104,7 +139,9 @@ class SmartNotificationRouter:
                     )
                 )
 
-        candidates.sort(key=lambda candidate: (-candidate.score, candidate.recipient_id))
+        candidates.sort(
+            key=lambda candidate: (-candidate.score, candidate.recipient_id)
+        )
 
         return RoutingProposal(
             incident_id=str(analysis.incident_id),
@@ -119,16 +156,22 @@ class SmartNotificationRouter:
         """Valide uniquement des destinataires proposés explicitement."""
 
         if not selected_ids:
-            raise ValueError("Au moins un destinataire doit être sélectionné.")
+            raise ValueError(
+                "Au moins un destinataire doit être sélectionné."
+            )
 
         if len(selected_ids) != len(set(selected_ids)):
-            raise ValueError("Un destinataire ne peut pas être sélectionné deux fois.")
+            raise ValueError(
+                "Un destinataire ne peut pas être sélectionné deux fois."
+            )
 
         proposed_ids = {
             candidate.recipient_id for candidate in proposal.candidates
         }
 
         if not set(selected_ids).issubset(proposed_ids):
-            raise ValueError("Un destinataire sélectionné ne figure pas dans la proposition.")
+            raise ValueError(
+                "Un destinataire sélectionné ne figure pas dans la proposition."
+            )
 
         return tuple(selected_ids)

@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -18,7 +18,7 @@ def create_escalator():
 def test_no_escalation_before_timeout():
     escalator = create_escalator()
     notification_id = uuid4()
-    sent_at = datetime.now(timezone.utc)
+    sent_at = datetime.now(UTC)
 
     escalator.start(notification_id, sent_at)
 
@@ -33,7 +33,7 @@ def test_no_escalation_before_timeout():
 def test_first_escalation_goes_to_responsible():
     escalator = create_escalator()
     notification_id = uuid4()
-    sent_at = datetime.now(timezone.utc)
+    sent_at = datetime.now(UTC)
 
     escalator.start(notification_id, sent_at)
 
@@ -47,11 +47,10 @@ def test_first_escalation_goes_to_responsible():
     assert result.level == 1
     assert result.status == DeliveryStatus.ESCALATED
 
-
 def test_second_escalation_goes_to_administrator():
     escalator = create_escalator()
     notification_id = uuid4()
-    sent_at = datetime.now(timezone.utc)
+    sent_at = datetime.now(UTC)
 
     escalator.start(notification_id, sent_at)
 
@@ -66,7 +65,7 @@ def test_second_escalation_goes_to_administrator():
 def test_acknowledgement_stops_escalation():
     escalator = create_escalator()
     notification_id = uuid4()
-    sent_at = datetime.now(timezone.utc)
+    sent_at = datetime.now(UTC)
 
     escalator.start(notification_id, sent_at)
     escalator.acknowledge(notification_id)
@@ -82,7 +81,7 @@ def test_acknowledgement_stops_escalation():
 def test_no_escalation_after_two_levels():
     escalator = create_escalator()
     notification_id = uuid4()
-    sent_at = datetime.now(timezone.utc)
+    sent_at = datetime.now(UTC)
 
     escalator.start(notification_id, sent_at)
 
@@ -116,4 +115,33 @@ def test_invalid_timeout_is_rejected():
             "responsable",
             "administrateur",
             timeout=timedelta(seconds=0),
+        )
+
+def test_empty_escalation_recipient_is_rejected():
+    with pytest.raises(ValueError):
+        NotificationEscalator(
+            responsible=" ",
+            administrator="administrateur",
+        )
+
+    with pytest.raises(ValueError):
+        NotificationEscalator(
+            responsible="responsable",
+            administrator=" ",
+        )
+
+
+def test_naive_current_time_is_rejected():
+    escalator = create_escalator()
+    notification_id = uuid4()
+
+    escalator.start(
+        notification_id,
+        datetime.now(UTC),
+    )
+
+    with pytest.raises(ValueError):
+        escalator.check(
+            notification_id,
+            datetime(2026, 1, 1, 12, 0),
         )

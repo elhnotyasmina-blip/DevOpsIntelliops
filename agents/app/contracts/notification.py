@@ -1,7 +1,6 @@
 
 """Contrat NOTIFICATION (Agent 3 -> backend et historique)."""
 
-from datetime import datetime
 from enum import StrEnum
 from uuid import UUID, uuid4
 

@@ -1,12 +1,13 @@
-﻿from uuid import uuid4
+﻿from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 
 from app.agents.notification.smart_router import (
     RecipientProfile,
-    SmartNotificationRouter,
-    RoutingProposal,
     RoutingCandidate,
+    RoutingProposal,
+    SmartNotificationRouter,
 )
 
 
@@ -76,7 +77,6 @@ def test_duplicate_recipient_profiles_are_rejected():
     assert len(recipients) == 2
     with pytest.raises(ValueError):
         router.propose(None, recipients)
-from types import SimpleNamespace
 
 
 def test_propose_ranks_recipients_by_competences():
@@ -126,3 +126,75 @@ def test_propose_returns_empty_when_no_skill_rule_matches():
 
     assert proposal.candidates == ()
 
+def test_recommended_action_target_adds_required_skills():
+    router = SmartNotificationRouter({
+        "database": {"sql"},
+        "firewall": {"security"},
+    })
+
+    analysis = SimpleNamespace(
+        incident_id=uuid4(),
+        type="database",
+        environment="production",
+        components=("api",),
+        recommended_action=SimpleNamespace(
+            target="firewall",
+        ),
+    )
+
+    recipients = [
+        RecipientProfile(
+            "service-a",
+            frozenset({"sql", "security"}),
+        ),
+        RecipientProfile(
+            "service-b",
+            frozenset({"sql"}),
+        ),
+    ]
+
+    proposal = router.propose(analysis, recipients)
+
+    assert proposal.incident_id == str(analysis.incident_id)
+    assert len(proposal.candidates) == 2
+
+    assert proposal.candidates[0].recipient_id == "service-a"
+    assert proposal.candidates[0].score == 100.0
+    assert proposal.candidates[0].matched_skills == (
+        "security",
+        "sql",
+    )
+
+    assert proposal.candidates[1].recipient_id == "service-b"
+    assert proposal.candidates[1].score == 50.0
+
+
+def test_recipients_without_required_skills_are_excluded():
+    router = SmartNotificationRouter({
+        "database": {"sql"},
+    })
+
+    analysis = SimpleNamespace(
+        incident_id=uuid4(),
+        type="database",
+        environment="production",
+        components=("api",),
+        recommended_action=None,
+    )
+
+    recipients = [
+        RecipientProfile(
+            "service-a",
+            frozenset({"sql"}),
+        ),
+        RecipientProfile(
+            "service-b",
+            frozenset({"network"}),
+        ),
+    ]
+
+    proposal = router.propose(analysis, recipients)
+
+    assert len(proposal.candidates) == 1
+    assert proposal.candidates[0].recipient_id == "service-a"
+    assert proposal.candidates[0].score == 100.0

@@ -1,7 +1,7 @@
 """Suivi de l'évolution des notifications de l'Agent 3."""
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 from app.contracts.notification import DeliveryStatus
@@ -37,7 +37,7 @@ class NotificationTracker:
             notification_id=notification_id,
             previous_status=previous_status,
             new_status=new_status,
-            changed_at=datetime.now(timezone.utc),
+            changed_at=datetime.now(UTC),
         )
 
         self._history.setdefault(notification_id, []).append(change)

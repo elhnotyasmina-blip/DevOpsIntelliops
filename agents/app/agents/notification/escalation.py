@@ -1,7 +1,7 @@
 """Gestion de l'escalade des notifications de l'Agent 3."""
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from app.contracts.notification import DeliveryStatus
@@ -71,7 +71,7 @@ class NotificationEscalator:
         if sent_at is None:
             return None
 
-        current_time = now or datetime.now(timezone.utc)
+        current_time = now or datetime.now(UTC)
 
         if current_time.tzinfo is None or current_time.utcoffset() is None:
             raise ValueError("now doit être une date avec fuseau horaire.")

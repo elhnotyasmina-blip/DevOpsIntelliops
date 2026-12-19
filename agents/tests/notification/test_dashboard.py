@@ -45,3 +45,21 @@ async def test_refuser_notification_autre_canal(
 
     with pytest.raises(ValueError):
         await channel.send(notification_email)
+
+@pytest.mark.asyncio
+async def test_dashboard_publication_failure(
+    dashboard_notification: Notification,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def failing_log(*args, **kwargs):
+        raise RuntimeError("Erreur de publication simulée")
+
+    monkeypatch.setattr(
+        "app.agents.notification.channels.dashboard.logger.info",
+        failing_log,
+    )
+
+    channel = DashboardChannel()
+    result = await channel.send(dashboard_notification)
+
+    assert result is False

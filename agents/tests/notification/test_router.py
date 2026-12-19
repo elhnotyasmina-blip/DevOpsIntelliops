@@ -1,13 +1,13 @@
 
 """Tests du routeur de notifications de l'Agent 3."""
 
-from uuid import uuid4
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
 
-from app.agents.notification.router import NotificationRouter
 from app.agents.notification.channels.base import NotificationChannel
+from app.agents.notification.router import NotificationRouter
 from app.contracts.notification import (
     Channel,
     DeliveryStatus,
@@ -201,3 +201,85 @@ def test_delai_booleen_refuse():
             channels={},
             retry_delays=(True, 2.0),
         )
+
+@pytest.mark.asyncio
+async def test_critical_notification_attempts_exhausted(notification):
+    primary = AsyncMock(spec=NotificationChannel)
+    secondary = AsyncMock(spec=NotificationChannel)
+
+    router = NotificationRouter(
+        channels={
+            Channel.EMAIL: primary,
+            Channel.TEAMS: secondary,
+        },
+        fallback_channels={
+            Channel.EMAIL: Channel.TEAMS,
+        },
+    )
+
+    exhausted = notification.model_copy(
+        update={"attempts": 3},
+    )
+
+    result = await router.send(
+        exhausted,
+        criticality="CRITICAL",
+    )
+
+    assert result.delivery_status == DeliveryStatus.FAILED
+    assert result.attempts == 3
+
+    primary.send.assert_not_awaited()
+    secondary.send.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_critical_primary_channel_success(notification):
+    primary = AsyncMock(spec=NotificationChannel)
+    primary.send.return_value = True
+
+    secondary = AsyncMock(spec=NotificationChannel)
+
+    router = NotificationRouter(
+        channels={
+            Channel.EMAIL: primary,
+            Channel.TEAMS: secondary,
+        },
+        fallback_channels={
+            Channel.EMAIL: Channel.TEAMS,
+        },
+    )
+
+    result = await router.send(
+        notification,
+        criticality="CRITICAL",
+    )
+
+    assert result.delivery_status == DeliveryStatus.SENT
+    assert result.channel == Channel.EMAIL
+    assert result.attempts == 1
+    assert result.sent_at is not None
+
+    primary.send.assert_awaited_once()
+    secondary.send.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_critical_notification_without_fallback(notification):
+    primary = AsyncMock(spec=NotificationChannel)
+    primary.send.return_value = False
+
+    router = NotificationRouter(
+        channels={Channel.EMAIL: primary},
+    )
+
+    result = await router.send(
+        notification,
+        criticality="CRITICAL",
+    )
+
+    assert result.delivery_status == DeliveryStatus.FAILED
+    assert result.attempts == 1
+    assert result.sent_at is None
+
+    primary.send.assert_awaited_once()

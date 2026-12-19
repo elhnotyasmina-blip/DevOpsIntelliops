@@ -5,12 +5,12 @@ import asyncio
 import logging
 from datetime import UTC, datetime
 
+from app.agents.notification.channels.base import NotificationChannel
 from app.contracts.notification import (
     Channel,
     DeliveryStatus,
     Notification,
 )
-from app.agents.notification.channels.base import NotificationChannel
 
 logger = logging.getLogger(__name__)
 
