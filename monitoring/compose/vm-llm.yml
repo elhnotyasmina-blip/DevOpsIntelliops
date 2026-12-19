@@ -8,6 +8,8 @@ x-hors-vm: &hors-vm
   profiles: !override [hors-vm]
 
 services:
+  # Entree des webhooks : sur vm-app seulement, meme si le profil "webhooks" est actif ici
+  webhook-gateway: *hors-vm
   alertmanager: *hors-vm
   postgres-exporter: *hors-vm
   # Sauvegardes de PostgreSQL : sur vm-data, a cote de la base

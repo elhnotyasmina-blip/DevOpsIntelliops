@@ -89,6 +89,24 @@ WEBHOOK_SOURCES="gitlab trivy=any prometheus=203.0.113.7"
 GitLab suspend un webhook après 4 échecs de suite et le désactive définitivement après 40.
 Un test réussi le réactive.
 
+## Tester une source sur le staging
+
+L'entrée des webhooks du staging est **fermée par défaut**. Pour un test avec le vrai GitLab
+(plusieurs VM, vm-app) :
+
+| Étape | Où | Quoi |
+|---|---|---|
+| 1 | GitLab | Un **deuxième** webhook, vers `https://<EDGE_HOOKS_STAGING_DOMAINE>/ingest/gitlab`, avec son propre signing token. Jamais celui de la production |
+| 2 | Projet staging | Ce jeton dans `secrets/webhooks/gitlab` du staging |
+| 3 | `.env` du staging | `WEBHOOK_SOURCES=gitlab` et `COMPOSE_PROFILES=webhooks`, puis redéployer |
+| 4 | `.env` du projet partagé | `EDGE_HOOKS_STAGING_DOMAINE=<nom>`, puis redéployer le portier |
+| 5 | GitLab | Test > Pipeline events : réponse attendue `200` |
+
+Après le test : **désactiver le webhook dans GitLab avant d'éteindre le staging** (sinon GitLab le
+suspend après 4 échecs), vider `EDGE_HOOKS_STAGING_DOMAINE` et retirer `COMPOSE_PROFILES`.
+
+Pour un test sans GitLab, `scripts/send_webhook.py` envoie des messages d'exemple.
+
 ## Remplacer un secret
 
 Tous les 6 mois, et **aussitôt** après une fuite. Un fichier peut contenir deux secrets, un par ligne :

@@ -11,6 +11,8 @@ Internet ──HTTPS──►    │ app.<domaine>         → frontend-prod    
                        │ staging.<domaine>     → frontend-staging  (adresses   │
                        │                                            autorisées)│
                        │ hooks.<domaine>/ingest/ → webhooks-prod   (sources)   │
+                       │ hooks-staging.<domaine>/ingest/ → webhooks-staging    │
+                       │                         (fermé par défaut)            │
                        └───────────────────────────────────────────────────────┘
    http://… ──► redirigé vers https://…        tout autre nom ──► refusé
 ```
@@ -40,7 +42,7 @@ cookie de session ne part jamais en HTTP.
 | Mode | Quand | Ce qu'il faut |
 |---|---|---|
 | `acme` (défaut) | Noms publics gérés chez un fournisseur DNS | Let's Encrypt par le **DNS** (DNS-01) : certificats créés et renouvelés seuls. `EDGE_ACME_EMAIL`, `EDGE_DNS_FOURNISSEUR` (nom pour Traefik : `cloudflare`, `ovh`, `route53`…), `EDGE_DNS_VARIABLE` (nom de la variable du jeton, par exemple `CF_DNS_API_TOKEN`), jeton dans `secrets/edge/dns_token` |
-| `fichiers` | Certificat fourni par l'entreprise, ou essais | `secrets/edge/prod.crt` et `prod.key` (et `staging.crt`, `staging.key` si le staging a un nom). À renouveler à la main avant expiration |
+| `fichiers` | Certificat fourni par l'entreprise, ou essais | `secrets/edge/prod.crt` et `prod.key` (et `staging.crt`, `staging.key` si le staging ou ses webhooks ont un nom : les deux noms dans le certificat). À renouveler à la main avant expiration |
 
 Le mode DNS fonctionne même si le serveur n'est pas joignable depuis Internet, et ne demande
 aucun port en plus. Le jeton DNS ne doit pouvoir modifier **que** la zone concernée (droit
@@ -63,6 +65,7 @@ servir un site mal protégé.
 | `EDGE_STAGING_DOMAINE` | Nom du staging. Vide = pas de route |
 | `EDGE_STAGING_IP_AUTORISEES` | Adresses ou plages autorisées sur le staging, séparées par des virgules (VPN de l'équipe…). Vide = personne |
 | `EDGE_HOOKS_DOMAINE` | Nom de l'entrée des webhooks. Vide = pas de route |
+| `EDGE_HOOKS_STAGING_DOMAINE` | Nom de l'entrée des webhooks du staging, différent de tous les autres (sinon le portier refuse de démarrer). Vide (défaut) = pas de route |
 | `EDGE_CERTIFICATS` | `acme` ou `fichiers` |
 | `EDGE_ACME_EMAIL`, `EDGE_DNS_FOURNISSEUR`, `EDGE_DNS_VARIABLE`, `EDGE_ACME_SERVEUR` | Mode `acme` |
 | `EDGE_BIND`, `EDGE_HTTP_PORT`, `EDGE_HTTPS_PORT` | Adresse et ports d'écoute (défaut : toutes les adresses, 80 et 443) |
@@ -106,7 +109,7 @@ Les projets prod et staging de vm-app ajoutent `infra/edge/compose/vm-app.yml` a
 
 ## Ce que l'équipe cloud doit faire et décider
 
-- **Noms DNS** : choisir les noms (application, staging, webhooks) et les faire pointer vers
+- **Noms DNS** : choisir les noms (application, staging, webhooks, webhooks du staging) et les faire pointer vers
   l'adresse publique de vm-app (ou du serveur).
 - **Fournisseur DNS** et **jeton** limité à la zone, rangé dans le coffre de secrets puis
   dans `secrets/edge/dns_token` (`chmod 400`). Ou bien, si l'entreprise impose ses
@@ -123,5 +126,6 @@ Les projets prod et staging de vm-app ajoutent `infra/edge/compose/vm-app.yml` a
   test ne sait plus parler ces versions, il ne peut donc pas le vérifier lui-même.
 - Le chiffrement s'arrête au portier : entre le portier et les frontends (même machine,
   réseau Docker privé), le trafic est en HTTP. Le chiffrement entre VM est un chantier à part.
-- Les webhooks n'ont de route que vers la production : brancher des sources sur le staging
-  demandera une route de plus.
+- `EDGE_STAGING_IP_AUTORISEES` ne s'applique pas aux webhooks du staging : GitLab.com doit pouvoir
+  les joindre. Leur entrée filtre elle-même les adresses (`WEBHOOK_SOURCES`) et les agents vérifient
+  la signature (`sources.md`).

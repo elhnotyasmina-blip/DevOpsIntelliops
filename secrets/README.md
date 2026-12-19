@@ -20,10 +20,10 @@ un message ou un email.
 | `alertmanager/watchdog_url` | Non | Adresse d'un service de surveillance externe qui doit recevoir la sentinelle | idem |
 | `edge/dns_token` | Mode `acme` (défaut) | Jeton du fournisseur DNS, limité à la zone des noms d'IntelliOps (droit « modifier les enregistrements DNS » seulement). `docs/architecture/https.md` | `chown root` puis `chmod 400` (le portier tourne sous root, sans aucune capacité) |
 | `edge/prod.crt`, `edge/prod.key` | Mode `fichiers` | Certificat (chaîne complète) et clé du nom de l'application | `.crt` en `444`, `.key` : `chown root`, `chmod 400` |
-| `edge/staging.crt`, `edge/staging.key` | Mode `fichiers`, si le staging a un nom | idem pour le staging. La clé d'une autorité de test (`scripts/edge-certificat.sh`) ne va **jamais** sur un serveur | idem |
+| `edge/staging.crt`, `edge/staging.key` | Mode `fichiers`, si le staging ou ses webhooks ont un nom | idem pour le staging (les deux noms dans le même certificat). La clé d'une autorité de test (`scripts/edge-certificat.sh`) ne va **jamais** sur un serveur | idem |
 | `mailpit/htpasswd` | Staging (vm-app) | Mot de passe de l'équipe pour lire la boîte de test du staging (`docs/architecture/emails.md`) | `chown 65534` puis `chmod 400` (Mailpit tourne sous `nobody`) |
 | `sauvegarde/secrets.conf` | **Oui** (vm-data, production) | Clé de chiffrement des sauvegardes et clé d'accès au stockage S3 (`docs/architecture/sauvegardes.md`). Format ci-dessous. La clé de chiffrement est créée **une seule fois**, rangée dans le coffre **et** hors ligne : perdue ou changée, les sauvegardes existantes deviennent illisibles | `chown 70` puis `chmod 400` (PostgreSQL et postgres-sauvegarde tournent sous l'utilisateur 70) |
-| `webhooks/<source>` (`gitlab`, `trivy`…, en minuscules) | Pour chaque source branchée | Secret de la source : donné par GitLab (signing token), ou `make webhook-secret` pour les autres. Absent = source refusée | `chown 10001` puis `chmod 400` (les agents tournent sous l'utilisateur 10001) |
+| `webhooks/<source>` (`gitlab`, `trivy`…, en minuscules) | Pour chaque source branchée | Secret de la source : donné par GitLab (signing token), ou `make webhook-secret` pour les autres. Absent = source refusée. Staging : un secret à part, jamais celui de la production | `chown 10001` puis `chmod 400` (les agents tournent sous l'utilisateur 10001) |
 
 Créer un fichier sans laisser le secret dans l'historique du terminal :
 
