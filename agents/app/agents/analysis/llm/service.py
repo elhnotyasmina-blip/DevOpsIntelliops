@@ -26,6 +26,7 @@ from .fournisseurs import creer_modele, nom_modele
 from .outils import LecteurDonnees, outils_de_lecture
 from .prompt import construire_messages, identifiant_passage
 from .schema import schema_pour
+from .suivi import noter_recherche
 from .verification import DiagnosticVerifie, verifier_diagnostic
 
 ECHEC_FOURNISSEUR = "erreur_fournisseur"
@@ -84,6 +85,8 @@ class LLMService:
         """Dossier → messages → outils → conclusion → vérification."""
         dossier = construire_dossier(evenement, type_incident, criticite, raisons, incident)
         recherche = self.documentation.chercher(dossier) if self.documentation else None
+        if recherche is not None:
+            noter_recherche(recherche, type_incident, evenement, incident.id)
         passages = recherche.passages if recherche else ()
         messages = construire_messages(dossier, self.catalogue, passages)
         en_cours = self._recherche_en_cours(recherche, passages, type_incident)

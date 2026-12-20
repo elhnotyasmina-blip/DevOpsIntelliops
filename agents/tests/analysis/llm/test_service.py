@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 from langchain_core.messages import AIMessage
+from prometheus_client import REGISTRY
 from qdrant_client import QdrantClient
 
 from app.actions.chargement import charger_actions
@@ -412,3 +413,17 @@ def test_sans_rag_l_outil_de_recherche_est_refuse(
 
     assert resultat.recherches_outil == 0
     assert resultat.passages_fournis == ()
+
+
+def test_la_recherche_automatique_est_comptee(
+    catalogue_actions: CatalogueActions, evenement: Event, incident: Incident
+) -> None:
+    """Index absent : la recherche est comptée « indisponible » pour le type de l'incident."""
+    labels = {"type_incident": "BACKEND", "statut": "documentation_indisponible"}
+    avant = REGISTRY.get_sample_value("intelliops_rag_recherches_total", labels) or 0.0
+    vide = Documentation(QdrantClient(":memory:"), FauxEncodeur(), ALIAS, top_k=2, seuil=0.0)
+    modele = faux_modele(conclusion(preuves=["Job unit-tests failed with exit code 1"]))
+
+    analyser(service(modele, catalogue_actions, vide), evenement, incident, IncidentType.BACKEND)
+
+    assert REGISTRY.get_sample_value("intelliops_rag_recherches_total", labels) == avant + 1
