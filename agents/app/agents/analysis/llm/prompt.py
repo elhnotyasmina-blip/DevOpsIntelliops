@@ -80,12 +80,17 @@ def identifiant_passage(rang: int) -> str:
     return f"D{rang}"
 
 
+def libelle_passage(passage: Passage) -> str:
+    """Comment on nomme un passage : au LLM (dans le prompt) et à l'équipe (rag_sources)."""
+    return f"{passage.fiche_id} v{passage.version} · {passage.section}"
+
+
 def message_documentation(passages: Sequence[Passage]) -> HumanMessage:
     """Les passages retrouvés entre balises <documentation>, chacun avec son identifiant."""
     lignes = ["<documentation>"]
     for rang, passage in enumerate(passages, start=1):
-        entete = f"{passage.fiche_id} v{passage.version} · {passage.section}"
-        lignes.append(f"[{identifiant_passage(rang)}] {escape(entete, quote=False)}")
+        entete = escape(libelle_passage(passage), quote=False)
+        lignes.append(f"[{identifiant_passage(rang)}] {entete}")
         lignes.append(escape(passage.texte, quote=False))
     lignes.append("</documentation>")
     return HumanMessage("\n".join(lignes))

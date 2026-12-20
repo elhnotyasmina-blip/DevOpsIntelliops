@@ -57,6 +57,7 @@ def test_le_diagnostic_accepte_une_reponse_complete() -> None:
         {
             "cause_probable": "DATABASE_URL pointe vers localhost au lieu de postgres.",
             "preuves": ["connection refused localhost:5432"],
+            "sources": [],
             "action_recommandee": "aucune",
             "justification_action": None,
             "action_hors_catalogue": "Corriger DATABASE_URL dans .gitlab-ci.yml.",
@@ -72,9 +73,24 @@ def test_le_diagnostic_refuse_un_champ_inconnu() -> None:
             {
                 "cause_probable": None,
                 "preuves": [],
+                "sources": [],
                 "action_recommandee": "aucune",
                 "justification_action": None,
                 "action_hors_catalogue": None,
                 "confiance": 0.99,
             }
         )
+
+
+def test_les_sources_limitees_aux_passages_fournis(catalogue_actions: CatalogueActions) -> None:
+    schema = schema_pour(catalogue_actions, IncidentType.PIPELINE, ["D1", "D2"])
+
+    assert schema["properties"]["sources"]["items"]["enum"] == ["D1", "D2"]
+
+
+def test_sans_passage_pas_de_liste_de_sources(catalogue_actions: CatalogueActions) -> None:
+    """Une liste vide serait un schéma invalide : c'est le code qui retire toute source."""
+    schema = schema_pour(catalogue_actions, IncidentType.PIPELINE)
+
+    assert "enum" not in schema["properties"]["sources"]["items"]
+    assert "sources" in schema["required"]

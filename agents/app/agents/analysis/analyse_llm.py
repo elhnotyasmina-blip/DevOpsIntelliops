@@ -19,12 +19,14 @@ from ...contracts.analyse import (
     CriticalityReason,
     LlmMeta,
     Method,
+    RagSource,
     RecommendedAction,
     Stats,
 )
 from ...contracts.event import Event
 from .analyse_regle import MAX_COMPOSANTS, titre
 from .correlation import Incident
+from .llm.prompt import identifiant_passage, libelle_passage
 from .llm.service import ResultatLLM
 
 LIBELLES_STATUT: dict[AnalysisStatus, str] = {
@@ -47,6 +49,24 @@ def changements(
     if action is not None and action.requires_approval and not (avant and avant.requires_approval):
         resultat.append(Change.APPROVAL)
     return tuple(resultat)
+
+
+def sources_rag(resultat: ResultatLLM) -> tuple[RagSource, ...]:
+    """Les passages que le LLM a cités (et que le code a vérifiés), avec leur cosinus.
+
+    Jamais tous les passages fournis : le contrat dit « utilisé pour l'analyse ».
+    """
+    if resultat.diagnostic is None or resultat.recherche is None:
+        return ()
+    par_identifiant = {
+        identifiant_passage(rang): passage
+        for rang, passage in enumerate(resultat.recherche.passages, start=1)
+    }
+    return tuple(
+        RagSource(document=libelle_passage(passage)[:300], score=round(passage.score, 4))
+        for identifiant in resultat.diagnostic.sources
+        if (passage := par_identifiant.get(identifiant)) is not None
+    )
 
 
 def construire_analyse_llm(
@@ -124,6 +144,7 @@ def construire_analyse_llm(
         confidence=confiance,
         human_review_required=revue,
         recommended_action=action,
+        rag_sources=sources_rag(resultat),
         unverified_suggestion=diagnostic.lacune if diagnostic else None,
         llm_meta=meta,
         changes_from_previous=changements(precedente, criticite, action) if precedente else None,

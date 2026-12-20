@@ -38,6 +38,7 @@ class DiagnosticVerifie:
     lacune: str | None
     confiance: float
     anomalies: tuple[str, ...]
+    sources: tuple[str, ...] = ()  # identifiants des passages cités, tous réellement fournis
 
 
 def _normaliser(texte: str) -> str:
@@ -52,6 +53,7 @@ def verifier_diagnostic(
     cibles_connues: frozenset[str],
     cible: str,
     type_incident: IncidentType,
+    sources_fournies: frozenset[str] = frozenset(),
 ) -> DiagnosticVerifie:
     """Contrôle la réponse du LLM contre le texte qui lui a été envoyé et le catalogue."""
     anomalies: list[str] = []
@@ -99,7 +101,17 @@ def verifier_diagnostic(
     # 4. La lacune : gardée comme simple texte, jamais exécutable
     lacune = (diagnostic.action_hors_catalogue or "").strip()[:MAX_LONGUEUR_LACUNE] or None
 
-    # 5. La confiance, calculée par le code
+    # 5. Les sources : seulement des passages réellement fournis (une citation n'est pas une
+    #    preuve : elle ne change pas la confiance)
+    sources: list[str] = []
+    for source_citee in diagnostic.sources:
+        if source_citee not in sources_fournies:
+            if "source_inconnue" not in anomalies:
+                anomalies.append("source_inconnue")
+        elif source_citee not in sources:
+            sources.append(source_citee)
+
+    # 6. La confiance, calculée par le code
     confiance = 0.0
     if cause is not None:
         confiance = CONFIANCE_CAUSE + BONUS_PAR_PREUVE * len(preuves)
@@ -115,4 +127,5 @@ def verifier_diagnostic(
         lacune=lacune,
         confiance=confiance,
         anomalies=tuple(anomalies),
+        sources=tuple(sources),
     )

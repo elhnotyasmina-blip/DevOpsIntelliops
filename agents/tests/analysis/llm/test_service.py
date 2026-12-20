@@ -47,6 +47,7 @@ def conclusion(**valeurs: Any) -> AIMessage:
     base: dict[str, Any] = {
         "cause_probable": "DATABASE_URL pointe vers localhost au lieu de postgres.",
         "preuves": [LOGS],
+        "sources": [],
         "action_recommandee": "aucune",
         "justification_action": None,
         "action_hors_catalogue": None,
@@ -254,3 +255,26 @@ def test_fournisseur_injoignable_la_recherche_est_gardee(
     assert resultat.echec == ECHEC_FOURNISSEUR
     assert resultat.recherche is not None
     assert resultat.recherche.passages
+
+
+@pytest.mark.filterwarnings("ignore:Payload indexes have no effect")
+def test_le_llm_cite_un_passage_fourni_et_invente_un_autre(
+    catalogue_actions: CatalogueActions,
+    evenement: Event,
+    incident: Incident,
+    documentation: Documentation,
+) -> None:
+    modele = faux_modele(
+        conclusion(preuves=["Job unit-tests failed with exit code 1"], sources=["D1", "D9"])
+    )
+
+    resultat = analyser(
+        service(modele, catalogue_actions, documentation),
+        evenement,
+        incident,
+        IncidentType.BACKEND,
+    )
+
+    assert resultat.diagnostic is not None
+    assert resultat.diagnostic.sources == ("D1",)
+    assert resultat.diagnostic.anomalies == ("source_inconnue",)

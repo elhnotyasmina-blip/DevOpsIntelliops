@@ -11,6 +11,7 @@ from app.agents.analysis.analyse_llm import construire_analyse_llm
 from app.agents.analysis.correlation import Incident
 from app.agents.analysis.llm.service import ECHEC_FOURNISSEUR, ResultatLLM
 from app.agents.analysis.llm.verification import DiagnosticVerifie
+from app.agents.analysis.rag.recherche import Passage, ResultatRecherche, StatutRecherche
 from app.catalogue.models import IncidentType
 from app.contracts.analyse import (
     Analyse,
@@ -18,6 +19,7 @@ from app.contracts.analyse import (
     Change,
     Criticality,
     Method,
+    RagSource,
     RecommendedAction,
 )
 from app.contracts.event import Environment, Event
@@ -200,3 +202,51 @@ def test_sans_diagnostic_pas_de_suggestion(evenement: Event, incident: Incident)
     analyse = construire(evenement, incident, ResultatLLM(None, 1, ECHEC_FOURNISSEUR, 0, False))
 
     assert analyse.unverified_suggestion is None
+
+
+# ---------------------------------------------------------------- sources du RAG
+
+RECHERCHE = ResultatRecherche(
+    StatutRecherche.PASSAGES_TROUVES,
+    (
+        Passage("conteneur_oom", 1, "Causes and triggers", "texte", score=0.823456),
+        Passage("conteneur_oom", 1, "Remediations", "texte", score=0.74),
+    ),
+)
+
+
+def test_rag_sources_seulement_les_passages_cites(evenement: Event, incident: Incident) -> None:
+    resultat = replace(reussi(verifie(sources=("D2",))), recherche=RECHERCHE)
+
+    analyse = construire(evenement, incident, resultat)
+
+    assert analyse.rag_sources == (
+        RagSource(document="conteneur_oom v1 · Remediations", score=0.74),
+    )
+
+
+def test_rag_sources_dans_l_ordre_des_citations_avec_le_cosinus(
+    evenement: Event, incident: Incident
+) -> None:
+    resultat = replace(reussi(verifie(sources=("D2", "D1"))), recherche=RECHERCHE)
+
+    analyse = construire(evenement, incident, resultat)
+
+    assert [s.document for s in analyse.rag_sources] == [
+        "conteneur_oom v1 · Remediations",
+        "conteneur_oom v1 · Causes and triggers",
+    ]
+    assert analyse.rag_sources[1].score == 0.8235
+
+
+def test_aucune_citation_aucune_source(evenement: Event, incident: Incident) -> None:
+    resultat = replace(reussi(verifie()), recherche=RECHERCHE)
+
+    assert construire(evenement, incident, resultat).rag_sources == ()
+
+
+def test_echec_du_llm_aucune_source(evenement: Event, incident: Incident) -> None:
+    """Repli sur les règles : rien de l'analyse du LLM n'est gardé, ses citations non plus."""
+    echec = ResultatLLM(None, 1, ECHEC_FOURNISSEUR, 0, False, RECHERCHE)
+
+    assert construire(evenement, incident, echec).rag_sources == ()

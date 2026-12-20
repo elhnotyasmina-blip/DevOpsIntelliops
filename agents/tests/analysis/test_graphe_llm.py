@@ -24,6 +24,7 @@ CONCLUSION = AIMessage(
         {
             "cause_probable": CAUSE,
             "preuves": ["Health check failed on backend"],
+            "sources": [],
             "action_recommandee": "aucune",
             "justification_action": None,
             "action_hors_catalogue": "Vérifier la mémoire du conteneur backend.",

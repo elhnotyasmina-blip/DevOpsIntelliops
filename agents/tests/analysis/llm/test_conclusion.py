@@ -15,6 +15,7 @@ REPONSE_VALIDE = AIMessage(
         {
             "cause_probable": "DATABASE_URL pointe vers localhost.",
             "preuves": ["connection refused localhost:5432"],
+            "sources": [],
             "action_recommandee": "aucune",
             "justification_action": None,
             "action_hors_catalogue": None,

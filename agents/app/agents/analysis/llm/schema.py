@@ -6,6 +6,7 @@ métier (nombre de preuves, longueurs, preuves présentes dans le dossier, actio
 sont vérifiées ensuite par notre code.
 """
 
+from collections.abc import Sequence
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -28,6 +29,9 @@ class DiagnosticLLM(BaseModel):
     preuves: list[str] = Field(
         description="De 1 à 3 extraits recopiés mot pour mot du message ou des logs."
     )
+    sources: list[str] = Field(
+        description="Les identifiants des passages de documentation utilisés (D1, D2...). [] sinon."
+    )
     action_recommandee: str = Field(
         description="L'identifiant d'une action de la liste, ou 'aucune'."
     )
@@ -44,9 +48,18 @@ def actions_permises(catalogue: CatalogueActions, type_incident: IncidentType) -
     return [action.id for action in catalogue.actions if type_incident in action.incident_types]
 
 
-def schema_pour(catalogue: CatalogueActions, type_incident: IncidentType) -> dict[str, Any]:
-    """Le schéma JSON envoyé au LLM, avec la liste fermée des actions de ce type d'incident."""
+def schema_pour(
+    catalogue: CatalogueActions, type_incident: IncidentType, sources: Sequence[str] = ()
+) -> dict[str, Any]:
+    """Le schéma JSON envoyé au LLM, avec deux listes fermées.
+
+    Les actions de ce type d'incident, et les identifiants des passages réellement fournis.
+    Sans passage, pas de liste (une liste vide serait un schéma invalide) : le code retire
+    alors toute source citée.
+    """
     schema = DiagnosticLLM.model_json_schema()
     choix = [*actions_permises(catalogue, type_incident), AUCUNE_ACTION]
     schema["properties"]["action_recommandee"]["enum"] = choix
+    if sources:
+        schema["properties"]["sources"]["items"]["enum"] = list(sources)
     return schema

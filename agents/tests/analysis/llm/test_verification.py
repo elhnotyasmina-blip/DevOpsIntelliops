@@ -20,6 +20,7 @@ def diagnostic(**valeurs: Any) -> DiagnosticLLM:
     base: dict[str, Any] = {
         "cause_probable": CAUSE,
         "preuves": ["connection refused localhost:5432"],
+        "sources": [],
         "action_recommandee": "aucune",
         "justification_action": None,
         "action_hors_catalogue": None,
@@ -132,3 +133,48 @@ def test_la_lacune_est_gardee_comme_texte_court(verifier: Any) -> None:
 
     assert resultat.lacune is not None
     assert len(resultat.lacune) <= 200
+
+
+def verifier_sources(
+    catalogue: CatalogueActions, citees: list[str], fournies: set[str]
+) -> DiagnosticVerifie:
+    return verifier_diagnostic(
+        diagnostic(sources=citees),
+        SOURCE,
+        catalogue,
+        frozenset({"backend"}),
+        "backend",
+        IncidentType.PIPELINE,
+        frozenset(fournies),
+    )
+
+
+def test_les_sources_fournies_sont_gardees_sans_doublon(
+    catalogue_actions: CatalogueActions,
+) -> None:
+    resultat = verifier_sources(catalogue_actions, ["D2", "D1", "D2"], {"D1", "D2"})
+
+    assert resultat.sources == ("D2", "D1")
+    assert resultat.anomalies == ()
+
+
+def test_une_source_inventee_est_retiree(catalogue_actions: CatalogueActions) -> None:
+    resultat = verifier_sources(catalogue_actions, ["D1", "D7", "D9"], {"D1"})
+
+    assert resultat.sources == ("D1",)
+    assert resultat.anomalies == ("source_inconnue",)
+
+
+def test_sans_passage_fourni_aucune_source(catalogue_actions: CatalogueActions) -> None:
+    resultat = verifier_sources(catalogue_actions, ["D1"], set())
+
+    assert resultat.sources == ()
+    assert resultat.anomalies == ("source_inconnue",)
+
+
+def test_une_citation_ne_change_pas_la_confiance(catalogue_actions: CatalogueActions) -> None:
+    """Une citation dit « je m'appuie sur ce cas général », elle ne prouve rien sur l'incident."""
+    sans = verifier_sources(catalogue_actions, [], {"D1"})
+    avec = verifier_sources(catalogue_actions, ["D1"], {"D1"})
+
+    assert avec.confiance == sans.confiance

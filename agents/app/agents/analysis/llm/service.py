@@ -24,7 +24,7 @@ from .documentation import Documentation, creer_documentation
 from .dossier import construire_dossier
 from .fournisseurs import creer_modele, nom_modele
 from .outils import LecteurDonnees, outils_de_lecture
-from .prompt import construire_messages
+from .prompt import construire_messages, identifiant_passage
 from .schema import schema_pour
 from .verification import DiagnosticVerifie, verifier_diagnostic
 
@@ -82,13 +82,14 @@ class LLMService:
         recherche = self.documentation.chercher(dossier) if self.documentation else None
         passages = recherche.passages if recherche else ()
         messages = construire_messages(dossier, self.catalogue, passages)
+        sources = [identifiant_passage(rang) for rang in range(1, len(passages) + 1)]
         outils = outils_de_lecture(self.catalogue, type_incident)
         try:
             boucle = boucle_outils(
                 self.modele, messages, outils, self.lecteur, evenement, self.max_tours
             )
             conclusion = conclure(
-                self.modele, boucle.messages, schema_pour(self.catalogue, type_incident)
+                self.modele, boucle.messages, schema_pour(self.catalogue, type_incident, sources)
             )
         except Exception:  # réseau, délai, quota... : on ne garde jamais le message d'erreur
             return ResultatLLM(None, 1, ECHEC_FOURNISSEUR, 0, False, recherche)
@@ -113,6 +114,7 @@ class LLMService:
             self.cibles_connues,
             evenement.component,
             type_incident,
+            frozenset(sources),
         )
         return ResultatLLM(
             verifie, conclusion.tentatives, None, boucle.appels, boucle.limite_atteinte, recherche
