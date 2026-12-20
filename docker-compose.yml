@@ -190,6 +190,9 @@ services:
     restart: "no"
     healthcheck:
       disable: true
+    depends_on:            # remplace celui de x-agents : l'index n'a besoin que de Qdrant
+      qdrant:
+        condition: service_started
       
   # =============================================================== donnees
   postgres:
