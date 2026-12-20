@@ -10,8 +10,8 @@
 #            ovh, route53...), EDGE_DNS_VARIABLE (variable du jeton chez ce fournisseur, par
 #            exemple CF_DNS_API_TOKEN), jeton dans /run/secrets/edge/dns_token.
 #   fichiers certificats deposes : /run/secrets/edge/prod.crt et prod.key (domaines app et
-#            hooks), staging.crt et staging.key (domaine staging). Certificat de l'entreprise,
-#            ou notre autorite de test (scripts/edge-certificat.sh).
+#            hooks), staging.crt et staging.key (domaines staging et hooks staging).
+#            Certificat de l'entreprise, ou notre autorite de test (scripts/edge-certificat.sh).
 #
 # Toute erreur arrete le demarrage : jamais de portier a moitie configure.
 # =============================================================================
@@ -21,11 +21,18 @@ secrets=/run/secrets/edge
 
 domaine_valide() { echo "$1" | grep -qxE '[a-z0-9]([a-z0-9.-]*[a-z0-9])?'; }
 [ -n "${EDGE_APP_DOMAINE:-}" ] || echec "EDGE_APP_DOMAINE manquant (nom de l'application, par exemple app.entreprise.com)"
-for v in EDGE_APP_DOMAINE EDGE_STAGING_DOMAINE EDGE_HOOKS_DOMAINE; do
+for v in EDGE_APP_DOMAINE EDGE_STAGING_DOMAINE EDGE_HOOKS_DOMAINE EDGE_HOOKS_STAGING_DOMAINE; do
     eval "d=\${$v:-}"
     # shellcheck disable=SC2154 # d est defini par eval
     [ -z "$d" ] || domaine_valide "$d" || echec "$v invalide : \"$d\" (minuscules, chiffres, points, tirets)"
 done
+# Un nom pris deux fois enverrait les messages de la production au staging (ou l'inverse)
+if [ -n "${EDGE_HOOKS_STAGING_DOMAINE:-}" ]; then
+    for d in "$EDGE_APP_DOMAINE" "${EDGE_STAGING_DOMAINE:-}" "${EDGE_HOOKS_DOMAINE:-}"; do
+        [ "$d" != "$EDGE_HOOKS_STAGING_DOMAINE" ] \
+            || echec "EDGE_HOOKS_STAGING_DOMAINE doit etre different des autres noms : \"$d\""
+    done
+fi
 # Adresses autorisees pour staging : liste d'IP ou de plages, separees par des virgules
 echo "${EDGE_STAGING_IP_AUTORISEES:-}" | grep -qxE '[0-9a-fA-F:./, ]*' \
     || echec "EDGE_STAGING_IP_AUTORISEES invalide (exemple : 10.8.0.0/24,203.0.113.7)"
@@ -69,9 +76,9 @@ case "${EDGE_CERTIFICATS:-acme}" in
         for f in prod.crt prod.key; do
             lisible "$secrets/$f" || echec "$secrets/$f absent ou vide (secrets/README.md)"
         done
-        if [ -n "${EDGE_STAGING_DOMAINE:-}" ]; then
+        if [ -n "${EDGE_STAGING_DOMAINE:-}${EDGE_HOOKS_STAGING_DOMAINE:-}" ]; then
             for f in staging.crt staging.key; do
-                lisible "$secrets/$f" || echec "$secrets/$f absent ou vide (EDGE_STAGING_DOMAINE est renseigne)"
+                lisible "$secrets/$f" || echec "$secrets/$f absent ou vide (EDGE_STAGING_DOMAINE ou EDGE_HOOKS_STAGING_DOMAINE est renseigne)"
             done
         fi
         ;;

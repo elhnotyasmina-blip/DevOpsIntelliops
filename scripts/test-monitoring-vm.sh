@@ -133,6 +133,21 @@ echo "$partage" | grep -qx '    name: intelliops-edge-staging' || echec "projet 
 echo "$partage" | grep -qx '    cgroup_parent: intelliops-prod.slice' || echec "projet partage : portier non range dans le dossier prod"
 echo "  ok    portier seulement dans le projet partage de vm-app ; prod et staging sur leur reseau edge"
 
+echo "== Webhooks sur plusieurs VM"
+for e in prod staging; do
+    # Fermes par defaut, meme sur vm-app
+    assembler "$e" app --services | grep -qx webhook-gateway && echec "vm-app ($e) : webhooks ouverts sans le profil"
+    c=$(COMPOSE_PROFILES=webhooks assembler "$e" app) || echec "configuration invalide (app, $e, webhooks)"
+    reseaux_verifier "$c" "vm-app ($e)" webhook-gateway "edge webhooks-net"
+    echo "$c" | grep -qx "          - webhooks-$e" || echec "vm-app ($e) : l'entree des webhooks ne s'appelle pas webhooks-$e"
+    for vm in data llm monitoring; do
+        [ "$e" = staging ] && [ "$vm" != data ] && continue
+        s=$(COMPOSE_PROFILES=webhooks assembler "$e" "$vm" --services) || echec "configuration invalide ($vm, $e, webhooks)"
+        echo "$s" | grep -qx webhook-gateway && echec "vm-$vm ($e) : entree des webhooks hors de vm-app"
+    done
+done
+echo "  ok    fermes par defaut ; avec le profil, sur vm-app seulement, un nom par environnement"
+
 echo "== Un seul serveur"
 unique=$(INTELLIOPS_ENV='' docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.prod.yml config) \
     || echec "configuration de production invalide"

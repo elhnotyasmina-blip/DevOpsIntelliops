@@ -9,7 +9,8 @@
 # Verifie depuis un conteneur client (aucun port publie sur la machine) :
 #   HTTP redirige vers HTTPS, HSTS, TLS 1.2 et 1.3 acceptes, nom inconnu refuse, vraie adresse
 #   du client transmise au backend (meme si le client en invente une), "https" transmis,
-#   staging refuse hors des adresses autorisees, webhooks seulement sur /ingest/,
+#   staging refuse hors des adresses autorisees, webhooks seulement sur /ingest/, ceux du staging
+#   jamais melanges avec ceux de la production et fermes par defaut,
 #   demarrage refuse si la configuration est incomplete, conteneur durci.
 # Fichiers COPIES dans des volumes jetables (docker cp), jamais montes depuis le poste : marche
 # aussi avec un Docker distant (CI). Certificats crees dans un conteneur (openssl d'Alpine).
@@ -32,7 +33,8 @@ for v in BACKEND_APP_KEY BACKEND_DB_PASSWORD AGENTS_DB_PASSWORD POSTGRES_PASSWOR
 done
 unset COMPOSE_PROFILES COMPOSE_FILE COMPOSE_PROJECT_NAME INTELLIOPS_ENV
 export EDGE_CERTIFICATS=fichiers EDGE_APP_DOMAINE=app.test EDGE_STAGING_DOMAINE=staging.test \
-    EDGE_HOOKS_DOMAINE=hooks.test EDGE_STAGING_IP_AUTORISEES=203.0.113.7 EDGE_HTTPS_PORT=443
+    EDGE_HOOKS_DOMAINE=hooks.test EDGE_HOOKS_STAGING_DOMAINE=hooks-staging.test \
+    EDGE_STAGING_IP_AUTORISEES=203.0.113.7 EDGE_HTTPS_PORT=443
 
 dc() {
     docker compose -p "$projet" --env-file .env.example -f docker-compose.yml -f docker-compose.prod.yml \
@@ -62,12 +64,13 @@ copier frontend frontend/docker/nginx.conf /v/default.conf
 copier echo scripts/test-edge/echo.conf /v/default.conf
 copier secrets scripts/edge-certificat.sh /tmp/edge-certificat.sh \
     "apk add --no-cache -q openssl >/dev/null && sh /tmp/edge-certificat.sh /v prod app.test hooks.test >/dev/null \
-     && sh /tmp/edge-certificat.sh /v staging staging.test >/dev/null \
+     && sh /tmp/edge-certificat.sh /v staging staging.test hooks-staging.test >/dev/null \
      && chmod 755 /v /v/autorite && chmod 644 /v/*.crt /v/autorite/autorite.crt" || echec "creation des certificats de test"
-ok "configuration copiee ; certificats prod (app.test, hooks.test) et staging (staging.test)"
+ok "configuration copiee ; certificats prod (app.test, hooks.test) et staging (staging.test, hooks-staging.test)"
 
 echo "== Configuration incomplete : demarrage refuse"
-for cas in "EDGE_APP_DOMAINE=" "EDGE_CERTIFICATS=acme" "EDGE_APP_DOMAINE=App.Test;" "EDGE_CERTIFICATS=autre"; do
+for cas in "EDGE_APP_DOMAINE=" "EDGE_CERTIFICATS=acme" "EDGE_APP_DOMAINE=App.Test;" "EDGE_CERTIFICATS=autre" \
+    "EDGE_HOOKS_STAGING_DOMAINE=hooks.test" "EDGE_HOOKS_STAGING_DOMAINE=app.test"; do
     sortie=$(env "$cas" docker compose -p "$projet" --env-file .env.example -f docker-compose.yml -f docker-compose.prod.yml \
         -f scripts/test-edge/compose.yml --profile edge run --rm --no-deps -T traefik </dev/null 2>&1) \
         && echec "demarrage accepte avec $cas"
@@ -76,8 +79,9 @@ for cas in "EDGE_APP_DOMAINE=" "EDGE_CERTIFICATS=acme" "EDGE_APP_DOMAINE=App.Tes
 done
 
 echo "== Demarrage"
-dc up -d --no-deps traefik frontend backend </dev/null >/dev/null 2>&1 || { dc logs --tail 30; echec "demarrage"; }
-for _ in $(seq 30); do
+dc up -d --no-deps traefik frontend backend echo-staging </dev/null >/dev/null 2>&1 || { dc logs --tail 30; echec "demarrage"; }
+# Docker verifie toutes les 30 s : 3 minutes, pour une machine lente (premiere verification ratee)
+for _ in $(seq 90); do
     etat=$(docker inspect -f '{{.State.Health.Status}}' "$projet-traefik-1" 2>/dev/null || echo absent)
     [ "$etat" = healthy ] && break
     sleep 2
@@ -128,7 +132,14 @@ ok "staging depuis une adresse non autorisee : 403"
 r=$(client "$https -w ' %{http_code}' --connect-to hooks.test:443:traefik:8443 https://hooks.test/ingest/gitlab; $https -o /dev/null -w ' %{http_code}' --connect-to hooks.test:443:traefik:8443 https://hooks.test/api/echo")
 echo "$r" | grep -q 'uri=/ingest/gitlab' || echec "webhooks /ingest/ : $r"
 echo "$r" | grep -q ' 404$' || echec "webhooks hors /ingest/ : $r"
+echo "$r" | grep -q 'serveur=echo-staging' && echec "webhooks de production envoyes au staging : $r"
 ok "webhooks : /ingest/ transmis, le reste 404"
+
+hs='--connect-to hooks-staging.test:443:traefik:8443 https://hooks-staging.test'
+r=$(client "$https $hs/ingest/gitlab; $https -o /dev/null -w ' %{http_code}' $hs/api/echo")
+echo "$r" | grep -q 'uri=/ingest/gitlab serveur=echo-staging' || echec "webhooks du staging : $r"
+echo "$r" | grep -q ' 404$' || echec "webhooks du staging hors /ingest/ : $r"
+ok "webhooks du staging : recus par le staging, pas par la production ; le reste 404"
 
 d=$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.HostConfig.SecurityOpt}}' "$projet-traefik-1")
 [ "$d" = "true [ALL] [no-new-privileges:true]" ] || echec "durcissement de Traefik : $d"
@@ -144,6 +155,19 @@ for _ in $(seq 30); do
 done
 [ "$r" = 200 ] || echec "staging depuis une adresse autorisee : $r"
 ok "staging depuis une adresse autorisee : 200"
+
+echo "== Webhooks du staging fermes par defaut"
+EDGE_HOOKS_STAGING_DOMAINE="" dc up -d --no-deps traefik </dev/null >/dev/null 2>&1
+# D'abord la production : prouve que le portier est pret (sinon un refus ne prouverait rien)
+for _ in $(seq 30); do
+    r=$(client "$https -o /dev/null -w '%{http_code}' --connect-to hooks.test:443:traefik:8443 https://hooks.test/ingest/gitlab")
+    [ "$r" = 200 ] && break
+    sleep 2
+done
+[ "$r" = 200 ] || echec "webhooks de production apres fermeture de ceux du staging : $r"
+r=$(client "$https -o /dev/null -w '%{http_code}' $hs/ingest/gitlab")
+[ "$r" = 404 ] || echec "webhooks du staging ouverts sans EDGE_HOOKS_STAGING_DOMAINE : $r"
+ok "EDGE_HOOKS_STAGING_DOMAINE vide : 404, production toujours ouverte"
 
 echo
 echo "Tous les tests du portier HTTPS passent"

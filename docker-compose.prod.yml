@@ -97,6 +97,7 @@ services:
       EDGE_STAGING_DOMAINE: ${EDGE_STAGING_DOMAINE:-}
       EDGE_STAGING_IP_AUTORISEES: ${EDGE_STAGING_IP_AUTORISEES:-}
       EDGE_HOOKS_DOMAINE: ${EDGE_HOOKS_DOMAINE:-}
+      EDGE_HOOKS_STAGING_DOMAINE: ${EDGE_HOOKS_STAGING_DOMAINE:-}
       EDGE_ACME_EMAIL: ${EDGE_ACME_EMAIL:-}
       EDGE_ACME_SERVEUR: ${EDGE_ACME_SERVEUR:-}
       EDGE_DNS_FOURNISSEUR: ${EDGE_DNS_FOURNISSEUR:-}
@@ -191,7 +192,8 @@ services:
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
-    # Plus de port publie : le portier HTTPS la joint (nom webhooks-<env>, domaine EDGE_HOOKS_DOMAINE)
+    # Plus de port publie : le portier HTTPS la joint (nom webhooks-<env>,
+    # domaine EDGE_HOOKS_DOMAINE ; staging : EDGE_HOOKS_STAGING_DOMAINE)
     deploy:
       resources:
         limits: { cpus: "0.25", memory: 64m }

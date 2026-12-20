@@ -36,6 +36,19 @@ services:
       edge:
         aliases: [webhooks-prod]
 
+  # Entree des webhooks du staging : autre conteneur, pour prouver que le portier ne les melange pas
+  echo-staging:
+    <<: *nginx
+    hostname: echo-staging
+    entrypoint: ["nginx", "-g", "daemon off;"]
+    read_only: true
+    tmpfs: [/tmp]
+    volumes:
+      - test-echo:/etc/nginx/conf.d:ro
+    networks:
+      edge:
+        aliases: [webhooks-staging]
+
 networks:
   edge:
     name: intelliops-test-edge

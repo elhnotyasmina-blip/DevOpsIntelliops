@@ -49,6 +49,21 @@ http:
         options: default
         {{- end }}
 {{- end }}
+{{- if env "EDGE_HOOKS_STAGING_DOMAINE" }}
+
+    # Webhooks du staging : nom a part, memes regles, jamais vers la production. Pas de
+    # EDGE_STAGING_IP_AUTORISEES : c'est l'entree des webhooks qui filtre les adresses (GitLab.com)
+    hooks-staging:
+      rule: Host(`{{ env "EDGE_HOOKS_STAGING_DOMAINE" }}`) && PathPrefix(`/ingest/`)
+      entryPoints: [websecure]
+      service: hooks-staging
+      tls:
+        {{- if $acme }}
+        certResolver: le
+        {{- else }}
+        options: default
+        {{- end }}
+{{- end }}
 
   middlewares:
     # Sur toutes les reponses HTTPS (entree websecure). Les autres en-tetes de securite
@@ -96,6 +111,10 @@ http:
       loadBalancer:
         servers:
           - url: http://webhooks-prod:8080
+    hooks-staging:
+      loadBalancer:
+        servers:
+          - url: http://webhooks-staging:8080
 
 tls:
   options:
@@ -114,7 +133,7 @@ tls:
   certificates:
     - certFile: /run/secrets/edge/prod.crt
       keyFile: /run/secrets/edge/prod.key
-{{- if env "EDGE_STAGING_DOMAINE" }}
+{{- if or (env "EDGE_STAGING_DOMAINE") (env "EDGE_HOOKS_STAGING_DOMAINE") }}
     - certFile: /run/secrets/edge/staging.crt
       keyFile: /run/secrets/edge/staging.key
 {{- end }}
