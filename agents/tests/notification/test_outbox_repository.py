@@ -354,7 +354,12 @@ def test_invalid_message_id_is_rejected():
 
 @pytest.mark.parametrize(
     "operation",
-    ["enqueue", "get_record", "claim"],
+    [
+        "enqueue",
+        "get_record",
+        "claim",
+        "acknowledge",
+    ],
 )
 def test_database_error_is_sanitized(
     monkeypatch,
@@ -380,10 +385,19 @@ def test_database_error_is_sanitized(
     with pytest.raises(OutboxRepositoryError) as exc:
         if operation == "enqueue":
             repository.enqueue(history)
+
         elif operation == "get_record":
             repository.get_record(history.id)
-        else:
+
+        elif operation == "claim":
             repository.claim()
+
+        else:
+            repository.acknowledge(
+                history.id,
+                uuid4(),
+                http_status=200,
+            )
 
     assert "PRIVATE_DATABASE_ERROR" not in str(exc.value)
 
@@ -842,7 +856,6 @@ def test_claim_skips_database_locked_row(
     claim_repository.enqueue(history)
     claim_repository.enqueue(second_history)
 
-    # Le premier message est prioritaire.
     with psycopg.connect(database_dsn) as connection:
         connection.execute(
             """
@@ -853,7 +866,6 @@ def test_claim_skips_database_locked_row(
             (history.id,),
         )
 
-    # Limite la durée d'attente en cas de régression du verrouillage.
     timeout_dsn = make_conninfo(
         database_dsn,
         options="-c statement_timeout=3000",
@@ -931,7 +943,6 @@ def test_claim_invalid_payload_rolls_back(
     ):
         claim_repository.claim()
 
-    # La transaction doit avoir été annulée.
     with psycopg.connect(database_dsn) as connection:
         result = connection.execute(
             """
@@ -952,3 +963,333 @@ def test_claim_invalid_payload_rolls_back(
         None,
         None,
     )
+
+
+# =========================================================
+# 18. Confirmation réussie : HTTP 200 et 201
+# =========================================================
+
+
+@pytest.mark.parametrize("http_status", [200, 201])
+def test_acknowledge_deletes_confirmed_message(
+    claim_repository,
+    history,
+    http_status,
+):
+    claim_repository.enqueue(history)
+
+    claimed = claim_repository.claim()
+
+    assert claimed is not None
+    assert claimed.lock_token is not None
+
+    result = claim_repository.acknowledge(
+        claimed.id,
+        claimed.lock_token,
+        http_status=http_status,
+    )
+
+    assert result is True
+    assert claim_repository.get_record(history.id) is None
+
+
+def test_acknowledge_unknown_message_returns_false(
+    claim_repository,
+):
+    result = claim_repository.acknowledge(
+        uuid4(),
+        uuid4(),
+        http_status=200,
+    )
+
+    assert result is False
+
+
+def test_repeated_acknowledge_returns_false(
+    claim_repository,
+    history,
+):
+    claim_repository.enqueue(history)
+
+    claimed = claim_repository.claim()
+
+    assert claimed is not None
+    assert claimed.lock_token is not None
+
+    first = claim_repository.acknowledge(
+        claimed.id,
+        claimed.lock_token,
+        http_status=201,
+    )
+
+    second = claim_repository.acknowledge(
+        claimed.id,
+        claimed.lock_token,
+        http_status=200,
+    )
+
+    assert first is True
+    assert second is False
+
+
+# =========================================================
+# 19. Protection contre les suppressions non autorisées
+# =========================================================
+
+
+def test_acknowledge_cannot_delete_pending_message(
+    claim_repository,
+    history,
+):
+    claim_repository.enqueue(history)
+
+    result = claim_repository.acknowledge(
+        history.id,
+        uuid4(),
+        http_status=200,
+    )
+
+    assert result is False
+
+    record = claim_repository.get_record(history.id)
+
+    assert record is not None
+    assert record.status == OutboxStatus.PENDING
+
+
+def test_acknowledge_rejects_wrong_lock(
+    claim_repository,
+    history,
+):
+    claim_repository.enqueue(history)
+
+    claimed = claim_repository.claim()
+
+    assert claimed is not None
+
+    result = claim_repository.acknowledge(
+        history.id,
+        uuid4(),
+        http_status=200,
+    )
+
+    assert result is False
+    assert claim_repository.get_record(history.id) == claimed
+
+
+def test_acknowledge_rejects_expired_lock(
+    claim_repository,
+    database_dsn,
+    history,
+):
+    claim_repository.enqueue(history)
+
+    claimed = claim_repository.claim()
+
+    assert claimed is not None
+    assert claimed.lock_token is not None
+
+    with psycopg.connect(database_dsn) as connection:
+        connection.execute(
+            """
+            UPDATE agents.notification_outbox
+            SET locked_until = NOW() - INTERVAL '1 second'
+            WHERE id = %s
+            """,
+            (history.id,),
+        )
+
+    result = claim_repository.acknowledge(
+        claimed.id,
+        claimed.lock_token,
+        http_status=200,
+    )
+
+    assert result is False
+
+    record = claim_repository.get_record(history.id)
+
+    assert record is not None
+    assert record.status == OutboxStatus.PROCESSING
+
+
+def test_old_worker_cannot_delete_reclaimed_message(
+    claim_repository,
+    database_dsn,
+    history,
+):
+    claim_repository.enqueue(history)
+
+    first = claim_repository.claim()
+
+    assert first is not None
+    assert first.lock_token is not None
+
+    with psycopg.connect(database_dsn) as connection:
+        connection.execute(
+            """
+            UPDATE agents.notification_outbox
+            SET locked_until = NOW() - INTERVAL '1 second'
+            WHERE id = %s
+            """,
+            (history.id,),
+        )
+
+    second = claim_repository.claim()
+
+    assert second is not None
+    assert second.lock_token is not None
+    assert second.lock_token != first.lock_token
+
+    # L'ancien worker a perdu sa réservation.
+    old_result = claim_repository.acknowledge(
+        first.id,
+        first.lock_token,
+        http_status=200,
+    )
+
+    assert old_result is False
+
+    assert claim_repository.get_record(history.id) == second
+
+    # Le nouveau worker possède toujours le verrou.
+    new_result = claim_repository.acknowledge(
+        second.id,
+        second.lock_token,
+        http_status=200,
+    )
+
+    assert new_result is True
+    assert claim_repository.get_record(history.id) is None
+
+
+# =========================================================
+# 20. Validation des codes HTTP de confirmation
+# =========================================================
+
+
+@pytest.mark.parametrize(
+    "http_status",
+    [
+        204,
+        400,
+        401,
+        403,
+        409,
+        422,
+        500,
+        503,
+        200.0,
+        "200",
+        True,
+    ],
+)
+def test_acknowledge_rejects_invalid_http_status(
+    http_status,
+):
+    repository = PostgresOutboxRepository(
+        "postgresql://127.0.0.1/unused",
+    )
+
+    with pytest.raises(ValueError):
+        repository.acknowledge(
+            uuid4(),
+            uuid4(),
+            http_status=http_status,
+        )
+
+
+def test_failed_response_preserves_message(
+    claim_repository,
+    history,
+):
+    claim_repository.enqueue(history)
+
+    claimed = claim_repository.claim()
+
+    assert claimed is not None
+    assert claimed.lock_token is not None
+
+    with pytest.raises(ValueError):
+        claim_repository.acknowledge(
+            claimed.id,
+            claimed.lock_token,
+            http_status=503,
+        )
+
+    assert claim_repository.get_record(history.id) == claimed
+
+
+# =========================================================
+# 21. Validation des identifiants
+# =========================================================
+
+
+def test_acknowledge_rejects_invalid_message_id():
+    repository = PostgresOutboxRepository(
+        "postgresql://127.0.0.1/unused",
+    )
+
+    with pytest.raises(TypeError):
+        repository.acknowledge(
+            "invalid-uuid",
+            uuid4(),
+            http_status=200,
+        )
+
+
+def test_acknowledge_rejects_invalid_lock_token():
+    repository = PostgresOutboxRepository(
+        "postgresql://127.0.0.1/unused",
+    )
+
+    with pytest.raises(TypeError):
+        repository.acknowledge(
+            uuid4(),
+            "invalid-uuid",
+            http_status=200,
+        )
+
+
+# =========================================================
+# 22. Confirmation concurrente
+# =========================================================
+
+
+def test_concurrent_acknowledge_deletes_only_once(
+    claim_repository,
+    history,
+):
+    claim_repository.enqueue(history)
+
+    claimed = claim_repository.claim()
+
+    assert claimed is not None
+    assert claimed.lock_token is not None
+
+    barrier = Barrier(2)
+
+    def confirm_message():
+        barrier.wait(timeout=10)
+
+        return claim_repository.acknowledge(
+            claimed.id,
+            claimed.lock_token,
+            http_status=200,
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [
+            executor.submit(confirm_message)
+            for _ in range(2)
+        ]
+
+        results = [
+            future.result(timeout=20)
+            for future in futures
+        ]
+
+    assert results.count(True) == 1
+    assert results.count(False) == 1
+
+    assert claim_repository.get_record(history.id) is None

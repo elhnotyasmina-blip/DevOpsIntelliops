@@ -30,6 +30,10 @@ class PostgresOutboxRepository:
 
         self._dsn = SecretStr(dsn)
 
+    # =====================================================
+    # 1. Insertion durable et idempotente
+    # =====================================================
+
     def enqueue(
         self,
         history: NotificationHistory,
@@ -119,6 +123,10 @@ class PostgresOutboxRepository:
                 "Impossible de persister le message dans l'Outbox."
             ) from None
 
+    # =====================================================
+    # 2. Lecture d'un message
+    # =====================================================
+
     def get_record(
         self,
         message_id: UUID,
@@ -173,6 +181,10 @@ class PostgresOutboxRepository:
             raise OutboxRepositoryError(
                 "Impossible de consulter l'Outbox."
             ) from None
+
+    # =====================================================
+    # 3. Réservation concurrente
+    # =====================================================
 
     def claim(
         self,
@@ -267,4 +279,68 @@ class PostgresOutboxRepository:
         except psycopg.Error:
             raise OutboxRepositoryError(
                 "Impossible de réserver un message Outbox."
+            ) from None
+
+    # =====================================================
+    # 4. Confirmation de réception par Laravel
+    # =====================================================
+
+    def acknowledge(
+        self,
+        message_id: UUID,
+        lock_token: UUID,
+        *,
+        http_status: int,
+    ) -> bool:
+        """Supprime un message confirmé par Laravel."""
+
+        if not isinstance(message_id, UUID):
+            raise TypeError(
+                "L'identifiant du message doit être un UUID."
+            )
+
+        if not isinstance(lock_token, UUID):
+            raise TypeError(
+                "L'identifiant du verrou doit être un UUID."
+            )
+
+        if (
+            not isinstance(http_status, int)
+            or isinstance(http_status, bool)
+            or http_status not in (200, 201)
+        ):
+            raise ValueError(
+                "Seuls les statuts HTTP 200 et 201 "
+                "autorisent la suppression du message."
+            )
+
+        try:
+            with psycopg.connect(
+                self._dsn.get_secret_value(),
+                connect_timeout=5,
+                row_factory=dict_row,
+            ) as connection:
+
+                cursor = connection.execute(
+                    """
+                    DELETE FROM agents.notification_outbox
+                    WHERE id = %s
+                      AND status = 'PROCESSING'
+                      AND lock_token = %s
+                      AND locked_until > clock_timestamp()
+                    RETURNING id
+                    """,
+                    (
+                        message_id,
+                        lock_token,
+                    ),
+                )
+
+                deleted = cursor.fetchone()
+
+                return deleted is not None
+
+        except psycopg.Error:
+            raise OutboxRepositoryError(
+                "Impossible de confirmer le message Outbox."
             ) from None
