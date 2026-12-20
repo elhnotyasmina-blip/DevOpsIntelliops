@@ -216,7 +216,7 @@ RECHERCHE = ResultatRecherche(
 
 
 def test_rag_sources_seulement_les_passages_cites(evenement: Event, incident: Incident) -> None:
-    resultat = replace(reussi(verifie(sources=("D2",))), recherche=RECHERCHE)
+    resultat = replace(reussi(verifie(sources=("D2",))), passages_fournis=RECHERCHE.passages)
 
     analyse = construire(evenement, incident, resultat)
 
@@ -228,7 +228,7 @@ def test_rag_sources_seulement_les_passages_cites(evenement: Event, incident: In
 def test_rag_sources_dans_l_ordre_des_citations_avec_le_cosinus(
     evenement: Event, incident: Incident
 ) -> None:
-    resultat = replace(reussi(verifie(sources=("D2", "D1"))), recherche=RECHERCHE)
+    resultat = replace(reussi(verifie(sources=("D2", "D1"))), passages_fournis=RECHERCHE.passages)
 
     analyse = construire(evenement, incident, resultat)
 
@@ -240,7 +240,7 @@ def test_rag_sources_dans_l_ordre_des_citations_avec_le_cosinus(
 
 
 def test_aucune_citation_aucune_source(evenement: Event, incident: Incident) -> None:
-    resultat = replace(reussi(verifie()), recherche=RECHERCHE)
+    resultat = replace(reussi(verifie()), passages_fournis=RECHERCHE.passages)
 
     assert construire(evenement, incident, resultat).rag_sources == ()
 

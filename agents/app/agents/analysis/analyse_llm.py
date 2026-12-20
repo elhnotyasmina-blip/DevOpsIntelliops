@@ -56,11 +56,11 @@ def sources_rag(resultat: ResultatLLM) -> tuple[RagSource, ...]:
 
     Jamais tous les passages fournis : le contrat dit « utilisé pour l'analyse ».
     """
-    if resultat.diagnostic is None or resultat.recherche is None:
+    if resultat.diagnostic is None:
         return ()
     par_identifiant = {
         identifiant_passage(rang): passage
-        for rang, passage in enumerate(resultat.recherche.passages, start=1)
+        for rang, passage in enumerate(resultat.passages_fournis, start=1)
     }
     return tuple(
         RagSource(document=libelle_passage(passage)[:300], score=round(passage.score, 4))

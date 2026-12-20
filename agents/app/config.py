@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     rag_collection: str = "intelliops_knowledge"
     rag_knowledge_dir: str = "/app/knowledge"
     rag_active: bool = True  # false : analyse sans RAG (mesure avec / sans, exploitation)
+    rag_outil_actif: bool = True  # false : pas d'outil de recherche pour le LLM (mesure)
     rag_top_k: int = Field(default=4, ge=1, le=20)
     rag_seuil_cosinus: float = Field(default=0.5, ge=0, le=1)  # provisoire : calibré tâche 4
     # Modèle d'embedding : doit être celui préchargé dans l'image (ARG du Dockerfile)

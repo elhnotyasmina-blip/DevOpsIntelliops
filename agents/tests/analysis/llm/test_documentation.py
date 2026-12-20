@@ -13,8 +13,16 @@ from qdrant_client import QdrantClient
 from app.actions.chargement import charger_actions
 from app.agents.analysis.correlation import Incident
 from app.agents.analysis.llm.documentation import (
+    AUCUN_NOUVEAU_PASSAGE,
+    DOCUMENTATION_INDISPONIBLE,
+    LIMITE_RECHERCHES,
+    MAX_LONGUEUR_QUESTION,
+    OUTIL_RECHERCHE,
+    QUESTION_ABSENTE,
     Documentation,
+    RechercheEnCours,
     creer_documentation,
+    outil_recherche,
     question_recherche,
 )
 from app.agents.analysis.llm.dossier import Dossier, construire_dossier
@@ -176,3 +184,99 @@ def test_chercher_depuis_le_dossier(dossier: Dossier) -> None:
     assert encodeur.questions == [question_recherche(dossier)]
     autre_type = documentation.chercher(replace(dossier, type_incident=IncidentType.PIPELINE))
     assert autre_type.statut is StatutRecherche.AUCUN_PASSAGE_PERTINENT
+
+
+# ---------------------------------------------------------------- outil de recherche
+
+
+def test_l_outil_a_un_seul_parametre_la_question() -> None:
+    fonction = outil_recherche()["function"]
+
+    assert fonction["name"] == OUTIL_RECHERCHE
+    assert list(fonction["parameters"]["properties"]) == ["question"]
+    assert fonction["parameters"]["required"] == ["question"]
+
+
+def test_le_nom_de_l_outil_ne_cache_aucune_action_du_catalogue() -> None:
+    assert OUTIL_RECHERCHE not in {action.id for action in charger_actions().actions}
+
+
+@pytest.fixture
+def indexee() -> Documentation:
+    client, encodeur = QdrantClient(":memory:"), FauxEncodeur()
+    publier_index(client, [lire_fiche(FICHE, charger_actions())], encodeur, "intelliops_knowledge")
+    return Documentation(client, encodeur, "intelliops_knowledge", top_k=2, seuil=0.0)
+
+
+def en_cours(documentation: Documentation, **valeurs: Any) -> RechercheEnCours:
+    reglages: dict[str, Any] = {"type_incident": IncidentType.INFRASTRUCTURE, "max_recherches": 3}
+    reglages.update(valeurs)
+    return RechercheEnCours(documentation, **reglages)
+
+
+@pytest.mark.filterwarnings("ignore:Payload indexes have no effect")
+def test_les_nouveaux_passages_continuent_la_numerotation(indexee: Documentation) -> None:
+    depart = indexee.chercher_question("memory", IncidentType.INFRASTRUCTURE).passages
+    recherche = en_cours(indexee, passages=list(depart))
+
+    contenu = recherche.executer({"question": "container memory limit"})
+
+    assert contenu.startswith("<documentation>\n[D3] ")
+    assert "[D1]" not in contenu
+    assert len(recherche.passages) == 4
+    assert len({(p.fiche_id, p.section) for p in recherche.passages}) == 4
+    assert recherche.recherches == 1
+
+
+@pytest.mark.filterwarnings("ignore:Payload indexes have no effect")
+def test_rien_de_nouveau_aucun_passage_renvoye(indexee: Documentation) -> None:
+    recherche = en_cours(indexee, max_recherches=5)
+    for _ in range(3):  # 5 sections, 2 par recherche : tout est fourni après 3 recherches
+        recherche.executer({"question": "container memory"})
+
+    assert recherche.executer({"question": "container memory"}) == AUCUN_NOUVEAU_PASSAGE
+    assert len(recherche.passages) == 5
+
+
+@pytest.mark.filterwarnings("ignore:Payload indexes have no effect")
+def test_le_filtre_reste_celui_du_code(indexee: Documentation) -> None:
+    """Le LLM ne peut pas changer le type d'incident, même s'il l'écrit dans ses arguments."""
+    recherche = en_cours(indexee, type_incident=IncidentType.PIPELINE)
+
+    contenu = recherche.executer({"question": "memory", "type_incident": "INFRASTRUCTURE"})
+
+    assert contenu == AUCUN_NOUVEAU_PASSAGE  # la fiche OOM n'est pas une fiche PIPELINE
+    assert recherche.passages == []
+
+
+@pytest.mark.filterwarnings("ignore:Payload indexes have no effect")
+def test_question_trop_longue_coupee(indexee: Documentation) -> None:
+    encodeur = indexee.encodeur
+    assert isinstance(encodeur, FauxEncodeur)
+
+    en_cours(indexee).executer({"question": "x" * 2000})
+
+    assert len(encodeur.questions[-1]) == MAX_LONGUEUR_QUESTION
+
+
+@pytest.mark.parametrize("arguments", [{}, {"question": "  "}, {"question": 42}])
+def test_question_absente_ou_invalide(indexee: Documentation, arguments: dict[str, Any]) -> None:
+    recherche = en_cours(indexee)
+
+    assert recherche.executer(arguments) == QUESTION_ABSENTE
+    assert recherche.recherches == 0
+
+
+@pytest.mark.filterwarnings("ignore:Payload indexes have no effect")
+def test_limite_de_recherches(indexee: Documentation) -> None:
+    recherche = en_cours(indexee, max_recherches=1)
+    recherche.executer({"question": "memory"})
+
+    assert recherche.executer({"question": "limit"}) == LIMITE_RECHERCHES
+    assert recherche.recherches == 1
+
+
+def test_documentation_tombee_en_cours_d_analyse() -> None:
+    vide = Documentation(QdrantClient(":memory:"), FauxEncodeur(), "absent", top_k=2, seuil=0.0)
+
+    assert en_cours(vide).executer({"question": "memory"}) == DOCUMENTATION_INDISPONIBLE

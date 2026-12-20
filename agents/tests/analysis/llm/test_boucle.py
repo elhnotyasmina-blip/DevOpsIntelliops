@@ -7,6 +7,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 
 from app.actions.models import CatalogueActions
 from app.agents.analysis.llm.boucle import DEJA_FOURNI, OUTIL_INCONNU, boucle_outils
+from app.agents.analysis.llm.documentation import RechercheEnCours, outil_recherche
 from app.agents.analysis.llm.outils import LecteurSimule, outils_de_lecture
 from app.catalogue.models import IncidentType
 from app.contracts.event import Event
@@ -86,3 +87,65 @@ def test_le_resultat_d_un_outil_est_masque(outils: list[dict[str, Any]], eveneme
     resultat = boucle_outils(modele, DEPART, outils, lecteur, evenement, max_tours=3)
 
     assert FAUX_JETON not in resultat.messages[-1].content
+
+
+# ---------------------------------------------------------------- outil de recherche
+
+
+class FausseRecherche(RechercheEnCours):
+    """Rend un bloc de documentation fixe, sans Qdrant."""
+
+    def __init__(self) -> None:
+        self.recherches = 0
+        self.questions: list[str] = []
+
+    def executer(self, arguments: Any) -> str:
+        self.recherches += 1
+        self.questions.append(arguments["question"])
+        return "<documentation>\n[D1] fiche v1 · Causes\nThe limit is too low.\n</documentation>"
+
+
+def demande_recherche(question: str) -> AIMessage:
+    return AIMessage(
+        content="",
+        tool_calls=[
+            {"name": "rechercher_documentation", "args": {"question": question}, "id": "r-0"}
+        ],
+    )
+
+
+def test_la_documentation_trouvee_n_est_jamais_une_donnee_de_l_incident(
+    outils: list[dict[str, Any]], evenement: Event
+) -> None:
+    """Les logs lus vont dans donnees (preuves possibles) ; la documentation, jamais."""
+    recherche = FausseRecherche()
+    modele = faux_modele(
+        demande_outil("get_job_logs"), demande_recherche("memory limit"), AIMessage("PRÊT")
+    )
+
+    resultat = boucle_outils(
+        modele,
+        DEPART,
+        [*outils, outil_recherche()],
+        LecteurSimule({"get_job_logs": LOGS}),
+        evenement,
+        max_tours=3,
+        recherche=recherche,
+    )
+
+    assert recherche.questions == ["memory limit"]
+    assert resultat.recherches == 1
+    assert resultat.appels == 1  # la lecture des logs seulement
+    assert len(resultat.donnees) == 1 and LOGS in resultat.donnees[0]
+    assert "<documentation>" in str(resultat.messages[-1].content)
+
+
+def test_outil_de_recherche_sans_recherche_en_cours_refuse(evenement: Event) -> None:
+    modele = faux_modele(demande_recherche("memory"), AIMessage("PRÊT"))
+
+    resultat = boucle_outils(
+        modele, DEPART, [outil_recherche()], LecteurSimule(), evenement, max_tours=3
+    )
+
+    assert resultat.messages[-1].content == OUTIL_INCONNU
+    assert resultat.recherches == 0

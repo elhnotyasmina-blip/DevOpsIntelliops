@@ -92,10 +92,13 @@ def libelle_passage(passage: Passage) -> str:
     return f"{passage.fiche_id} v{passage.version} · {passage.section}"
 
 
-def message_documentation(passages: Sequence[Passage]) -> HumanMessage:
-    """Les passages retrouvés entre balises <documentation>, chacun avec son identifiant."""
+def message_documentation(passages: Sequence[Passage], premier_rang: int = 1) -> HumanMessage:
+    """Les passages retrouvés entre balises <documentation>, chacun avec son identifiant.
+
+    premier_rang : les passages trouvés par l'outil continuent la numérotation (D3, D4...).
+    """
     lignes = ["<documentation>"]
-    for rang, passage in enumerate(passages, start=1):
+    for rang, passage in enumerate(passages, start=premier_rang):
         entete = escape(libelle_passage(passage), quote=False)
         lignes.append(f"[{identifiant_passage(rang)}] {entete}")
         lignes.append(escape(passage.texte, quote=False))
