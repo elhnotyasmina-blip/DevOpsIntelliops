@@ -1,0 +1,2 @@
+# Reglages de Trivy, lus automatiquement depuis la racine (GitLab CI et GitHub Actions)
+ignorefile: .trivyignore.yaml
