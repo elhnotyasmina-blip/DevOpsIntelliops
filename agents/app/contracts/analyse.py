@@ -56,6 +56,16 @@ class Change(StrEnum):
     APPROVAL = "APPROVAL"
 
 
+class RagStatus(StrEnum):
+    """Ce que la documentation (RAG) a apporté à l'analyse."""
+
+    USED = "USED"  # au moins un passage cité par le LLM (voir rag_sources)
+    NOT_USED = "NOT_USED"  # des passages trouvés, aucun cité (ou le LLM a échoué)
+    NONE_RELEVANT = "NONE_RELEVANT"  # aucune fiche pertinente : lacune documentaire
+    UNAVAILABLE = "UNAVAILABLE"  # RAG en panne ou désactivé
+    NOT_CONSULTED = "NOT_CONSULTED"  # analyse par une règle, sans LLM : pas de recherche
+
+
 class _Strict(BaseModel):
     """Base des modèles produits par l'Agent 2 : champ inconnu refusé, objet non modifiable."""
 
@@ -119,7 +129,7 @@ class Analyse(_Strict):
     """Analyse versionnée d'un incident : un message complet, jamais modifié après envoi."""
 
     # Identité et traçabilité
-    schema_version: Literal["1.0"]
+    schema_version: Literal["1.1"]  # 1.1 : ajout de rag_status
     incident_id: UUID
     version: int = Field(ge=1)
     created_at: AwareDatetime
@@ -151,6 +161,7 @@ class Analyse(_Strict):
     # Idée du LLM hors catalogue : texte à lire, jamais une action (ni approuvable, ni exécutable)
     unverified_suggestion: str | None = Field(default=None, max_length=200)
     rag_sources: tuple[RagSource, ...] = ()
+    rag_status: RagStatus
     llm_meta: LlmMeta | None = None
     changes_from_previous: tuple[Change, ...] | None = None
 
@@ -197,6 +208,14 @@ class Analyse(_Strict):
                 raise ValueError(
                     "une analyse preliminary ne propose aucune action soumise à approbation"
                 )
+        return self
+
+    @model_validator(mode="after")
+    def verifier_documentation(self) -> "Analyse":
+        if (self.rag_status is RagStatus.USED) != bool(self.rag_sources):
+            raise ValueError("rag_status USED si et seulement si rag_sources n'est pas vide")
+        if (self.rag_status is RagStatus.NOT_CONSULTED) != (self.llm_meta is None):
+            raise ValueError("rag_status NOT_CONSULTED si et seulement si aucun LLM n'a été appelé")
         return self
 
     @model_validator(mode="after")

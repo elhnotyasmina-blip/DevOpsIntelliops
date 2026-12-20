@@ -20,6 +20,7 @@ from app.contracts.analyse import (
     Criticality,
     Method,
     RagSource,
+    RagStatus,
     RecommendedAction,
 )
 from app.contracts.event import Environment, Event
@@ -250,3 +251,56 @@ def test_echec_du_llm_aucune_source(evenement: Event, incident: Incident) -> Non
     echec = ResultatLLM(None, 1, ECHEC_FOURNISSEUR, 0, False, RECHERCHE)
 
     assert construire(evenement, incident, echec).rag_sources == ()
+
+
+# ---------------------------------------------------------------- statut de la documentation
+
+LACUNE = ResultatRecherche(StatutRecherche.AUCUN_PASSAGE_PERTINENT)
+PANNE = ResultatRecherche(StatutRecherche.DOCUMENTATION_INDISPONIBLE)
+
+
+@pytest.mark.parametrize(
+    ("resultat", "attendu"),
+    [
+        # cité : la documentation a servi
+        (
+            replace(
+                reussi(verifie(sources=("D1",))),
+                recherche=RECHERCHE,
+                passages_fournis=RECHERCHE.passages,
+            ),
+            RagStatus.USED,
+        ),
+        # trouvée, pas citée
+        (
+            replace(reussi(verifie()), recherche=RECHERCHE, passages_fournis=RECHERCHE.passages),
+            RagStatus.NOT_USED,
+        ),
+        # trouvée, mais le LLM a échoué : rien de son analyse n'est gardé
+        (
+            ResultatLLM(None, 1, ECHEC_FOURNISSEUR, 0, False, RECHERCHE, RECHERCHE.passages),
+            RagStatus.NOT_USED,
+        ),
+        # rien de pertinent, ni par la recherche automatique ni par l'outil : lacune
+        (replace(reussi(verifie()), recherche=LACUNE), RagStatus.NONE_RELEVANT),
+        # rien au départ, mais l'outil a trouvé un passage, que le LLM cite
+        (
+            replace(
+                reussi(verifie(sources=("D1",))),
+                recherche=LACUNE,
+                passages_fournis=RECHERCHE.passages[:1],
+            ),
+            RagStatus.USED,
+        ),
+        # RAG en panne, ou désactivé
+        (replace(reussi(verifie()), recherche=PANNE), RagStatus.UNAVAILABLE),
+        (reussi(verifie()), RagStatus.UNAVAILABLE),
+    ],
+)
+def test_statut_de_la_documentation(
+    evenement: Event, incident: Incident, resultat: ResultatLLM, attendu: RagStatus
+) -> None:
+    analyse = construire(evenement, incident, resultat)
+
+    assert analyse.rag_status is attendu
+    assert analyse.schema_version == "1.1"

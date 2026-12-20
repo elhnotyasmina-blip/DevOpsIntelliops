@@ -20,6 +20,7 @@ from ...contracts.analyse import (
     LlmMeta,
     Method,
     RagSource,
+    RagStatus,
     RecommendedAction,
     Stats,
 )
@@ -28,6 +29,7 @@ from .analyse_regle import MAX_COMPOSANTS, titre
 from .correlation import Incident
 from .llm.prompt import identifiant_passage, libelle_passage
 from .llm.service import ResultatLLM
+from .rag.recherche import StatutRecherche
 
 LIBELLES_STATUT: dict[AnalysisStatus, str] = {
     AnalysisStatus.COMPLETE: "Analyse par le LLM terminée.",
@@ -67,6 +69,18 @@ def sources_rag(resultat: ResultatLLM) -> tuple[RagSource, ...]:
         for identifiant in resultat.diagnostic.sources
         if (passage := par_identifiant.get(identifiant)) is not None
     )
+
+
+def statut_documentation(resultat: ResultatLLM, sources: tuple[RagSource, ...]) -> RagStatus:
+    """Ce que la documentation a apporté : cités, trouvés sans être cités, rien, ou panne."""
+    if sources:
+        return RagStatus.USED
+    recherche = resultat.recherche
+    if recherche is None or recherche.statut is StatutRecherche.DOCUMENTATION_INDISPONIBLE:
+        return RagStatus.UNAVAILABLE
+    if not resultat.passages_fournis:  # ni la recherche automatique ni l'outil n'ont trouvé
+        return RagStatus.NONE_RELEVANT
+    return RagStatus.NOT_USED
 
 
 def construire_analyse_llm(
@@ -118,8 +132,9 @@ def construire_analyse_llm(
     )
 
     version = precedente.version + 1 if precedente else 1
+    sources = sources_rag(resultat)
     return Analyse(
-        schema_version="1.0",
+        schema_version="1.1",
         incident_id=incident.id,
         version=version,
         created_at=maintenant,
@@ -144,7 +159,8 @@ def construire_analyse_llm(
         confidence=confiance,
         human_review_required=revue,
         recommended_action=action,
-        rag_sources=sources_rag(resultat),
+        rag_sources=sources,
+        rag_status=statut_documentation(resultat, sources),
         unverified_suggestion=diagnostic.lacune if diagnostic else None,
         llm_meta=meta,
         changes_from_previous=changements(precedente, criticite, action) if precedente else None,

@@ -12,7 +12,7 @@ from app.agents.analysis.classification.moteur import ResultatClassification
 from app.agents.analysis.classification.routage import Route
 from app.agents.analysis.correlation import Incident
 from app.catalogue.models import Catalogue, IncidentType
-from app.contracts.analyse import Analyse, AnalysisStatus, Criticality, Method
+from app.contracts.analyse import Analyse, AnalysisStatus, Criticality, Method, RagStatus
 from app.contracts.event import Event
 
 MAINTENANT = datetime(2026, 11, 20, 10, 16, tzinfo=UTC)
@@ -280,3 +280,13 @@ def test_preliminaire_annonce_la_suite(
     assert analyse is not None
     assert analyse.summary.endswith(SUITE_LLM)
     assert SANS_REGLE not in analyse.summary
+
+
+def test_une_analyse_par_regle_ne_consulte_pas_la_documentation(
+    evenement: Event, incident: Incident, catalogue: Catalogue
+) -> None:
+    analyse = analyser(evenement, incident, catalogue, resultat_=resultat(), route=Route.REGLE)
+
+    assert analyse is not None
+    assert analyse.rag_status is RagStatus.NOT_CONSULTED
+    assert analyse.schema_version == "1.1"

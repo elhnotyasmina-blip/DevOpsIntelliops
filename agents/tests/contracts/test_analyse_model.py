@@ -40,6 +40,7 @@ def test_analyse_finale_llm_valide(analyse_valide: dict[str, Any]) -> None:
             "llm_meta": LLM_META,
             "recommended_action": ACTION_SENSIBLE,
             "human_review_required": False,
+            "rag_status": "NOT_USED",
             "changes_from_previous": ["ACTION", "APPROVAL"],
         }
     )
@@ -57,6 +58,7 @@ def test_analyse_degradee_garde_la_trace_du_llm(analyse_valide: dict[str, Any]) 
             "human_review_required": True,
             "llm_meta": LLM_META | {"attempts": 2, "failure_cause": "timeout"},
             "changes_from_previous": [],
+            "rag_status": "UNAVAILABLE",
         }
     )
 
@@ -147,6 +149,13 @@ def test_champ_inconnu_refuse(analyse_valide: dict[str, Any]) -> None:
         ({"version": 2, "analysis_status": "COMPLETE"}, "changes_from_previous est obligatoire"),
         # Événements
         ({"event_ids": DEUX_EVENEMENTS}, "plus d'event_ids que d'événements"),
+        # Documentation (RAG)
+        ({"rag_status": "USED"}, "USED si et seulement si rag_sources"),
+        (
+            {"rag_sources": [{"document": "conteneur_oom v1 · Remediations", "score": 0.8}]},
+            "USED si et seulement si rag_sources",
+        ),
+        ({"rag_status": "NONE_RELEVANT"}, "NOT_CONSULTED si et seulement si aucun LLM"),
     ],
 )
 def test_analyse_incoherente_refusee(

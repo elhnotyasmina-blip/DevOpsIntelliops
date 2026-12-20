@@ -158,6 +158,18 @@
       "title": "RagSource",
       "type": "object"
     },
+    "RagStatus": {
+      "description": "Ce que la documentation (RAG) a apporté à l'analyse.",
+      "enum": [
+        "USED",
+        "NOT_USED",
+        "NONE_RELEVANT",
+        "UNAVAILABLE",
+        "NOT_CONSULTED"
+      ],
+      "title": "RagStatus",
+      "type": "string"
+    },
     "RecommendedAction": {
       "additionalProperties": false,
       "description": "Action proposée, prise dans le catalogue fermé. Proposée ne veut pas dire exécutée.",
@@ -370,6 +382,9 @@
       "title": "Rag Sources",
       "type": "array"
     },
+    "rag_status": {
+      "$ref": "#/$defs/RagStatus"
+    },
     "recommended_action": {
       "anyOf": [
         {
@@ -382,7 +397,7 @@
       "default": null
     },
     "schema_version": {
-      "const": "1.0",
+      "const": "1.1",
       "title": "Schema Version",
       "type": "string"
     },
@@ -450,7 +465,8 @@
     "analysis_status",
     "method",
     "summary",
-    "human_review_required"
+    "human_review_required",
+    "rag_status"
   ],
   "title": "Analyse",
   "type": "object"

@@ -11,6 +11,7 @@ from ...contracts.analyse import (
     Criticality,
     CriticalityReason,
     Method,
+    RagStatus,
     RecommendedAction,
     Stats,
 )
@@ -136,7 +137,7 @@ def construire_analyse_regle(
 
     composants = tuple(sorted(incident.composants))[:MAX_COMPOSANTS]
     return Analyse(
-        schema_version="1.0",
+        schema_version="1.1",
         incident_id=incident.id,
         version=1,
         created_at=maintenant,
@@ -163,4 +164,5 @@ def construire_analyse_regle(
         confidence=resultat.diagnostic.confiance if resultat is not None else None,
         human_review_required=False,
         recommended_action=action,
+        rag_status=RagStatus.NOT_CONSULTED,
     )
