@@ -2,7 +2,7 @@
 
 import os
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Barrier
 from unittest.mock import MagicMock, Mock
@@ -10,12 +10,13 @@ from uuid import uuid4
 
 import psycopg
 import pytest
-from psycopg.conninfo import conninfo_to_dict
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.types.json import Jsonb
 
 from app.agents.notification.history_contracts import NotificationHistory
 from app.agents.notification.outbox_contracts import (
     OutboxConflictError,
+    OutboxErrorCode,
     OutboxStatus,
 )
 from app.agents.notification.outbox_repository import (
@@ -91,8 +92,15 @@ def history():
 
 
 @pytest.fixture
-def repository(database_dsn, history):
-    """Nettoie uniquement le message créé par chaque test."""
+def test_message_ids(history):
+    """Identifiants des messages appartenant au test courant."""
+
+    return [history.id]
+
+
+@pytest.fixture
+def repository(database_dsn, test_message_ids):
+    """Nettoie uniquement les messages créés par le test."""
 
     repo = PostgresOutboxRepository(database_dsn)
 
@@ -103,13 +111,34 @@ def repository(database_dsn, history):
             database_dsn,
             connect_timeout=5,
         ) as connection:
-            connection.execute(
-                """
-                DELETE FROM agents.notification_outbox
-                WHERE id = %s
-                """,
-                (history.id,),
-            )
+            for message_id in test_message_ids:
+                connection.execute(
+                    """
+                    DELETE FROM agents.notification_outbox
+                    WHERE id = %s
+                    """,
+                    (message_id,),
+                )
+
+
+@pytest.fixture
+def claim_repository(repository, database_dsn):
+    """Garantit une file de test vide avant les réservations."""
+
+    with psycopg.connect(database_dsn) as connection:
+        result = connection.execute(
+            """
+            SELECT COUNT(*)
+            FROM agents.notification_outbox
+            """
+        ).fetchone()
+
+    if result != (0,):
+        pytest.fail(
+            "L'Outbox de test doit être vide avant un test de claim."
+        )
+
+    return repository
 
 
 # =========================================================
@@ -268,8 +297,6 @@ def test_invalid_persisted_payload_is_rejected(
     database_dsn,
     history,
 ):
-    # Simule une ligne insérée sans passer par le Repository.
-    # SQL valide son UUID, mais le Message F reste incomplet.
     with psycopg.connect(database_dsn) as connection:
         connection.execute(
             """
@@ -327,7 +354,7 @@ def test_invalid_message_id_is_rejected():
 
 @pytest.mark.parametrize(
     "operation",
-    ["enqueue", "get_record"],
+    ["enqueue", "get_record", "claim"],
 )
 def test_database_error_is_sanitized(
     monkeypatch,
@@ -353,8 +380,10 @@ def test_database_error_is_sanitized(
     with pytest.raises(OutboxRepositoryError) as exc:
         if operation == "enqueue":
             repository.enqueue(history)
-        else:
+        elif operation == "get_record":
             repository.get_record(history.id)
+        else:
+            repository.claim()
 
     assert "PRIVATE_DATABASE_ERROR" not in str(exc.value)
 
@@ -431,3 +460,495 @@ def test_enqueue_fails_after_unresolved_conflicts(
         repository.enqueue(history)
 
     assert connection.execute.call_count == 6
+
+
+# =========================================================
+# 9. Réservation d'un message
+# =========================================================
+
+
+def test_claim_empty_outbox(claim_repository):
+    assert claim_repository.claim() is None
+
+
+def test_claim_pending_message(claim_repository, history):
+    claim_repository.enqueue(history)
+
+    claimed = claim_repository.claim()
+
+    assert claimed is not None
+    assert claimed.id == history.id
+    assert claimed.status == OutboxStatus.PROCESSING
+    assert claimed.attempts == 1
+    assert claimed.lock_token is not None
+    assert claimed.locked_until is not None
+
+    assert claimed.payload == history
+    assert claimed.payload.attempts == 2
+
+    assert claim_repository.get_record(history.id) == claimed
+
+
+def test_claim_custom_lease_duration(
+    claim_repository,
+    history,
+):
+    claim_repository.enqueue(history)
+
+    claimed = claim_repository.claim(
+        lease_seconds=120,
+    )
+
+    assert claimed is not None
+    assert claimed.locked_until is not None
+
+    assert (
+        claimed.locked_until - claimed.updated_at
+        == timedelta(seconds=120)
+    )
+
+
+def test_claim_does_not_reserve_active_lock(
+    claim_repository,
+    history,
+):
+    claim_repository.enqueue(history)
+
+    first = claim_repository.claim()
+
+    assert first is not None
+
+    second = claim_repository.claim()
+
+    assert second is None
+
+    stored = claim_repository.get_record(history.id)
+
+    assert stored == first
+
+
+# =========================================================
+# 10. Récupération d'un verrou expiré
+# =========================================================
+
+
+def test_claim_recovers_expired_lock(
+    claim_repository,
+    database_dsn,
+    history,
+):
+    claim_repository.enqueue(history)
+
+    first = claim_repository.claim()
+
+    assert first is not None
+
+    with psycopg.connect(database_dsn) as connection:
+        connection.execute(
+            """
+            UPDATE agents.notification_outbox
+            SET locked_until = NOW() - INTERVAL '1 second'
+            WHERE id = %s
+            """,
+            (history.id,),
+        )
+
+    recovered = claim_repository.claim()
+
+    assert recovered is not None
+    assert recovered.id == history.id
+
+    assert recovered.status == OutboxStatus.PROCESSING
+    assert recovered.attempts == 2
+    assert recovered.lock_token != first.lock_token
+    assert recovered.payload == first.payload
+    assert recovered.locked_until is not None
+
+
+# =========================================================
+# 11. Gestion des messages en RETRY
+# =========================================================
+
+
+def test_claim_due_retry(
+    claim_repository,
+    database_dsn,
+    history,
+):
+    claim_repository.enqueue(history)
+
+    with psycopg.connect(database_dsn) as connection:
+        connection.execute(
+            """
+            UPDATE agents.notification_outbox
+            SET
+                status = 'RETRY',
+                attempts = 1,
+                last_error = 'BACKEND_UNAVAILABLE',
+                last_http_status = 503,
+                available_at = NOW() - INTERVAL '1 second'
+            WHERE id = %s
+            """,
+            (history.id,),
+        )
+
+    claimed = claim_repository.claim()
+
+    assert claimed is not None
+    assert claimed.status == OutboxStatus.PROCESSING
+    assert claimed.attempts == 2
+    assert claimed.payload == history
+
+    assert (
+        claimed.last_error
+        == OutboxErrorCode.BACKEND_UNAVAILABLE
+    )
+    assert claimed.last_http_status == 503
+
+
+def test_claim_does_not_take_future_retry(
+    claim_repository,
+    database_dsn,
+    history,
+):
+    claim_repository.enqueue(history)
+
+    with psycopg.connect(database_dsn) as connection:
+        connection.execute(
+            """
+            UPDATE agents.notification_outbox
+            SET
+                status = 'RETRY',
+                attempts = 1,
+                last_error = 'NETWORK_ERROR',
+                available_at = NOW() + INTERVAL '1 hour'
+            WHERE id = %s
+            """,
+            (history.id,),
+        )
+
+    assert claim_repository.claim() is None
+
+    record = claim_repository.get_record(history.id)
+
+    assert record is not None
+    assert record.status == OutboxStatus.RETRY
+    assert record.attempts == 1
+
+
+# =========================================================
+# 12. Messages rejetés et bloqués
+# =========================================================
+
+
+@pytest.mark.parametrize(
+    ("status", "error_code"),
+    [
+        ("REJECTED", "VALIDATION_ERROR"),
+        ("BLOCKED", "AUTHENTICATION_ERROR"),
+    ],
+)
+def test_claim_ignores_terminal_outbox_states(
+    claim_repository,
+    database_dsn,
+    history,
+    status,
+    error_code,
+):
+    claim_repository.enqueue(history)
+
+    with psycopg.connect(database_dsn) as connection:
+        connection.execute(
+            """
+            UPDATE agents.notification_outbox
+            SET
+                status = %s,
+                attempts = 1,
+                last_error = %s
+            WHERE id = %s
+            """,
+            (
+                status,
+                error_code,
+                history.id,
+            ),
+        )
+
+    assert claim_repository.claim() is None
+
+    record = claim_repository.get_record(history.id)
+
+    assert record is not None
+    assert record.status.value == status
+
+
+# =========================================================
+# 13. Ordre de réservation
+# =========================================================
+
+
+def test_claim_takes_oldest_available_message(
+    claim_repository,
+    database_dsn,
+    history,
+    test_message_ids,
+):
+    second_history = history.model_copy(
+        update={"id": uuid4()},
+    )
+
+    test_message_ids.append(second_history.id)
+
+    claim_repository.enqueue(history)
+    claim_repository.enqueue(second_history)
+
+    with psycopg.connect(database_dsn) as connection:
+        connection.execute(
+            """
+            UPDATE agents.notification_outbox
+            SET available_at = NOW() - INTERVAL '1 hour'
+            WHERE id = %s
+            """,
+            (second_history.id,),
+        )
+
+    first = claim_repository.claim()
+
+    assert first is not None
+    assert first.id == second_history.id
+
+    second = claim_repository.claim()
+
+    assert second is not None
+    assert second.id == history.id
+
+
+# =========================================================
+# 14. Réservations concurrentes
+# =========================================================
+
+
+def test_concurrent_claim_only_one_worker(
+    claim_repository,
+    history,
+):
+    claim_repository.enqueue(history)
+
+    barrier = Barrier(4)
+
+    def claim_message():
+        barrier.wait(timeout=10)
+        return claim_repository.claim()
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        futures = [
+            executor.submit(claim_message)
+            for _ in range(4)
+        ]
+
+        results = [
+            future.result(timeout=20)
+            for future in futures
+        ]
+
+    claimed = [
+        result
+        for result in results
+        if result is not None
+    ]
+
+    assert len(claimed) == 1
+    assert claimed[0].id == history.id
+    assert claimed[0].attempts == 1
+
+
+def test_concurrent_workers_claim_distinct_messages(
+    claim_repository,
+    history,
+    test_message_ids,
+):
+    messages = [history]
+
+    for _ in range(3):
+        message = history.model_copy(
+            update={"id": uuid4()},
+        )
+
+        messages.append(message)
+        test_message_ids.append(message.id)
+
+    for message in messages:
+        claim_repository.enqueue(message)
+
+    barrier = Barrier(4)
+
+    def claim_message():
+        barrier.wait(timeout=10)
+        return claim_repository.claim()
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        futures = [
+            executor.submit(claim_message)
+            for _ in range(4)
+        ]
+
+        results = [
+            future.result(timeout=20)
+            for future in futures
+        ]
+
+    claimed = [
+        result
+        for result in results
+        if result is not None
+    ]
+
+    assert len(claimed) == 4
+
+    assert {
+        record.id for record in claimed
+    } == {
+        message.id for message in messages
+    }
+
+    assert all(
+        record.attempts == 1
+        for record in claimed
+    )
+
+    assert len({
+        record.lock_token
+        for record in claimed
+    }) == 4
+
+
+# =========================================================
+# 15. Vérification réelle de SKIP LOCKED
+# =========================================================
+
+
+def test_claim_skips_database_locked_row(
+    claim_repository,
+    database_dsn,
+    history,
+    test_message_ids,
+):
+    second_history = history.model_copy(
+        update={"id": uuid4()},
+    )
+
+    test_message_ids.append(second_history.id)
+
+    claim_repository.enqueue(history)
+    claim_repository.enqueue(second_history)
+
+    # Le premier message est prioritaire.
+    with psycopg.connect(database_dsn) as connection:
+        connection.execute(
+            """
+            UPDATE agents.notification_outbox
+            SET available_at = NOW() - INTERVAL '1 hour'
+            WHERE id = %s
+            """,
+            (history.id,),
+        )
+
+    # Limite la durée d'attente en cas de régression du verrouillage.
+    timeout_dsn = make_conninfo(
+        database_dsn,
+        options="-c statement_timeout=3000",
+    )
+
+    second_repository = PostgresOutboxRepository(
+        timeout_dsn,
+    )
+
+    with psycopg.connect(database_dsn) as connection:
+        connection.execute(
+            """
+            SELECT id
+            FROM agents.notification_outbox
+            WHERE id = %s
+            FOR UPDATE
+            """,
+            (history.id,),
+        ).fetchone()
+
+        claimed = second_repository.claim()
+
+        assert claimed is not None
+        assert claimed.id == second_history.id
+
+
+# =========================================================
+# 16. Validation de la durée du verrou
+# =========================================================
+
+
+@pytest.mark.parametrize(
+    "lease_seconds",
+    [0, -1, 3601, True, 1.5, "60"],
+)
+def test_invalid_lease_duration(lease_seconds):
+    repository = PostgresOutboxRepository(
+        "postgresql://127.0.0.1/unused",
+    )
+
+    with pytest.raises(ValueError):
+        repository.claim(
+            lease_seconds=lease_seconds,
+        )
+
+
+# =========================================================
+# 17. Annulation de réservation invalide
+# =========================================================
+
+
+def test_claim_invalid_payload_rolls_back(
+    claim_repository,
+    database_dsn,
+    history,
+):
+    with psycopg.connect(database_dsn) as connection:
+        connection.execute(
+            """
+            INSERT INTO agents.notification_outbox (
+                id,
+                payload
+            )
+            VALUES (%s, %s)
+            """,
+            (
+                history.id,
+                Jsonb({"id": str(history.id)}),
+            ),
+        )
+
+    with pytest.raises(
+        OutboxRepositoryError,
+        match="Message Outbox réservé invalide",
+    ):
+        claim_repository.claim()
+
+    # La transaction doit avoir été annulée.
+    with psycopg.connect(database_dsn) as connection:
+        result = connection.execute(
+            """
+            SELECT
+                status,
+                attempts,
+                lock_token,
+                locked_until
+            FROM agents.notification_outbox
+            WHERE id = %s
+            """,
+            (history.id,),
+        ).fetchone()
+
+    assert result == (
+        "PENDING",
+        0,
+        None,
+        None,
+    )

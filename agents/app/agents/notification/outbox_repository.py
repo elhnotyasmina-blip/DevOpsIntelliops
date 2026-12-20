@@ -1,6 +1,6 @@
 """Repository PostgreSQL de l'Outbox Notification."""
 
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import psycopg
 from psycopg.rows import dict_row
@@ -172,4 +172,99 @@ class PostgresOutboxRepository:
         except psycopg.Error:
             raise OutboxRepositoryError(
                 "Impossible de consulter l'Outbox."
+            ) from None
+
+    def claim(
+        self,
+        *,
+        lease_seconds: int = 60,
+    ) -> OutboxRecord | None:
+        """Réserve un message disponible pour un worker."""
+
+        if (
+            not isinstance(lease_seconds, int)
+            or isinstance(lease_seconds, bool)
+            or not 1 <= lease_seconds <= 3600
+        ):
+            raise ValueError(
+                "La durée du verrou doit être entre 1 et 3600 secondes."
+            )
+
+        lock_token = uuid4()
+
+        try:
+            with psycopg.connect(
+                self._dsn.get_secret_value(),
+                connect_timeout=5,
+                row_factory=dict_row,
+            ) as connection:
+
+                cursor = connection.execute(
+                    """
+                    WITH candidate AS (
+                        SELECT id
+                        FROM agents.notification_outbox
+                        WHERE (
+                            status IN ('PENDING', 'RETRY')
+                            AND available_at <= NOW()
+                        )
+                        OR (
+                            status = 'PROCESSING'
+                            AND locked_until <= NOW()
+                        )
+                        ORDER BY
+                            CASE
+                                WHEN status = 'PROCESSING'
+                                THEN locked_until
+                                ELSE available_at
+                            END,
+                            created_at,
+                            id
+                        LIMIT 1
+                        FOR UPDATE SKIP LOCKED
+                    )
+                    UPDATE agents.notification_outbox AS outbox
+                    SET
+                        status = 'PROCESSING',
+                        attempts = outbox.attempts + 1,
+                        locked_until = NOW()
+                            + (%s * INTERVAL '1 second'),
+                        lock_token = %s,
+                        updated_at = NOW()
+                    FROM candidate
+                    WHERE outbox.id = candidate.id
+                    RETURNING
+                        outbox.id,
+                        outbox.payload,
+                        outbox.status,
+                        outbox.attempts,
+                        outbox.created_at,
+                        outbox.available_at,
+                        outbox.updated_at,
+                        outbox.locked_until,
+                        outbox.lock_token,
+                        outbox.last_error,
+                        outbox.last_http_status
+                    """,
+                    (
+                        lease_seconds,
+                        lock_token,
+                    ),
+                )
+
+                row = cursor.fetchone()
+
+                if row is None:
+                    return None
+
+                return OutboxRecord.model_validate(row)
+
+        except ValidationError:
+            raise OutboxRepositoryError(
+                "Message Outbox réservé invalide."
+            ) from None
+
+        except psycopg.Error:
+            raise OutboxRepositoryError(
+                "Impossible de réserver un message Outbox."
             ) from None
