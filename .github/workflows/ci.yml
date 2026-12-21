@@ -39,6 +39,8 @@ jobs:
       backend_test: ${{ steps.plan.outputs.backend_test }}
       frontend: ${{ steps.plan.outputs.frontend }}
       agents: ${{ steps.plan.outputs.agents }}
+      postgres: ${{ steps.plan.outputs.postgres }}
+      edge: ${{ steps.plan.outputs.edge }}
       audit_backend: ${{ steps.plan.outputs.audit_backend }}
       audit_frontend: ${{ steps.plan.outputs.audit_frontend }}
       audit_agents: ${{ steps.plan.outputs.audit_agents }}
@@ -70,7 +72,7 @@ jobs:
 
           echo "ref=$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
-          KEYS="backend backend_test frontend agents audit_backend audit_frontend audit_agents compose shell database api iac"
+          KEYS="backend backend_test frontend agents postgres edge audit_backend audit_frontend audit_agents compose shell database api iac"
 
           if [ "$SONAR_ONLY" = "true" ]; then
             for KEY in $KEYS; do
@@ -174,6 +176,19 @@ jobs:
       publish: ${{ needs.prepare.outputs.publish == 'true' }}
       publish_tag: ${{ needs.prepare.outputs.publish_tag }}
 
+  postgres:
+    if: needs.prepare.outputs.postgres == 'true'
+    needs: [prepare, gitleaks]
+    uses: ./.github/workflows/production.yml
+    secrets:
+      REGISTRY_PUBLISH_USER: ${{ secrets.REGISTRY_PUBLISH_USER }}
+      REGISTRY_PUBLISH_PASSWORD: ${{ secrets.REGISTRY_PUBLISH_PASSWORD }}
+    with:
+      component: postgres
+      ref: ${{ needs.prepare.outputs.ref }}
+      publish: ${{ needs.prepare.outputs.publish == 'true' }}
+      publish_tag: ${{ needs.prepare.outputs.publish_tag }}
+
   infrastructure:
     needs: prepare
     uses: ./.github/workflows/infra.yml
@@ -184,6 +199,7 @@ jobs:
       run_database: ${{ needs.prepare.outputs.database == 'true' }}
       run_api: ${{ needs.prepare.outputs.api == 'true' }}
       run_iac: ${{ needs.prepare.outputs.iac == 'true' }}
+      run_edge: ${{ needs.prepare.outputs.edge == 'true' }}
 
   gitleaks:
     needs: prepare
