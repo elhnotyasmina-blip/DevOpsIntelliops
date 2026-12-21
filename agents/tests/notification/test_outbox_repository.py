@@ -1540,3 +1540,228 @@ def test_reject_block_database_error_is_sanitized(monkeypatch, operation):
 def test_outbox_retry_delay_rejects_invalid_attempt_types(attempts):
     with pytest.raises(ValueError):
         compute_outbox_retry_delay(attempts)
+# ============================================================
+# COMPTAGE DES MESSAGES OUTBOX EN ATTENTE
+# ============================================================
+
+
+def test_count_pending_empty_outbox(claim_repository):
+    assert claim_repository.count_pending() == 0
+
+
+@pytest.mark.parametrize(
+    ("status", "expected_count"),
+    [
+        (OutboxStatus.PENDING, 1),
+        (OutboxStatus.PROCESSING, 1),
+        (OutboxStatus.RETRY, 1),
+        (OutboxStatus.REJECTED, 0),
+        (OutboxStatus.BLOCKED, 0),
+    ],
+)
+def test_count_pending_by_status(
+    claim_repository,
+    history,
+    status,
+    expected_count,
+):
+    claim_repository.enqueue(history)
+
+    if status != OutboxStatus.PENDING:
+        claimed = claim_repository.claim()
+
+        assert claimed is not None
+        assert claimed.lock_token is not None
+
+        if status == OutboxStatus.RETRY:
+            assert claim_repository.schedule_retry(
+                claimed.id,
+                claimed.lock_token,
+                error_code=OutboxErrorCode.NETWORK_ERROR,
+            )
+
+        elif status == OutboxStatus.REJECTED:
+            assert claim_repository.reject(
+                claimed.id,
+                claimed.lock_token,
+                error_code=OutboxErrorCode.VALIDATION_ERROR,
+                http_status=422,
+            )
+
+        elif status == OutboxStatus.BLOCKED:
+            assert claim_repository.block(
+                claimed.id,
+                claimed.lock_token,
+                error_code=OutboxErrorCode.AUTHENTICATION_ERROR,
+                http_status=401,
+            )
+
+    saved = claim_repository.get_record(history.id)
+
+    assert saved is not None
+
+    assert saved.status == status
+
+    assert (
+        claim_repository.count_pending()
+        == expected_count
+    )
+
+
+def test_count_pending_multiple_messages(
+    claim_repository,
+    history,
+    test_message_ids,
+):
+    second = history.model_copy(
+        update={
+            "id": uuid4(),
+            "incident_id": uuid4(),
+        }
+    )
+
+    test_message_ids.append(second.id)
+
+    claim_repository.enqueue(history)
+
+    claim_repository.enqueue(second)
+
+    assert claim_repository.count_pending() == 2
+
+    claimed = claim_repository.claim()
+
+    assert claimed is not None
+
+    assert claimed.lock_token is not None
+
+    # Un message en cours de traitement reste comptabilisé.
+    assert claim_repository.count_pending() == 2
+
+    assert claim_repository.acknowledge(
+        claimed.id,
+        claimed.lock_token,
+        http_status=201,
+    )
+
+    assert claim_repository.count_pending() == 1
+
+
+def test_count_pending_includes_future_retry(
+    claim_repository,
+    database_dsn,
+    history,
+):
+    claim_repository.enqueue(history)
+
+    claimed = claim_repository.claim()
+
+    assert claimed is not None
+
+    assert claimed.lock_token is not None
+
+    assert claim_repository.schedule_retry(
+        claimed.id,
+        claimed.lock_token,
+        error_code=OutboxErrorCode.NETWORK_ERROR,
+    )
+
+    with psycopg.connect(
+        database_dsn,
+        connect_timeout=5,
+    ) as connection:
+
+        connection.execute(
+            """
+            UPDATE agents.notification_outbox
+            SET available_at = clock_timestamp()
+                + INTERVAL '1 hour'
+            WHERE id = %s
+            """,
+            (history.id,),
+        )
+
+    assert claim_repository.claim() is None
+
+    assert claim_repository.count_pending() == 1
+
+
+def test_count_pending_includes_expired_lease(
+    claim_repository,
+    database_dsn,
+    history,
+):
+    claim_repository.enqueue(history)
+
+    claimed = claim_repository.claim()
+
+    assert claimed is not None
+
+    with psycopg.connect(
+        database_dsn,
+        connect_timeout=5,
+    ) as connection:
+
+        connection.execute(
+            """
+            UPDATE agents.notification_outbox
+            SET locked_until = clock_timestamp()
+                - INTERVAL '1 second'
+            WHERE id = %s
+            """,
+            (history.id,),
+        )
+
+    assert claim_repository.count_pending() == 1
+
+
+def test_count_pending_database_error_is_sanitized(
+    monkeypatch,
+):
+    internal_error = "Detail-confidentiel-PostgreSQL"
+
+    monkeypatch.setattr(
+        psycopg,
+        "connect",
+        Mock(
+            side_effect=psycopg.OperationalError(
+                internal_error,
+            ),
+        ),
+    )
+
+    repository = PostgresOutboxRepository(
+        "postgresql://127.0.0.1/unused",
+    )
+
+    with pytest.raises(
+        OutboxRepositoryError,
+        match="Impossible de compter",
+    ) as error:
+
+        repository.count_pending()
+
+    assert internal_error not in str(error.value)
+
+
+def test_count_pending_missing_result(monkeypatch):
+    connection = MagicMock()
+
+    connection.__enter__.return_value = connection
+
+    connection.execute.return_value.fetchone.return_value = None
+
+    monkeypatch.setattr(
+        psycopg,
+        "connect",
+        Mock(return_value=connection),
+    )
+
+    repository = PostgresOutboxRepository(
+        "postgresql://127.0.0.1/unused",
+    )
+
+    with pytest.raises(
+        OutboxRepositoryError,
+        match="Comptage Outbox indisponible",
+    ):
+        repository.count_pending()

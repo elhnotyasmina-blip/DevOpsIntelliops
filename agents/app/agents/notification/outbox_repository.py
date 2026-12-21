@@ -678,3 +678,47 @@ class PostgresOutboxRepository:
                 "Impossible d'enregistrer le rejet "
                 "ou le blocage du message Outbox."
             ) from None
+
+    # =====================================================
+    # 9. Supervision : comptage des messages en attente
+    # =====================================================
+
+    def count_pending(self) -> int:
+        """Compte les messages dont le traitement reste à terminer."""
+
+        try:
+            with psycopg.connect(
+                self._dsn.get_secret_value(),
+                connect_timeout=5,
+                row_factory=dict_row,
+            ) as connection:
+
+                connection.execute(
+                    "SET LOCAL statement_timeout = '3s'"
+                )
+
+                cursor = connection.execute(
+                    """
+                    SELECT COUNT(*) AS pending_count
+                    FROM agents.notification_outbox
+                    WHERE status IN (
+                        'PENDING',
+                        'RETRY',
+                        'PROCESSING'
+                    )
+                    """
+                )
+
+                row = cursor.fetchone()
+
+                if row is None:
+                    raise OutboxRepositoryError(
+                        "Comptage Outbox indisponible."
+                    )
+
+                return int(row["pending_count"])
+
+        except psycopg.Error:
+            raise OutboxRepositoryError(
+                "Impossible de compter les messages Outbox."
+            ) from None
