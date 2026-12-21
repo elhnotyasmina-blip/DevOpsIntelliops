@@ -132,7 +132,7 @@ def main() -> None:
         print(f"LLM non configuré : {erreur}")
         return
     print(f"LLM : {llm.fournisseur} / {llm.nom_modele}")
-    print(f"RAG : {'actif' if llm.documentation else 'désactivé'} ({config.qdrant_url})")
+    print(f"RAG : {'actif' if config.rag_active else 'désactivé'} ({config.qdrant_url})")
     resultats = garder_resultats(llm)
 
     print("\n=== 2. TRAITEMENT d'un cas inconnu des règles ===")
