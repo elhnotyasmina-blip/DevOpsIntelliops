@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     llm_allow_external: bool = False  # verrou : true pour accepter que les données sortent
     llm_temperature: float = Field(default=0.0, ge=0, le=2)
     llm_timeout_s: float = Field(default=60.0, gt=0)
-    llm_max_tours: int = Field(default=3, ge=1, le=5)
+    llm_max_tours: int = Field(default=5, ge=1, le=5)
     llm_confidence_threshold: float = 0.7
     qdrant_url: str = "http://qdrant:6333"
     qdrant_api_key: SecretStr | None = None  # vide = pas de clé (dev)
