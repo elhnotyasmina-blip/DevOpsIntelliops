@@ -1,5 +1,7 @@
 """Tests unitaires du worker de l'Outbox Notification."""
 
+import asyncio
+import logging
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
@@ -25,6 +27,10 @@ from app.agents.notification.outbox_worker import (
     OutboxWorker,
     WorkerOutcome,
 )
+
+# ============================================================
+# FIXTURES
+# ============================================================
 
 
 @pytest.fixture
@@ -690,3 +696,625 @@ async def test_unexpected_exception_does_not_delete_message(
     repository.schedule_retry.assert_not_called()
     repository.reject.assert_not_called()
     repository.block.assert_not_called()
+
+
+# ============================================================
+# 13. RUN_FOREVER : VALIDATION DES INTERVALLES
+# ============================================================
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "parameter",
+    [
+        "poll_interval_seconds",
+        "error_delay_seconds",
+    ],
+)
+@pytest.mark.parametrize(
+    "invalid_value",
+    [
+        0,
+        -1,
+        3601,
+        True,
+        False,
+        "1",
+        None,
+        float("nan"),
+        float("inf"),
+        float("-inf"),
+    ],
+)
+async def test_run_forever_rejects_invalid_intervals(
+    worker,
+    repository,
+    parameter,
+    invalid_value,
+):
+    stop_event = asyncio.Event()
+
+    with pytest.raises(ValueError, match=parameter):
+        await worker.run_forever(
+            stop_event,
+            **{parameter: invalid_value},
+        )
+
+    repository.claim.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("interval", [0.001, 1, 3600])
+async def test_run_forever_accepts_valid_intervals(
+    worker,
+    repository,
+    interval,
+):
+    stop_event = asyncio.Event()
+    stop_event.set()
+
+    await worker.run_forever(
+        stop_event,
+        poll_interval_seconds=interval,
+        error_delay_seconds=interval,
+    )
+
+    repository.claim.assert_not_called()
+
+
+# ============================================================
+# 14. RUN_FOREVER : ARRET AVANT DEMARRAGE
+# ============================================================
+
+
+@pytest.mark.asyncio
+async def test_run_forever_stops_if_event_is_already_set(
+    worker,
+    repository,
+    history_client,
+):
+    stop_event = asyncio.Event()
+    stop_event.set()
+
+    await asyncio.wait_for(
+        worker.run_forever(stop_event),
+        timeout=5,
+    )
+
+    repository.claim.assert_not_called()
+    history_client.send_history.assert_not_awaited()
+
+
+# ============================================================
+# 15. RUN_FOREVER : TRAITEMENT CONTINU
+# ============================================================
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        WorkerOutcome.ACKNOWLEDGED,
+        WorkerOutcome.RETRY_SCHEDULED,
+        WorkerOutcome.REJECTED,
+        WorkerOutcome.BLOCKED,
+    ],
+)
+async def test_run_forever_processes_messages_without_waiting(
+    worker,
+    monkeypatch,
+    outcome,
+):
+    stop_event = asyncio.Event()
+    calls = 0
+
+    async def run_iteration():
+        nonlocal calls
+
+        calls += 1
+
+        if calls == 3:
+            stop_event.set()
+
+        return outcome
+
+    run_once = AsyncMock(side_effect=run_iteration)
+    wait_or_stop = AsyncMock()
+
+    monkeypatch.setattr(
+        worker,
+        "run_once",
+        run_once,
+    )
+
+    monkeypatch.setattr(
+        worker,
+        "_wait_or_stop",
+        wait_or_stop,
+    )
+
+    await asyncio.wait_for(
+        worker.run_forever(stop_event),
+        timeout=5,
+    )
+
+    assert run_once.await_count == 3
+
+    wait_or_stop.assert_not_awaited()
+
+
+# ============================================================
+# 16. RUN_FOREVER : ATTENTE SI OUTBOX VIDE
+# ============================================================
+
+
+@pytest.mark.asyncio
+async def test_run_forever_waits_when_outbox_is_empty(
+    worker,
+    monkeypatch,
+):
+    stop_event = asyncio.Event()
+
+    run_once = AsyncMock(
+        return_value=WorkerOutcome.IDLE,
+    )
+
+    async def wait_then_stop(event, _delay):
+        event.set()
+
+    wait_or_stop = AsyncMock(
+        side_effect=wait_then_stop,
+    )
+
+    monkeypatch.setattr(
+        worker,
+        "run_once",
+        run_once,
+    )
+
+    monkeypatch.setattr(
+        worker,
+        "_wait_or_stop",
+        wait_or_stop,
+    )
+
+    await asyncio.wait_for(
+        worker.run_forever(
+            stop_event,
+            poll_interval_seconds=2.5,
+        ),
+        timeout=5,
+    )
+
+    run_once.assert_awaited_once()
+
+    wait_or_stop.assert_awaited_once_with(
+        stop_event,
+        2.5,
+    )
+
+
+# ============================================================
+# 17. RUN_FOREVER : ERREUR POSTGRESQL ET REPRISE
+# ============================================================
+
+
+@pytest.mark.asyncio
+async def test_run_forever_recovers_after_database_error(
+    worker,
+    monkeypatch,
+    caplog,
+):
+    stop_event = asyncio.Event()
+    calls = 0
+
+    error = OutboxRepositoryError(
+        "Detail-interne-a-ne-pas-journaliser.",
+    )
+
+    async def run_iteration():
+        nonlocal calls
+
+        calls += 1
+
+        if calls == 1:
+            raise error
+
+        stop_event.set()
+
+        return WorkerOutcome.ACKNOWLEDGED
+
+    run_once = AsyncMock(
+        side_effect=run_iteration,
+    )
+
+    wait_or_stop = AsyncMock()
+
+    monkeypatch.setattr(
+        worker,
+        "run_once",
+        run_once,
+    )
+
+    monkeypatch.setattr(
+        worker,
+        "_wait_or_stop",
+        wait_or_stop,
+    )
+
+    caplog.set_level(
+        logging.INFO,
+        logger="app.agents.notification.outbox_worker",
+    )
+
+    await asyncio.wait_for(
+        worker.run_forever(
+            stop_event,
+            error_delay_seconds=5,
+        ),
+        timeout=5,
+    )
+
+    assert run_once.await_count == 2
+
+    wait_or_stop.assert_awaited_once_with(
+        stop_event,
+        5,
+    )
+
+    assert (
+        "Erreur de persistance Notification Outbox."
+        in caplog.text
+    )
+
+    assert str(error) not in caplog.text
+
+    assert "ACKNOWLEDGED" in caplog.text
+
+
+# ============================================================
+# 18. RUN_FOREVER : PERTE DE RESERVATION
+# ============================================================
+
+
+@pytest.mark.asyncio
+async def test_run_forever_waits_after_lost_lease(
+    worker,
+    monkeypatch,
+    caplog,
+):
+    stop_event = asyncio.Event()
+
+    run_once = AsyncMock(
+        return_value=WorkerOutcome.LEASE_LOST,
+    )
+
+    async def wait_then_stop(event, _delay):
+        event.set()
+
+    wait_or_stop = AsyncMock(
+        side_effect=wait_then_stop,
+    )
+
+    monkeypatch.setattr(
+        worker,
+        "run_once",
+        run_once,
+    )
+
+    monkeypatch.setattr(
+        worker,
+        "_wait_or_stop",
+        wait_or_stop,
+    )
+
+    await asyncio.wait_for(
+        worker.run_forever(
+            stop_event,
+            poll_interval_seconds=3,
+        ),
+        timeout=5,
+    )
+
+    run_once.assert_awaited_once()
+
+    wait_or_stop.assert_awaited_once_with(
+        stop_event,
+        3,
+    )
+
+    assert (
+        "Réservation Notification Outbox perdue."
+        in caplog.text
+    )
+
+
+# ============================================================
+# 19. RUN_FOREVER : ARRET PROPRE PENDANT UN ENVOI
+# ============================================================
+
+
+@pytest.mark.asyncio
+async def test_run_forever_finishes_current_message_before_stop(
+    worker,
+    repository,
+    history_client,
+    record,
+):
+    stop_event = asyncio.Event()
+
+    sending_started = asyncio.Event()
+    allow_delivery = asyncio.Event()
+
+    async def send_history(_payload):
+        sending_started.set()
+
+        await allow_delivery.wait()
+
+        return 201
+
+    history_client.send_history.side_effect = send_history
+
+    task = asyncio.create_task(
+        worker.run_forever(stop_event),
+    )
+
+    try:
+        # Attendre le commencement de l'envoi Laravel.
+        await asyncio.wait_for(
+            sending_started.wait(),
+            timeout=5,
+        )
+
+        # Demander l'arrêt pendant le traitement.
+        stop_event.set()
+
+        # Le message n'est pas encore confirmé.
+        assert not task.done()
+
+        repository.acknowledge.assert_not_called()
+
+    finally:
+        # Permettre au traitement de se terminer.
+        stop_event.set()
+        allow_delivery.set()
+
+        await asyncio.wait_for(
+            task,
+            timeout=5,
+        )
+
+    repository.acknowledge.assert_called_once_with(
+        record.id,
+        record.lock_token,
+        http_status=201,
+    )
+
+    # Aucun nouveau message ne doit être réservé.
+    repository.claim.assert_called_once_with(
+        lease_seconds=60,
+    )
+
+    history_client.send_history.assert_awaited_once_with(
+        record.payload,
+    )
+
+    assert task.done()
+
+
+# ============================================================
+# 20. RUN_FOREVER : EXCEPTION INATTENDUE
+# ============================================================
+
+
+@pytest.mark.asyncio
+async def test_run_forever_propagates_unexpected_exception(
+    worker,
+    monkeypatch,
+    caplog,
+):
+    stop_event = asyncio.Event()
+
+    run_once = AsyncMock(
+        side_effect=RuntimeError(
+            "Erreur inattendue.",
+        ),
+    )
+
+    wait_or_stop = AsyncMock()
+
+    monkeypatch.setattr(
+        worker,
+        "run_once",
+        run_once,
+    )
+
+    monkeypatch.setattr(
+        worker,
+        "_wait_or_stop",
+        wait_or_stop,
+    )
+
+    caplog.set_level(
+        logging.INFO,
+        logger="app.agents.notification.outbox_worker",
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Erreur inattendue",
+    ):
+        await asyncio.wait_for(
+            worker.run_forever(stop_event),
+            timeout=5,
+        )
+
+    run_once.assert_awaited_once()
+    wait_or_stop.assert_not_awaited()
+
+    assert (
+        "Worker Notification Outbox arrêté."
+        in caplog.text
+    )
+
+
+# ============================================================
+# 21. RUN_FOREVER : ANNULATION ASYNCHRONE
+# ============================================================
+
+
+@pytest.mark.asyncio
+async def test_run_forever_propagates_cancellation(
+    worker,
+    monkeypatch,
+):
+    stop_event = asyncio.Event()
+    iteration_started = asyncio.Event()
+    iteration_finished = asyncio.Event()
+
+    async def run_iteration():
+        iteration_started.set()
+
+        await iteration_finished.wait()
+
+        return WorkerOutcome.ACKNOWLEDGED
+
+    run_once = AsyncMock(
+        side_effect=run_iteration,
+    )
+
+    monkeypatch.setattr(
+        worker,
+        "run_once",
+        run_once,
+    )
+
+    task = asyncio.create_task(
+        worker.run_forever(stop_event),
+    )
+
+    try:
+        await asyncio.wait_for(
+            iteration_started.wait(),
+            timeout=5,
+        )
+
+    finally:
+        task.cancel()
+
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    assert task.cancelled()
+
+
+# ============================================================
+# 22. WAIT_OR_STOP : EXPIRATION DU DELAI
+# ============================================================
+
+
+@pytest.mark.asyncio
+async def test_wait_or_stop_returns_after_timeout(
+    worker,
+):
+    stop_event = asyncio.Event()
+
+    await asyncio.wait_for(
+        worker._wait_or_stop(
+            stop_event,
+            0.001,
+        ),
+        timeout=5,
+    )
+
+    assert not stop_event.is_set()
+
+
+# ============================================================
+# 23. WAIT_OR_STOP : ARRET DEJA DEMANDE
+# ============================================================
+
+
+@pytest.mark.asyncio
+async def test_wait_or_stop_returns_when_stop_is_already_set(
+    worker,
+):
+    stop_event = asyncio.Event()
+    stop_event.set()
+
+    await asyncio.wait_for(
+        worker._wait_or_stop(
+            stop_event,
+            3600,
+        ),
+        timeout=5,
+    )
+
+    assert stop_event.is_set()
+
+
+# ============================================================
+# 24. WAIT_OR_STOP : INTERRUPTION DE L'ATTENTE
+# ============================================================
+
+
+@pytest.mark.asyncio
+async def test_wait_or_stop_is_interrupted_by_stop_event(
+    worker,
+):
+    stop_event = asyncio.Event()
+
+    task = asyncio.create_task(
+        worker._wait_or_stop(
+            stop_event,
+            3600,
+        ),
+    )
+
+    try:
+        # Laisser la tâche entrer dans son attente.
+        await asyncio.sleep(0)
+
+        assert not task.done()
+
+    finally:
+        stop_event.set()
+
+        await asyncio.wait_for(
+            task,
+            timeout=5,
+        )
+
+    assert task.done()
+    assert stop_event.is_set()
+
+
+# ============================================================
+# 25. RUN_FOREVER : JOURNALISATION DU CYCLE DE VIE
+# ============================================================
+
+
+@pytest.mark.asyncio
+async def test_run_forever_logs_start_and_stop(
+    worker,
+    caplog,
+):
+    stop_event = asyncio.Event()
+    stop_event.set()
+
+    caplog.set_level(
+        logging.INFO,
+        logger="app.agents.notification.outbox_worker",
+    )
+
+    await worker.run_forever(stop_event)
+
+    assert (
+        "Worker Notification Outbox démarré."
+        in caplog.text
+    )
+
+    assert (
+        "Worker Notification Outbox arrêté."
+        in caplog.text
+    )
