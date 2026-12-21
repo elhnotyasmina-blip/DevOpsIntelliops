@@ -22,6 +22,7 @@ from app.agents.notification.outbox_contracts import (
 from app.agents.notification.outbox_repository import (
     OutboxRepositoryError,
     PostgresOutboxRepository,
+    compute_outbox_retry_delay,
 )
 
 MIGRATION_PATH = (
@@ -1293,3 +1294,667 @@ def test_concurrent_acknowledge_deletes_only_once(
     assert results.count(False) == 1
 
     assert claim_repository.get_record(history.id) is None
+
+
+# =========================================================
+# 23. Calcul du backoff exponentiel
+# =========================================================
+
+
+@pytest.mark.parametrize(
+    ("attempts", "expected"),
+    [
+        (1, 1),
+        (2, 2),
+        (3, 4),
+        (4, 8),
+        (5, 16),
+        (6, 32),
+        (7, 64),
+        (8, 128),
+        (9, 256),
+        (10, 300),
+        (11, 300),
+        (1000, 300),
+    ],
+)
+def test_outbox_retry_delay(attempts, expected):
+    result = compute_outbox_retry_delay(attempts)
+
+    assert result == expected
+
+
+@pytest.mark.parametrize("attempts", [0, -1])
+def test_outbox_retry_delay_rejects_invalid_attempts(attempts):
+    with pytest.raises(ValueError):
+        compute_outbox_retry_delay(attempts)
+
+
+# =========================================================
+# 24. Planification d'un retry
+# =========================================================
+
+
+def test_schedule_retry_after_backend_failure(
+    claim_repository,
+    history,
+):
+    claim_repository.enqueue(history)
+
+    claimed = claim_repository.claim()
+
+    assert claimed is not None
+    assert claimed.lock_token is not None
+
+    result = claim_repository.schedule_retry(
+        claimed.id,
+        claimed.lock_token,
+        error_code=OutboxErrorCode.BACKEND_UNAVAILABLE,
+        http_status=503,
+    )
+
+    assert result is True
+
+    record = claim_repository.get_record(history.id)
+
+    assert record is not None
+    assert record.id == history.id
+    assert record.status == OutboxStatus.RETRY
+    assert record.attempts == 1
+
+    assert record.locked_until is None
+    assert record.lock_token is None
+
+    assert (
+        record.last_error
+        == OutboxErrorCode.BACKEND_UNAVAILABLE
+    )
+
+    assert record.last_http_status == 503
+    assert record.payload == history
+
+    assert (
+        record.available_at - record.updated_at
+        == timedelta(seconds=1)
+    )
+
+
+def test_schedule_retry_after_network_failure(
+    claim_repository,
+    history,
+):
+    claim_repository.enqueue(history)
+
+    claimed = claim_repository.claim()
+
+    assert claimed is not None
+    assert claimed.lock_token is not None
+
+    result = claim_repository.schedule_retry(
+        claimed.id,
+        claimed.lock_token,
+        error_code=OutboxErrorCode.NETWORK_ERROR,
+    )
+
+    assert result is True
+
+    record = claim_repository.get_record(history.id)
+
+    assert record is not None
+    assert record.status == OutboxStatus.RETRY
+    assert record.last_error == OutboxErrorCode.NETWORK_ERROR
+    assert record.last_http_status is None
+    assert record.payload == history
+
+
+# =========================================================
+# 25. Backoff réel dans PostgreSQL
+# =========================================================
+
+
+def test_retry_backoff_increases_between_claims(
+    claim_repository,
+    database_dsn,
+    history,
+):
+    claim_repository.enqueue(history)
+
+    for attempt, expected_delay in [
+        (1, 1),
+        (2, 2),
+        (3, 4),
+    ]:
+        claimed = claim_repository.claim()
+
+        assert claimed is not None
+        assert claimed.lock_token is not None
+        assert claimed.attempts == attempt
+
+        result = claim_repository.schedule_retry(
+            claimed.id,
+            claimed.lock_token,
+            error_code=OutboxErrorCode.BACKEND_UNAVAILABLE,
+            http_status=503,
+        )
+
+        assert result is True
+
+        record = claim_repository.get_record(history.id)
+
+        assert record is not None
+        assert record.status == OutboxStatus.RETRY
+        assert record.attempts == attempt
+
+        assert (
+            record.available_at - record.updated_at
+            == timedelta(seconds=expected_delay)
+        )
+
+        assert record.payload == history
+        assert record.payload.attempts == 2
+
+        # Simule l'écoulement du délai, sans attendre réellement.
+        with psycopg.connect(database_dsn) as connection:
+            connection.execute(
+                """
+                UPDATE agents.notification_outbox
+                SET available_at = NOW() - INTERVAL '1 second'
+                WHERE id = %s
+                """,
+                (history.id,),
+            )
+
+
+def test_retry_backoff_is_capped_at_300_seconds(
+    claim_repository,
+    database_dsn,
+    history,
+):
+    claim_repository.enqueue(history)
+
+    claimed = claim_repository.claim()
+
+    assert claimed is not None
+    assert claimed.lock_token is not None
+
+    # Simule un message ayant déjà été réservé plusieurs fois.
+    with psycopg.connect(database_dsn) as connection:
+        connection.execute(
+            """
+            UPDATE agents.notification_outbox
+            SET attempts = 100
+            WHERE id = %s
+            """,
+            (history.id,),
+        )
+
+    result = claim_repository.schedule_retry(
+        claimed.id,
+        claimed.lock_token,
+        error_code=OutboxErrorCode.NETWORK_ERROR,
+    )
+
+    assert result is True
+
+    record = claim_repository.get_record(history.id)
+
+    assert record is not None
+    assert record.attempts == 100
+
+    assert (
+        record.available_at - record.updated_at
+        == timedelta(seconds=300)
+    )
+
+    # Le message reste disponible pour un futur traitement.
+    assert record.status == OutboxStatus.RETRY
+    assert record.payload == history
+
+
+# =========================================================
+# 26. Respect du délai de retransmission
+# =========================================================
+
+
+def test_scheduled_retry_is_not_claimed_before_due_time(
+    claim_repository,
+    database_dsn,
+    history,
+):
+    claim_repository.enqueue(history)
+
+    claimed = claim_repository.claim()
+
+    assert claimed is not None
+    assert claimed.lock_token is not None
+
+    # Utilise un grand compteur afin d'obtenir le délai maximal.
+    with psycopg.connect(database_dsn) as connection:
+        connection.execute(
+            """
+            UPDATE agents.notification_outbox
+            SET attempts = 10
+            WHERE id = %s
+            """,
+            (history.id,),
+        )
+
+    assert claim_repository.schedule_retry(
+        claimed.id,
+        claimed.lock_token,
+        error_code=OutboxErrorCode.NETWORK_ERROR,
+    ) is True
+
+    assert claim_repository.claim() is None
+
+    record = claim_repository.get_record(history.id)
+
+    assert record is not None
+    assert record.status == OutboxStatus.RETRY
+
+
+# =========================================================
+# 27. Protection contre les verrous invalides
+# =========================================================
+
+
+def test_schedule_retry_unknown_message(
+    claim_repository,
+):
+    result = claim_repository.schedule_retry(
+        uuid4(),
+        uuid4(),
+        error_code=OutboxErrorCode.NETWORK_ERROR,
+    )
+
+    assert result is False
+
+
+def test_schedule_retry_rejects_pending_record(
+    claim_repository,
+    history,
+):
+    claim_repository.enqueue(history)
+
+    result = claim_repository.schedule_retry(
+        history.id,
+        uuid4(),
+        error_code=OutboxErrorCode.NETWORK_ERROR,
+    )
+
+    assert result is False
+
+    record = claim_repository.get_record(history.id)
+
+    assert record is not None
+    assert record.status == OutboxStatus.PENDING
+    assert record.attempts == 0
+
+
+def test_schedule_retry_rejects_wrong_lock(
+    claim_repository,
+    history,
+):
+    claim_repository.enqueue(history)
+
+    claimed = claim_repository.claim()
+
+    assert claimed is not None
+
+    result = claim_repository.schedule_retry(
+        claimed.id,
+        uuid4(),
+        error_code=OutboxErrorCode.NETWORK_ERROR,
+    )
+
+    assert result is False
+
+    assert claim_repository.get_record(history.id) == claimed
+
+
+def test_schedule_retry_rejects_expired_lock(
+    claim_repository,
+    database_dsn,
+    history,
+):
+    claim_repository.enqueue(history)
+
+    claimed = claim_repository.claim()
+
+    assert claimed is not None
+    assert claimed.lock_token is not None
+
+    with psycopg.connect(database_dsn) as connection:
+        connection.execute(
+            """
+            UPDATE agents.notification_outbox
+            SET locked_until = NOW() - INTERVAL '1 second'
+            WHERE id = %s
+            """,
+            (history.id,),
+        )
+
+    result = claim_repository.schedule_retry(
+        claimed.id,
+        claimed.lock_token,
+        error_code=OutboxErrorCode.NETWORK_ERROR,
+    )
+
+    assert result is False
+
+    record = claim_repository.get_record(history.id)
+
+    assert record is not None
+    assert record.status == OutboxStatus.PROCESSING
+    assert record.attempts == 1
+
+
+def test_old_worker_cannot_schedule_retry(
+    claim_repository,
+    database_dsn,
+    history,
+):
+    claim_repository.enqueue(history)
+
+    first = claim_repository.claim()
+
+    assert first is not None
+    assert first.lock_token is not None
+
+    with psycopg.connect(database_dsn) as connection:
+        connection.execute(
+            """
+            UPDATE agents.notification_outbox
+            SET locked_until = NOW() - INTERVAL '1 second'
+            WHERE id = %s
+            """,
+            (history.id,),
+        )
+
+    second = claim_repository.claim()
+
+    assert second is not None
+    assert second.lock_token is not None
+    assert second.lock_token != first.lock_token
+
+    result = claim_repository.schedule_retry(
+        first.id,
+        first.lock_token,
+        error_code=OutboxErrorCode.NETWORK_ERROR,
+    )
+
+    assert result is False
+
+    assert claim_repository.get_record(history.id) == second
+
+    assert claim_repository.schedule_retry(
+        second.id,
+        second.lock_token,
+        error_code=OutboxErrorCode.NETWORK_ERROR,
+    ) is True
+
+
+def test_repeated_schedule_retry_is_rejected(
+    claim_repository,
+    history,
+):
+    claim_repository.enqueue(history)
+
+    claimed = claim_repository.claim()
+
+    assert claimed is not None
+    assert claimed.lock_token is not None
+
+    first = claim_repository.schedule_retry(
+        claimed.id,
+        claimed.lock_token,
+        error_code=OutboxErrorCode.NETWORK_ERROR,
+    )
+
+    saved = claim_repository.get_record(history.id)
+
+    second = claim_repository.schedule_retry(
+        claimed.id,
+        claimed.lock_token,
+        error_code=OutboxErrorCode.NETWORK_ERROR,
+    )
+
+    assert first is True
+    assert second is False
+
+    assert claim_repository.get_record(history.id) == saved
+
+
+# =========================================================
+# 28. Validation des codes d'erreur
+# =========================================================
+
+
+@pytest.mark.parametrize(
+    "error_code",
+    [
+        OutboxErrorCode.AUTHENTICATION_ERROR,
+        OutboxErrorCode.IDEMPOTENCY_CONFLICT,
+        OutboxErrorCode.VALIDATION_ERROR,
+        OutboxErrorCode.UNEXPECTED_RESPONSE,
+        OutboxErrorCode.AUTH_PROVIDER_ERROR,
+    ],
+)
+def test_schedule_retry_rejects_permanent_errors(error_code):
+    repository = PostgresOutboxRepository(
+        "postgresql://127.0.0.1/unused",
+    )
+
+    with pytest.raises(ValueError):
+        repository.schedule_retry(
+            uuid4(),
+            uuid4(),
+            error_code=error_code,
+        )
+
+
+@pytest.mark.parametrize(
+    "http_status",
+    [
+        None,
+        200,
+        401,
+        403,
+        409,
+        422,
+        499,
+        600,
+        True,
+        500.0,
+        "503",
+    ],
+)
+def test_backend_failure_requires_5xx(http_status):
+    repository = PostgresOutboxRepository(
+        "postgresql://127.0.0.1/unused",
+    )
+
+    with pytest.raises(ValueError):
+        repository.schedule_retry(
+            uuid4(),
+            uuid4(),
+            error_code=OutboxErrorCode.BACKEND_UNAVAILABLE,
+            http_status=http_status,
+        )
+
+
+def test_network_error_cannot_have_http_status():
+    repository = PostgresOutboxRepository(
+        "postgresql://127.0.0.1/unused",
+    )
+
+    with pytest.raises(ValueError):
+        repository.schedule_retry(
+            uuid4(),
+            uuid4(),
+            error_code=OutboxErrorCode.NETWORK_ERROR,
+            http_status=503,
+        )
+
+
+def test_schedule_retry_rejects_invalid_error_type():
+    repository = PostgresOutboxRepository(
+        "postgresql://127.0.0.1/unused",
+    )
+
+    with pytest.raises(TypeError):
+        repository.schedule_retry(
+            uuid4(),
+            uuid4(),
+            error_code="NETWORK_ERROR",
+        )
+
+
+# =========================================================
+# 29. Validation des identifiants
+# =========================================================
+
+
+def test_schedule_retry_rejects_invalid_message_id():
+    repository = PostgresOutboxRepository(
+        "postgresql://127.0.0.1/unused",
+    )
+
+    with pytest.raises(TypeError):
+        repository.schedule_retry(
+            "invalid-uuid",
+            uuid4(),
+            error_code=OutboxErrorCode.NETWORK_ERROR,
+        )
+
+
+def test_schedule_retry_rejects_invalid_lock_token():
+    repository = PostgresOutboxRepository(
+        "postgresql://127.0.0.1/unused",
+    )
+
+    with pytest.raises(TypeError):
+        repository.schedule_retry(
+            uuid4(),
+            "invalid-uuid",
+            error_code=OutboxErrorCode.NETWORK_ERROR,
+        )
+
+
+# =========================================================
+# 30. Planification concurrente
+# =========================================================
+
+
+def test_concurrent_schedule_retry_only_once(
+    claim_repository,
+    history,
+):
+    claim_repository.enqueue(history)
+
+    claimed = claim_repository.claim()
+
+    assert claimed is not None
+    assert claimed.lock_token is not None
+
+    barrier = Barrier(2)
+
+    def retry_message():
+        barrier.wait(timeout=10)
+
+        return claim_repository.schedule_retry(
+            claimed.id,
+            claimed.lock_token,
+            error_code=OutboxErrorCode.NETWORK_ERROR,
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [
+            executor.submit(retry_message)
+            for _ in range(2)
+        ]
+
+        results = [
+            future.result(timeout=20)
+            for future in futures
+        ]
+
+    assert results.count(True) == 1
+    assert results.count(False) == 1
+
+    record = claim_repository.get_record(history.id)
+
+    assert record is not None
+    assert record.status == OutboxStatus.RETRY
+    assert record.attempts == 1
+
+
+# =========================================================
+# 31. Gestion des erreurs PostgreSQL
+# =========================================================
+
+
+def test_schedule_retry_database_error_is_sanitized(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        psycopg,
+        "connect",
+        Mock(
+            side_effect=psycopg.OperationalError(
+                "PRIVATE_DATABASE_ERROR",
+            )
+        ),
+    )
+
+    repository = PostgresOutboxRepository(
+        "postgresql://127.0.0.1/unused",
+    )
+
+    with pytest.raises(OutboxRepositoryError) as exc:
+        repository.schedule_retry(
+            uuid4(),
+            uuid4(),
+            error_code=OutboxErrorCode.NETWORK_ERROR,
+        )
+
+    assert "PRIVATE_DATABASE_ERROR" not in str(exc.value)
+
+
+def test_schedule_retry_returns_false_if_lock_expires_during_update(
+    monkeypatch,
+):
+    connection = MagicMock()
+    connection.__enter__.return_value = connection
+
+    selected_cursor = Mock()
+    selected_cursor.fetchone.return_value = {
+        "attempts": 1,
+    }
+
+    updated_cursor = Mock()
+    updated_cursor.fetchone.return_value = None
+
+    connection.execute.side_effect = [
+        selected_cursor,
+        updated_cursor,
+    ]
+
+    monkeypatch.setattr(
+        psycopg,
+        "connect",
+        Mock(return_value=connection),
+    )
+
+    repository = PostgresOutboxRepository(
+        "postgresql://127.0.0.1/unused",
+    )
+
+    result = repository.schedule_retry(
+        uuid4(),
+        uuid4(),
+        error_code=OutboxErrorCode.NETWORK_ERROR,
+    )
+
+    assert result is False
+    assert connection.execute.call_count == 2

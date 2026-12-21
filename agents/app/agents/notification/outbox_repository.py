@@ -11,12 +11,41 @@ from app.agents.notification.history_contracts import NotificationHistory
 from app.agents.notification.outbox_contracts import (
     OutboxConflictError,
     OutboxEnqueueResult,
+    OutboxErrorCode,
     OutboxRecord,
 )
+
+MAX_RETRY_DELAY_SECONDS = 300
 
 
 class OutboxRepositoryError(RuntimeError):
     """Erreur sécurisée de persistance de l'Outbox."""
+
+
+def compute_outbox_retry_delay(attempts: int) -> int:
+    """Calcule un délai exponentiel plafonné."""
+
+    if (
+        not isinstance(attempts, int)
+        or isinstance(attempts, bool)
+        or attempts < 1
+    ):
+        raise ValueError(
+            "Le nombre de tentatives doit être positif."
+        )
+
+    delay = 1
+
+    for _ in range(attempts - 1):
+        delay = min(
+            delay * 2,
+            MAX_RETRY_DELAY_SECONDS,
+        )
+
+        if delay == MAX_RETRY_DELAY_SECONDS:
+            break
+
+    return delay
 
 
 class PostgresOutboxRepository:
@@ -343,4 +372,130 @@ class PostgresOutboxRepository:
         except psycopg.Error:
             raise OutboxRepositoryError(
                 "Impossible de confirmer le message Outbox."
+            ) from None
+
+    # =====================================================
+    # 5. Planification des nouvelles tentatives
+    # =====================================================
+
+    def schedule_retry(
+        self,
+        message_id: UUID,
+        lock_token: UUID,
+        *,
+        error_code: OutboxErrorCode,
+        http_status: int | None = None,
+    ) -> bool:
+        """Planifie une retransmission après une erreur temporaire."""
+
+        if not isinstance(message_id, UUID):
+            raise TypeError(
+                "L'identifiant du message doit être un UUID."
+            )
+
+        if not isinstance(lock_token, UUID):
+            raise TypeError(
+                "L'identifiant du verrou doit être un UUID."
+            )
+
+        if not isinstance(error_code, OutboxErrorCode):
+            raise TypeError(
+                "Le code d'erreur Outbox est invalide."
+            )
+
+        if error_code not in (
+            OutboxErrorCode.BACKEND_UNAVAILABLE,
+            OutboxErrorCode.NETWORK_ERROR,
+        ):
+            raise ValueError(
+                "Seules les erreurs temporaires autorisent un retry."
+            )
+
+        if error_code == OutboxErrorCode.BACKEND_UNAVAILABLE:
+            if (
+                not isinstance(http_status, int)
+                or isinstance(http_status, bool)
+                or not 500 <= http_status <= 599
+            ):
+                raise ValueError(
+                    "Une indisponibilité Laravel exige un statut HTTP 5xx."
+                )
+
+        if (
+            error_code == OutboxErrorCode.NETWORK_ERROR
+            and http_status is not None
+        ):
+            raise ValueError(
+                "Une erreur réseau ne doit pas contenir de statut HTTP."
+            )
+
+        try:
+            with psycopg.connect(
+                self._dsn.get_secret_value(),
+                connect_timeout=5,
+                row_factory=dict_row,
+            ) as connection:
+
+                # Lecture du compteur directement en base.
+                # La réservation doit toujours être valide.
+                cursor = connection.execute(
+                    """
+                    SELECT attempts
+                    FROM agents.notification_outbox
+                    WHERE id = %s
+                      AND status = 'PROCESSING'
+                      AND lock_token = %s
+                      AND locked_until > clock_timestamp()
+                    FOR UPDATE
+                    """,
+                    (
+                        message_id,
+                        lock_token,
+                    ),
+                )
+
+                row = cursor.fetchone()
+
+                if row is None:
+                    return False
+
+                delay = compute_outbox_retry_delay(
+                    row["attempts"],
+                )
+
+                # Planification sans modification du Message F.
+                cursor = connection.execute(
+                    """
+                    UPDATE agents.notification_outbox
+                    SET
+                        status = 'RETRY',
+                        available_at = statement_timestamp()
+                            + (%s * INTERVAL '1 second'),
+                        updated_at = statement_timestamp(),
+                        locked_until = NULL,
+                        lock_token = NULL,
+                        last_error = %s,
+                        last_http_status = %s
+                    WHERE id = %s
+                      AND status = 'PROCESSING'
+                      AND lock_token = %s
+                      AND locked_until > clock_timestamp()
+                    RETURNING id
+                    """,
+                    (
+                        delay,
+                        error_code.value,
+                        http_status,
+                        message_id,
+                        lock_token,
+                    ),
+                )
+
+                updated = cursor.fetchone()
+
+                return updated is not None
+
+        except psycopg.Error:
+            raise OutboxRepositoryError(
+                "Impossible de planifier le retry Outbox."
             ) from None
