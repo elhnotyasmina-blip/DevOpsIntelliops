@@ -26,6 +26,8 @@ CONFIANCE_CAUSE = 0.5
 BONUS_PAR_PREUVE = 0.15
 PENALITE_PREUVE_ABSENTE = 0.2
 PENALITE_ACTION_REFUSEE = 0.2
+# Analyse inachevée (limite de tours) : une cause sans bonus de preuves
+PLAFOND_INCOMPLETE = CONFIANCE_CAUSE
 
 
 @dataclass(frozen=True)

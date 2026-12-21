@@ -29,6 +29,7 @@ from .analyse_regle import MAX_COMPOSANTS, titre
 from .correlation import Incident
 from .llm.prompt import identifiant_passage, libelle_passage
 from .llm.service import ResultatLLM
+from .llm.verification import PLAFOND_INCOMPLETE
 from .rag.recherche import StatutRecherche
 
 LIBELLES_STATUT: dict[AnalysisStatus, str] = {
@@ -116,7 +117,8 @@ def construire_analyse_llm(
         revue = True
     elif diagnostic.cause is None or resultat.limite_atteinte:
         statut, methode = AnalysisStatus.INCOMPLETE, Method.LLM
-        cause, confiance, preuves = diagnostic.cause, diagnostic.confiance, diagnostic.preuves
+        cause, preuves = diagnostic.cause, diagnostic.preuves
+        confiance = min(diagnostic.confiance, PLAFOND_INCOMPLETE)  # inachevée : confiance basse
         revue = True
     else:
         statut, methode = AnalysisStatus.COMPLETE, Method.LLM

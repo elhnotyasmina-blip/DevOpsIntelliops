@@ -138,12 +138,28 @@ def test_sans_cause_incomplete_et_aucune_action(evenement: Event, incident: Inci
     assert analyse.analysis_status is AnalysisStatus.INCOMPLETE
     assert analyse.recommended_action is None
     assert analyse.human_review_required is True
+    assert analyse.confidence == 0.0
 
 
 def test_limite_de_tours_atteinte_incomplete(evenement: Event, incident: Incident) -> None:
     analyse = construire(evenement, incident, reussi(verifie(), limite=True))
 
     assert analyse.analysis_status is AnalysisStatus.INCOMPLETE
+
+
+def test_analyse_incomplete_garde_une_confiance_basse(evenement: Event, incident: Incident) -> None:
+    analyse = construire(evenement, incident, reussi(verifie(confiance=0.95), limite=True))
+
+    assert analyse.analysis_status is AnalysisStatus.INCOMPLETE
+    assert analyse.confidence == 0.5  # plafonnée, au lieu de 0.95
+
+
+def test_analyse_incomplete_ne_remonte_pas_une_confiance_deja_basse(
+    evenement: Event, incident: Incident
+) -> None:
+    analyse = construire(evenement, incident, reussi(verifie(confiance=0.3), limite=True))
+
+    assert analyse.confidence == 0.3
 
 
 def test_echec_du_llm_sans_version_precedente(evenement: Event, incident: Incident) -> None:
