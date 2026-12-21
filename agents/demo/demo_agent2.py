@@ -58,7 +58,8 @@ contexte = ContexteAgent2(  # ce qui est déjà chargé, plus l'horloge
     voisins=construire_voisins(catalogue),
     critiques=frozenset(
         c.id for c in catalogue.components if c.critical
-    ),  # critical: true signifie : « si ce composant tombe, le service s'arrête pour les utilisateurs »
+    ),  # critical: true signifie : « si ce composant tombe,
+    # le service s'arrête pour les utilisateurs »
     composants={c.id: c for c in catalogue.components},
     classification=classification,
     actions=actions,
@@ -69,7 +70,8 @@ print("\nCe que chaque nœud de l'Agent 2 écrit dans l'état :")
 etat: dict = {}
 for etape in graphe.stream(
     {"evenement": evenement}, context=contexte, stream_mode="updates"
-):  #  lance le graphe, comme invoke. La différence : au lieu d'attendre la fin et de tout rendre d'un coup, il rend les résultats un nœud à la fois, au fur et à mesure.
+):  #  lance le graphe, comme invoke. La différence : au lieu d'attendre la fin et de tout rendre
+    # d'un coup, il rend les résultats un nœud à la fois, au fur et à mesure.
     for noeud, ecrit in etape.items():
         ecrit = ecrit or {}
         etat.update(ecrit)
