@@ -102,11 +102,11 @@ jobs:
       ref: ${{ inputs.ref }}
       cache_mode: ${{ inputs.cache_mode }}
 
+  # Blocking: a known vulnerability stops the pipeline (what to do: README.md)
   audit-agents:
     if: inputs.run_audit
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    continue-on-error: true
 
     steps:
       - name: Checkout source

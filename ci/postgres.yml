@@ -57,9 +57,7 @@ build-postgres:
   needs: [test-sauvegarde]
   script:
     - >
-      docker buildx build --target production --push
-      --cache-from "type=registry,ref=$CACHE_REF:production"
-      --cache-to "type=registry,ref=$CACHE_REF:production,mode=max,image-manifest=true,oci-mediatypes=true"
+      docker buildx build --target production --push --no-cache
       --label "org.opencontainers.image.revision=$CI_COMMIT_SHA"
       -t "$CI_REGISTRY_IMAGE/$COMPONENT:$IMAGE_TAG" infra/postgres
 

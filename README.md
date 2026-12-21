@@ -112,16 +112,38 @@ lint ─► test ─► build ─► scan ─► publish      + audit des depend
 |---|---|
 | `lint` | Style en ~30 s, sans image Docker (Pint, ESLint + Prettier, Ruff) |
 | `test` | Cible Docker `test` : lint + types + tests + couverture |
-| `security` | Audit des dependances (composer / npm / pip-audit), Gitleaks |
+| `security` | Audit des dependances (composer / npm / pip-audit), **bloquant** ; Gitleaks |
 | `quality` | SonarQube (si `SONAR_HOST_URL` et `SONAR_TOKEN` sont definis) |
 | `build` | Image de production poussee dans le registre GitLab, taguee par commit |
-| `scan` | Trivy sur cette image |
+| `scan` | Trivy sur cette image : **bloque** si une faille HIGH ou CRITICAL a un correctif |
 | `publish` | Tag `dev` / `latest` / version sur l'image deja testee (branches `dev`, `main`, tags git) |
 
 Fichiers : `.gitlab-ci.yml` (point d'entree) et `ci/` (`templates.yml`, un fichier par composant, `global.yml`).
 Les jobs des composants se declenchent selon les fichiers modifies.
 Les tests Backend se declenchent aussi lors de modifications du script
 `scripts/test-backend.sh`, de `infra/postgres/init` ou de `docker-compose.yml`. Un pipeline programme hebdomadaire (CI/CD > Schedules) relance audits et Trivy.
+
+### Une faille bloque le pipeline : que faire ?
+
+GitLab CI et GitHub Actions appliquent les memes regles.
+
+| Job rouge | Correction |
+|---|---|
+| `audit-backend` | `composer update <paquet> --with-dependencies`, puis `make test-backend` |
+| `audit-frontend` | `npm audit fix` dans `frontend/`, puis `make test-frontend` |
+| `audit-agents` | Relever la version dans `agents/requirements.txt`, `make agents-lock`, puis `make test-agents` |
+| Scan Trivy d'une image | Relancer un nouveau pipeline : l'image est reconstruite avec les derniers correctifs du systeme. Si la faille reste, mettre a jour l'image de base dans le Dockerfile |
+
+Renovate propose deja la plupart de ces mises a jour chaque semaine : regarder d'abord ses merge requests.
+
+**Pas encore de correctif ?** Une exception ne concerne qu'une seule faille, avec une raison et une date de
+fin, dans une merge request relue. Ne jamais remettre un job en non bloquant.
+
+| Outil | Ou ecrire l'exception |
+|---|---|
+| Trivy | `.trivyignore.yaml` (`expired_at` : elle s'arrete seule) |
+| Composer | `backend/composer.json`, `config.audit.ignore` (la raison et la date dans le texte) |
+| pip-audit | `--ignore-vuln <ID>` dans `ci/agents.yml` **et** `.github/workflows/agents.yml`, avec un commentaire |
 
 ## Documentation et contrat API
 

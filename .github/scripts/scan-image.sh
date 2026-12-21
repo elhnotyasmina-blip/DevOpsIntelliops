@@ -25,7 +25,13 @@ run_trivy() {
         -v /var/run/docker.sock:/var/run/docker.sock \
         -v "$CACHE_DIR:/root/.cache/trivy" \
         -v "$REPORTS:/reports" \
+        -v "$ROOT/.trivyignore.yaml:/trivyignore.yaml:ro" \
         "$TRIVY_IMAGE" "$@"
+}
+
+[ -f "$ROOT/.trivyignore.yaml" ] || {
+    echo "Missing .trivyignore.yaml (update the branch from dev)" >&2
+    exit 1
 }
 
 echo "Generating full vulnerability report"
@@ -46,12 +52,15 @@ run_trivy image \
     --exit-code 0 \
     "$IMAGE"
 
-echo "Checking critical fixable vulnerabilities"
+# Blocking gate. Exceptions: .trivyignore.yaml only, with a reason and an end date
+echo "Checking fixable HIGH and CRITICAL vulnerabilities"
 
 run_trivy image \
     --image-src docker \
-    --severity CRITICAL \
+    --scanners vuln \
+    --severity HIGH,CRITICAL \
     --ignore-unfixed \
+    --ignorefile /trivyignore.yaml \
     --exit-code 1 \
     "$IMAGE"
 
