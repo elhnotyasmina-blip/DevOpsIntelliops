@@ -165,6 +165,7 @@
         "NOT_USED",
         "NONE_RELEVANT",
         "UNAVAILABLE",
+        "DISABLED",
         "NOT_CONSULTED"
       ],
       "title": "RagStatus",

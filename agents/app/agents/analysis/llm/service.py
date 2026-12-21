@@ -21,7 +21,7 @@ from ..rag.recherche import Passage, ResultatRecherche, StatutRecherche
 from .boucle import boucle_outils
 from .conclusion import conclure
 from .documentation import Documentation, RechercheEnCours, creer_documentation, outil_recherche
-from .dossier import construire_dossier
+from .dossier import Dossier, construire_dossier
 from .fournisseurs import creer_modele, nom_modele
 from .outils import LecteurDonnees, outils_de_lecture
 from .prompt import construire_messages, identifiant_passage
@@ -62,6 +62,7 @@ class LLMService:
         seuil: float,
         documentation: Documentation | None = None,
         outil_recherche: bool = True,
+        rag_actif: bool = False,
     ) -> None:
         self.modele = modele
         self.catalogue = catalogue
@@ -72,6 +73,7 @@ class LLMService:
         self.nom_modele = nom_modele  # pour llm_meta de l'analyse
         self.seuil = seuil  # confiance minimale sans revue humaine
         self.documentation = documentation  # None : analyse sans RAG
+        self.rag_actif = rag_actif  # RAG demandé par la configuration (même s'il n'a pas chargé)
         self.outil_recherche = outil_recherche  # le LLM peut-il chercher lui-même ?
 
     def analyser(
@@ -84,7 +86,7 @@ class LLMService:
     ) -> ResultatLLM:
         """Dossier → messages → outils → conclusion → vérification."""
         dossier = construire_dossier(evenement, type_incident, criticite, raisons, incident)
-        recherche = self.documentation.chercher(dossier) if self.documentation else None
+        recherche = self._chercher(dossier)
         if recherche is not None:
             noter_recherche(recherche, type_incident, evenement, incident.id)
         passages = recherche.passages if recherche else ()
@@ -140,6 +142,14 @@ class LLMService:
             boucle.recherches,
         )
 
+    def _chercher(self, dossier: Dossier) -> ResultatRecherche | None:
+        """None : RAG désactivé. Demandé mais pas chargé au démarrage : indisponible."""
+        if self.documentation is not None:
+            return self.documentation.chercher(dossier)
+        if self.rag_actif:
+            return ResultatRecherche(StatutRecherche.DOCUMENTATION_INDISPONIBLE)
+        return None
+
     def _recherche_en_cours(
         self,
         recherche: ResultatRecherche | None,
@@ -177,4 +187,5 @@ def creer_service(
         seuil=config.llm_confidence_threshold,
         documentation=creer_documentation(config),
         outil_recherche=config.rag_outil_actif,
+        rag_actif=config.rag_active,
     )

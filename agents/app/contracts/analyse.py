@@ -62,7 +62,8 @@ class RagStatus(StrEnum):
     USED = "USED"  # au moins un passage cité par le LLM (voir rag_sources)
     NOT_USED = "NOT_USED"  # des passages trouvés, aucun cité (ou le LLM a échoué)
     NONE_RELEVANT = "NONE_RELEVANT"  # aucune fiche pertinente : lacune documentaire
-    UNAVAILABLE = "UNAVAILABLE"  # RAG en panne ou désactivé
+    UNAVAILABLE = "UNAVAILABLE"  # RAG en panne : Qdrant, index ou modèle
+    DISABLED = "DISABLED"  # RAG désactivé par la configuration : un choix, pas une panne
     NOT_CONSULTED = "NOT_CONSULTED"  # analyse par une règle, sans LLM : pas de recherche
 
 

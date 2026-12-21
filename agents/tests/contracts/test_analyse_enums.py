@@ -46,5 +46,6 @@ def test_statuts_documentation_autorises() -> None:
         "NOT_USED",
         "NONE_RELEVANT",
         "UNAVAILABLE",
+        "DISABLED",
         "NOT_CONSULTED",
     }

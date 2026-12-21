@@ -308,9 +308,10 @@ PANNE = ResultatRecherche(StatutRecherche.DOCUMENTATION_INDISPONIBLE)
             ),
             RagStatus.USED,
         ),
-        # RAG en panne, ou désactivé
+        # RAG en panne : signalé à l'équipe
         (replace(reussi(verifie()), recherche=PANNE), RagStatus.UNAVAILABLE),
-        (reussi(verifie()), RagStatus.UNAVAILABLE),
+        # RAG désactivé par la configuration : aucune recherche, ce n'est pas une panne
+        (reussi(verifie()), RagStatus.DISABLED),
     ],
 )
 def test_statut_de_la_documentation(

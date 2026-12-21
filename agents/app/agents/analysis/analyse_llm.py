@@ -77,7 +77,9 @@ def statut_documentation(resultat: ResultatLLM, sources: tuple[RagSource, ...]) 
     if sources:
         return RagStatus.USED
     recherche = resultat.recherche
-    if recherche is None or recherche.statut is StatutRecherche.DOCUMENTATION_INDISPONIBLE:
+    if recherche is None:  # le service ne cherche pas : RAG désactivé par la configuration
+        return RagStatus.DISABLED
+    if recherche.statut is StatutRecherche.DOCUMENTATION_INDISPONIBLE:
         return RagStatus.UNAVAILABLE
     if not resultat.passages_fournis:  # ni la recherche automatique ni l'outil n'ont trouvé
         return RagStatus.NONE_RELEVANT

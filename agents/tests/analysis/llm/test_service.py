@@ -57,7 +57,10 @@ def conclusion(**valeurs: Any) -> AIMessage:
 
 
 def service(
-    modele: FauxModele, catalogue: CatalogueActions, documentation: Documentation | None = None
+    modele: FauxModele,
+    catalogue: CatalogueActions,
+    documentation: Documentation | None = None,
+    rag_actif: bool = False,
 ) -> LLMService:
     return LLMService(
         modele,
@@ -69,6 +72,7 @@ def service(
         nom_modele="openai/gpt-oss-120b",
         seuil=0.7,
         documentation=documentation,
+        rag_actif=rag_actif,
     )
 
 
@@ -240,6 +244,23 @@ def test_sans_rag_aucune_recherche(
 
     assert resultat.recherche is None
     assert resultat.diagnostic is not None
+
+
+def test_rag_demande_mais_pas_charge_est_une_panne(
+    catalogue_actions: CatalogueActions, evenement: Event, incident: Incident
+) -> None:
+    """Modèle ou client impossible à charger au démarrage : chaque analyse le signale."""
+    labels = {"type_incident": "BACKEND", "statut": "documentation_indisponible"}
+    avant = REGISTRY.get_sample_value("intelliops_rag_recherches_total", labels) or 0.0
+    modele = faux_modele(conclusion(preuves=["Job unit-tests failed with exit code 1"]))
+    llm = service(modele, catalogue_actions, rag_actif=True)  # demandé, mais rien de chargé
+
+    resultat = analyser(llm, evenement, incident, IncidentType.BACKEND)
+
+    assert resultat.recherche is not None
+    assert resultat.recherche.statut is StatutRecherche.DOCUMENTATION_INDISPONIBLE
+    assert resultat.diagnostic is not None
+    assert REGISTRY.get_sample_value("intelliops_rag_recherches_total", labels) == avant + 1
 
 
 @pytest.mark.filterwarnings("ignore:Payload indexes have no effect")
