@@ -115,13 +115,12 @@ default:
     expire_in: 1 week
 
 # ----------------------------------------------------------------- audit
-# Dependances vulnerables (CVE). Non bloquant : signale, l'equipe decide.
+# Dependances vulnerables (CVE). Bloquant : une faille connue arrete le pipeline (que faire : README.md).
 # Tourne aussi chaque semaine (schedule) : de nouvelles CVE sortent sans
 # que les dependances changent.
 .audit:
   stage: security
   needs: []
-  allow_failure: true
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
     - if: *feature-push
@@ -137,14 +136,14 @@ default:
 # ----------------------------------------------------------------- build
 # Image de production construite UNE fois et poussee dans le registre,
 # taguee par commit. Les etapes suivantes reutilisent cette image exacte.
+# Sans cache : les correctifs du systeme (apt-get / apk upgrade) sont repris a chaque construction,
+# sinon une ancienne couche garderait des failles deja corrigees.
 .build:
   extends: [.docker, .rules-component]
   stage: build
   script:
     - >
-      docker buildx build --target production --push
-      --cache-from "type=registry,ref=$CACHE_REF:production"
-      --cache-to "type=registry,ref=$CACHE_REF:production,mode=max,image-manifest=true,oci-mediatypes=true"
+      docker buildx build --target production --push --no-cache
       --label "org.opencontainers.image.revision=$CI_COMMIT_SHA"
       -t "$CI_REGISTRY_IMAGE/$COMPONENT:$IMAGE_TAG" "$COMPONENT"
 
@@ -152,7 +151,8 @@ default:
 # Trivy sur l'image poussee :
 #   1. rapport JSON de toutes les vulnerabilites
 #   2. affichage HIGH + CRITICAL dans les logs
-#   3. blocage si une faille CRITICAL a un correctif disponible
+#   3. blocage si une faille HIGH ou CRITICAL a un correctif disponible
+#      (exceptions : .trivyignore.yaml seulement, avec une raison et une date de fin)
 # Pipeline programme : rescanne l'image "dev" deja publiee.
 .scan:
   stage: scan
@@ -170,7 +170,7 @@ default:
   script:
     - trivy image --scanners vuln --format json --output "trivy-$COMPONENT.json" --exit-code 0 "$CI_REGISTRY_IMAGE/$COMPONENT:$SCAN_TAG"
     - trivy image --severity HIGH,CRITICAL --exit-code 0 "$CI_REGISTRY_IMAGE/$COMPONENT:$SCAN_TAG"
-    - trivy image --severity CRITICAL --ignore-unfixed --exit-code 1 "$CI_REGISTRY_IMAGE/$COMPONENT:$SCAN_TAG"
+    - trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$CI_REGISTRY_IMAGE/$COMPONENT:$SCAN_TAG"
   allow_failure: false
   artifacts:
     when: always
