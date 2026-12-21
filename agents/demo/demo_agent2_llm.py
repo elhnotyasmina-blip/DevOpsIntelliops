@@ -9,8 +9,12 @@ jamais de vraies données d'entreprise.
 Ce qu'on doit voir :
   1. les règles ne reconnaissent pas le cas : route LLM ;
   2. l'incident est grave : la v1 PRÉLIMINAIRE part tout de suite (règles) ;
-  3. le LLM demande les logs du conteneur, conclut, le code vérifie : la v2 (LLM).
-"""
+  3. le LLM demande les logs du conteneur, conclut, le code vérifie : la v2 (LLM) ;
+  4. la documentation (RAG) : passages retrouvés avec leur cosinus, ceux que le LLM cite
+     (rag_sources) et le bilan (rag_status).
+
+Le RAG lit Qdrant (QDRANT_URL) : depuis ta machine, http://localhost:6333.
+Sans RAG : RAG_ACTIVE=false. Qdrant arrêté : l'analyse continue, rag_status UNAVAILABLE."""
 
 import json
 import time
@@ -25,7 +29,8 @@ from app.agents.analysis.graphe import construire_graphe
 from app.agents.analysis.idempotence import DepotIdempotenceMemoire
 from app.agents.analysis.llm.fournisseurs import ConfigurationLLMInvalide
 from app.agents.analysis.llm.outils import LecteurSimule
-from app.agents.analysis.llm.service import LLMService, creer_service
+from app.agents.analysis.llm.prompt import identifiant_passage, libelle_passage
+from app.agents.analysis.llm.service import LLMService, ResultatLLM, creer_service
 from app.catalogue.chargement import charger_catalogue
 from app.catalogue.graphe import construire_voisins
 from app.config import Settings
@@ -82,6 +87,36 @@ def lancer(contexte: ContexteAgent2) -> dict:
     return etat
 
 
+def garder_resultats(llm: LLMService) -> list[ResultatLLM]:
+    """Espion de démo : le graphe ne garde que l'Analyse, on veut aussi voir les passages."""
+    resultats: list[ResultatLLM] = []
+    analyser = llm.analyser
+
+    def analyser_et_garder(*args, **kwargs) -> ResultatLLM:  # type: ignore[no-untyped-def]
+        resultat = analyser(*args, **kwargs)
+        resultats.append(resultat)
+        return resultat
+
+    llm.analyser = analyser_et_garder  # type: ignore[method-assign]
+    return resultats
+
+
+def afficher_documentation(resultat: ResultatLLM) -> None:
+    """Ce que la documentation a donné au LLM : D1, D2... avec leur origine et leur cosinus."""
+    if resultat.recherche is None:
+        print("RAG désactivé : aucune recherche.")
+        return
+    print(f"Recherche automatique : {resultat.recherche.statut.value}")
+    automatiques = len(resultat.recherche.passages)
+    for rang, passage in enumerate(resultat.passages_fournis, start=1):
+        origine = "automatique" if rang <= automatiques else "outil du LLM"
+        print(
+            f"  {identifiant_passage(rang)} [{origine}] cosinus {passage.score:.2f}"
+            f"  {libelle_passage(passage)}"
+        )
+    print(f"Recherches faites par le LLM avec l'outil : {resultat.recherches_outil}")
+
+
 def main() -> None:
     print("\n=== 1. DÉMARRAGE : le worker prépare le LLM à partir de la configuration ===")
     config = Settings()
@@ -97,6 +132,8 @@ def main() -> None:
         print(f"LLM non configuré : {erreur}")
         return
     print(f"LLM : {llm.fournisseur} / {llm.nom_modele}")
+    print(f"RAG : {'actif' if llm.documentation else 'désactivé'} ({config.qdrant_url})")
+    resultats = garder_resultats(llm)
 
     print("\n=== 2. TRAITEMENT d'un cas inconnu des règles ===")
     etat = lancer(construire_contexte(llm))
@@ -107,6 +144,19 @@ def main() -> None:
             print(etat[cle].model_dump_json(indent=2, exclude_none=True))
         else:
             print("(aucune)")
+
+    print("\n=== DOCUMENTATION (RAG) ===")
+    if resultats:
+        afficher_documentation(resultats[-1])
+        r = resultats[-1]
+        print(f"Lectures : {r.lectures}, limite de tours atteinte : {r.limite_atteinte}")
+    else:
+        print("(le LLM n'a pas été appelé)")
+    if "analyse_llm" in etat:
+        analyse = etat["analyse_llm"]
+        print(f"rag_status = {analyse.rag_status.value}")
+        for source in analyse.rag_sources:
+            print(f"  citée : {source.document} (cosinus {source.score:.2f})")
 
 
 if __name__ == "__main__":
