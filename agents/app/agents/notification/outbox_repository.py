@@ -13,6 +13,7 @@ from app.agents.notification.outbox_contracts import (
     OutboxEnqueueResult,
     OutboxErrorCode,
     OutboxRecord,
+    OutboxStatus,
 )
 
 MAX_RETRY_DELAY_SECONDS = 300
@@ -23,7 +24,7 @@ class OutboxRepositoryError(RuntimeError):
 
 
 def compute_outbox_retry_delay(attempts: int) -> int:
-    """Calcule un délai exponentiel plafonné."""
+    """Calcule un délai exponentiel plafonné à 300 secondes."""
 
     if (
         not isinstance(attempts, int)
@@ -31,16 +32,13 @@ def compute_outbox_retry_delay(attempts: int) -> int:
         or attempts < 1
     ):
         raise ValueError(
-            "Le nombre de tentatives doit être positif."
+            "Le nombre de tentatives doit être un entier positif."
         )
 
     delay = 1
 
     for _ in range(attempts - 1):
-        delay = min(
-            delay * 2,
-            MAX_RETRY_DELAY_SECONDS,
-        )
+        delay = min(delay * 2, MAX_RETRY_DELAY_SECONDS)
 
         if delay == MAX_RETRY_DELAY_SECONDS:
             break
@@ -84,8 +82,8 @@ class PostgresOutboxRepository:
             ) as connection:
 
                 # Un message concurrent peut être supprimé après
-                # confirmation Laravel. Dans ce cas, on retente
-                # l'insertion avec exactement le même identifiant.
+                # confirmation Laravel. On retente alors l'insertion
+                # avec exactement le même identifiant.
                 for _ in range(3):
                     cursor = connection.execute(
                         """
@@ -129,8 +127,7 @@ class PostgresOutboxRepository:
                     if existing is None:
                         continue
 
-                    # Même identifiant et même contenu :
-                    # l'enregistrement existe déjà.
+                    # Même identifiant et même contenu.
                     if existing["same_payload"]:
                         return OutboxEnqueueResult(
                             id=history.id,
@@ -375,7 +372,7 @@ class PostgresOutboxRepository:
             ) from None
 
     # =====================================================
-    # 5. Planification des nouvelles tentatives
+    # 5. Planification du retry
     # =====================================================
 
     def schedule_retry(
@@ -437,7 +434,6 @@ class PostgresOutboxRepository:
             ) as connection:
 
                 # Lecture du compteur directement en base.
-                # La réservation doit toujours être valide.
                 cursor = connection.execute(
                     """
                     SELECT attempts
@@ -498,4 +494,187 @@ class PostgresOutboxRepository:
         except psycopg.Error:
             raise OutboxRepositoryError(
                 "Impossible de planifier le retry Outbox."
+            ) from None
+
+    # =====================================================
+    # 6. Rejet définitif du message
+    # =====================================================
+
+    def reject(
+        self,
+        message_id: UUID,
+        lock_token: UUID,
+        *,
+        error_code: OutboxErrorCode,
+        http_status: int,
+    ) -> bool:
+        """Conserve un message définitivement refusé par Laravel."""
+
+        if not isinstance(error_code, OutboxErrorCode):
+            raise TypeError(
+                "Le code d'erreur Outbox est invalide."
+            )
+
+        if (
+            not isinstance(http_status, int)
+            or isinstance(http_status, bool)
+        ):
+            raise ValueError(
+                "Le statut HTTP doit être un entier."
+            )
+
+        valid_rejection = (
+            error_code == OutboxErrorCode.IDEMPOTENCY_CONFLICT
+            and http_status == 409
+        ) or (
+            error_code == OutboxErrorCode.VALIDATION_ERROR
+            and http_status == 422
+        )
+
+        if not valid_rejection:
+            raise ValueError(
+                "Seuls les rejets HTTP 409 et 422 sont autorisés "
+                "avec leur code d'erreur correspondant."
+            )
+
+        return self._mark_terminal(
+            message_id,
+            lock_token,
+            status=OutboxStatus.REJECTED,
+            error_code=error_code,
+            http_status=http_status,
+        )
+
+    # =====================================================
+    # 7. Blocage pour intervention humaine
+    # =====================================================
+
+    def block(
+        self,
+        message_id: UUID,
+        lock_token: UUID,
+        *,
+        error_code: OutboxErrorCode,
+        http_status: int | None = None,
+    ) -> bool:
+        """Bloque un message nécessitant une intervention humaine."""
+
+        if not isinstance(error_code, OutboxErrorCode):
+            raise TypeError(
+                "Le code d'erreur Outbox est invalide."
+            )
+
+        if http_status is not None and (
+            not isinstance(http_status, int)
+            or isinstance(http_status, bool)
+            or not 100 <= http_status <= 599
+        ):
+            raise ValueError(
+                "Le statut HTTP est invalide."
+            )
+
+        if error_code == OutboxErrorCode.AUTHENTICATION_ERROR:
+            if http_status not in (None, 401, 403):
+                raise ValueError(
+                    "Une erreur d'authentification exige "
+                    "un statut HTTP 401, 403 ou aucun statut."
+                )
+
+        elif error_code == OutboxErrorCode.AUTH_PROVIDER_ERROR:
+            if http_status is not None:
+                raise ValueError(
+                    "Une erreur du fournisseur d'authentification "
+                    "ne doit pas contenir de statut HTTP Laravel."
+                )
+
+        elif error_code == OutboxErrorCode.UNEXPECTED_RESPONSE:
+            if (
+                http_status is None
+                or http_status in (200, 201, 401, 403, 409, 422)
+                or 500 <= http_status <= 599
+            ):
+                raise ValueError(
+                    "Le statut HTTP ne correspond pas "
+                    "à une réponse Laravel inattendue."
+                )
+
+        else:
+            raise ValueError(
+                "Ce code d'erreur n'autorise pas "
+                "le blocage du message."
+            )
+
+        return self._mark_terminal(
+            message_id,
+            lock_token,
+            status=OutboxStatus.BLOCKED,
+            error_code=error_code,
+            http_status=http_status,
+        )
+
+    # =====================================================
+    # 8. Transition vers un état non réessayable
+    # =====================================================
+
+    def _mark_terminal(
+        self,
+        message_id: UUID,
+        lock_token: UUID,
+        *,
+        status: OutboxStatus,
+        error_code: OutboxErrorCode,
+        http_status: int | None,
+    ) -> bool:
+        """Enregistre un rejet ou un blocage sans supprimer le message."""
+
+        if not isinstance(message_id, UUID):
+            raise TypeError(
+                "L'identifiant du message doit être un UUID."
+            )
+
+        if not isinstance(lock_token, UUID):
+            raise TypeError(
+                "L'identifiant du verrou doit être un UUID."
+            )
+
+        try:
+            with psycopg.connect(
+                self._dsn.get_secret_value(),
+                connect_timeout=5,
+                row_factory=dict_row,
+            ) as connection:
+
+                cursor = connection.execute(
+                    """
+                    UPDATE agents.notification_outbox
+                    SET
+                        status = %s,
+                        updated_at = statement_timestamp(),
+                        locked_until = NULL,
+                        lock_token = NULL,
+                        last_error = %s,
+                        last_http_status = %s
+                    WHERE id = %s
+                      AND status = 'PROCESSING'
+                      AND lock_token = %s
+                      AND locked_until > clock_timestamp()
+                    RETURNING id
+                    """,
+                    (
+                        status.value,
+                        error_code.value,
+                        http_status,
+                        message_id,
+                        lock_token,
+                    ),
+                )
+
+                updated = cursor.fetchone()
+
+                return updated is not None
+
+        except psycopg.Error:
+            raise OutboxRepositoryError(
+                "Impossible d'enregistrer le rejet "
+                "ou le blocage du message Outbox."
             ) from None
