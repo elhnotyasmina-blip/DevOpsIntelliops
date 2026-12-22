@@ -2,23 +2,15 @@
 
 import os
 from collections.abc import Iterator
-from pathlib import Path
 
 import psycopg
 import pytest
 from psycopg.conninfo import conninfo_to_dict
 
 from app.config import settings
+from app.migrations.migrate import run_migrations
 
 TEST_DATABASE_NAME = "intelliops_agent1_test"
-
-MIGRATION_PATH = (
-    Path(__file__).resolve().parents[2]
-    / "app"
-    / "inbox_outbox"
-    / "migrations"
-    / "001_create_inbox.sql"
-)
 
 
 @pytest.fixture(scope="session")
@@ -46,12 +38,20 @@ def test_database_url() -> str:
             cursor.execute(
                 "SELECT current_database(), current_user"
             )
+
             identity = cursor.fetchone()
 
             if identity != (TEST_DATABASE_NAME, "agents"):
                 pytest.fail("Unexpected PostgreSQL identity")
 
-            cursor.execute(MIGRATION_PATH.read_text(encoding="utf-8"))
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(
+            settings,
+            "database_url",
+            database_url,
+        )
+
+        run_migrations()
 
     return database_url
 

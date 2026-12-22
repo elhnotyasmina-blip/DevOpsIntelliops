@@ -28,10 +28,8 @@ from app.agents.notification.outbox_repository import (
 MIGRATION_PATH = (
     Path(__file__).resolve().parents[2]
     / "app"
-    / "agents"
-    / "notification"
     / "migrations"
-    / "001_create_notification_outbox.sql"
+    / "002_create_notification_outbox.sql"
 )
 
 

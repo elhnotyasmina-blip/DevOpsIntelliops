@@ -173,6 +173,7 @@ test-webhooks:
           - agents/app/security/**/*
           - agents/app/api/**/*
           - agents/app/inbox_outbox/**/*
+          - agents/app/migrations/**/*
           - docker-compose.yml
           - ci/infra.yml
         compare_to: refs/heads/dev

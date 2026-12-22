@@ -105,14 +105,14 @@ done
 
 echo "  ok    PostgreSQL disponible avec le role agents"
 
-docker exec -i \
-    -e "PGPASSWORD=$AGENTS_DB_PASSWORD" \
-    "$NOM-postgres" \
-    psql -h 127.0.0.1 -U agents -d "$DB_NAME" \
-    -v ON_ERROR_STOP=1 \
-    < "$ROOT/agents/app/inbox_outbox/migrations/001_create_inbox.sql"
+docker run --rm \
+    --network "$NOM-base" \
+    -e "DATABASE_URL=postgresql://agents:$AGENTS_DB_PASSWORD@postgres:5432/$DB_NAME" \
+    --entrypoint python \
+    "$AGENTS" \
+    -m app.migrations.migrate
 
-echo "  ok    migration agents.inbox appliquee"
+echo "  ok    migrations des agents appliquees"
 
 # prod : comme en production (GitLab.com, une source a jeton) ; dev : les 9 sources
 creer "$NOM-prod" "gitlab prometheus=203.0.113.7"
