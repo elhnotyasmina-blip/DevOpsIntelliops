@@ -73,7 +73,7 @@ Options en plus : passées telles quelles à `ansible-playbook`. Exemple : `./ru
 | V1 : Docker Compose sur chacune des 4 VM ; k3s en V2 (VM 1 et VM 4), VM 2 et VM 3 hors cluster | **Confirmée** (Livrable 1) |
 | Deux couches (machines, environnement), bootstrap hors de `machines.yml` | Décidée |
 | Un projet Compose par environnement, services partagés (Ollama, supervision) déployés par prod | Décidée, à valider avec l'équipe |
-| Noms d'hôte entre VM (`vm-data`, `vm-llm`) dans `/etc/hosts` : pour l'administration de la VM seulement. Un conteneur ne lit pas ce fichier : les adresses du `.env` (`DB_HOST`, `QDRANT_URL`, `LLM_BASE_URL`) sont des IP, calculées depuis l'inventaire | Décidée |
+| Noms d'hôte entre VM (`vm-data`, `vm-llm`) dans `/etc/hosts` : pour l'administration de la VM seulement. Un conteneur ne lit pas ce fichier : les adresses du `.env` (`DB_HOST`, `QDRANT_URL`, `LLM_OLLAMA_BASE_URL `) sont des IP, calculées depuis l'inventaire | Décidée |
 | Ports hôte : une seule table, `intelliops_ports` (`inventories/local/group_vars/all.yml`). Le pare-feu, le `.env` et `verify.yml` en sont calculés ; `deploy` refuse un port écrit aussi dans `deploy_variables` | Décidée |
 | Compose : base + `.prod` + `docker-compose.vm-<role>.yml` (branche `feat/compose-par-vm`), ports liés à l'IP privée (`BIND_IP`) | Décidée |
 | Pare-feu : `ufw` pour l'hôte, `DOCKER-USER` pour les conteneurs | Décidée, **à tester** |

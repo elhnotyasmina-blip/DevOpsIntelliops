@@ -14,5 +14,5 @@ deploy_variables_calculees:
   QDRANT_PORT: "{{ deploy_ports.qdrant }}"
   QDRANT_URL: "http://{{ deploy_ip_data }}:{{ deploy_ports.qdrant }}"
   OLLAMA_PORT: "{{ intelliops_ports_partages.ollama }}"
-  LLM_BASE_URL: "http://{{ deploy_ip_llm }}:{{ intelliops_ports_partages.ollama }}"
+  LLM_OLLAMA_BASE_URL: "http://{{ deploy_ip_llm }}:{{ intelliops_ports_partages.ollama }}"
   GRAFANA_PORT: "{{ intelliops_ports_partages.grafana }}"
