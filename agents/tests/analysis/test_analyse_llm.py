@@ -238,7 +238,7 @@ def test_rag_sources_seulement_les_passages_cites(evenement: Event, incident: In
     analyse = construire(evenement, incident, resultat)
 
     assert analyse.rag_sources == (
-        RagSource(document="conteneur_oom v1 · Remediations", score=0.74),
+        RagSource(document="conteneur_oom", document_version=1, section="Remediations", score=0.74),
     )
 
 
@@ -249,10 +249,7 @@ def test_rag_sources_dans_l_ordre_des_citations_avec_le_cosinus(
 
     analyse = construire(evenement, incident, resultat)
 
-    assert [s.document for s in analyse.rag_sources] == [
-        "conteneur_oom v1 · Remediations",
-        "conteneur_oom v1 · Causes and triggers",
-    ]
+    assert [s.section for s in analyse.rag_sources] == ["Remediations", "Causes and triggers"]
     assert analyse.rag_sources[1].score == 0.8235
 
 

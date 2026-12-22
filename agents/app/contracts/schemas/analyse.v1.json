@@ -136,23 +136,36 @@
     },
     "RagSource": {
       "additionalProperties": false,
-      "description": "Document du RAG utilisé pour l'analyse, avec son score de pertinence.",
+      "description": "Passage de la base de connaissances cité par l'analyse, avec sa pertinence.",
       "properties": {
         "document": {
-          "maxLength": 300,
-          "pattern": "\\S",
+          "maxLength": 100,
+          "pattern": "^[a-z][a-z0-9_]*$",
           "title": "Document",
           "type": "string"
+        },
+        "document_version": {
+          "minimum": 1,
+          "title": "Document Version",
+          "type": "integer"
         },
         "score": {
           "maximum": 1,
           "minimum": 0,
           "title": "Score",
           "type": "number"
+        },
+        "section": {
+          "maxLength": 50,
+          "pattern": "\\S",
+          "title": "Section",
+          "type": "string"
         }
       },
       "required": [
         "document",
+        "document_version",
+        "section",
         "score"
       ],
       "title": "RagSource",

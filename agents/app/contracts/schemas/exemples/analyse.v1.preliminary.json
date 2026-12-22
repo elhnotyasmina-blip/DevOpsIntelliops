@@ -16,11 +16,14 @@
     "last_seen": "2026-11-20T10:15:00Z"
   },
   "criticality": "HIGH",
-  "source_severity": "MEDIUM",
-  "criticality_reasons": [{"factor": "critical_component", "effect": 1}],
+  "source_severity": "LOW",
+  "criticality_reasons": [
+    {"factor": "production", "effect": 1},
+    {"factor": "composant_critique", "effect": 1}
+  ],
   "analysis_status": "PRELIMINARY",
   "method": "RULE",
-  "confidence": null,
+  "confidence": 0.6,
   "changes_from_previous": null,
   "summary": "Le job unit-tests du pipeline backend a échoué (exit code 1).",
   "probable_cause": "Un test unitaire échoue.",

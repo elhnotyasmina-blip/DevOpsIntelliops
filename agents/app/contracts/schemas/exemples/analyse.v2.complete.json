@@ -16,8 +16,11 @@
     "last_seen": "2026-11-20T10:15:00Z"
   },
   "criticality": "HIGH",
-  "source_severity": "MEDIUM",
-  "criticality_reasons": [{"factor": "critical_component", "effect": 1}],
+  "source_severity": "LOW",
+  "criticality_reasons": [
+    {"factor": "production", "effect": 1},
+    {"factor": "composant_critique", "effect": 1}
+  ],
   "analysis_status": "COMPLETE",
   "method": "LLM",
   "confidence": 0.82,
@@ -36,7 +39,14 @@
     "risk": "HIGH",
     "requires_approval": true
   },
-  "rag_sources": [{"document": "runbooks/pipeline-tests-instables.md", "score": 0.78}],
+  "rag_sources": [
+    {
+      "document": "pipeline_tests_instables",
+      "document_version": 1,
+      "section": "Causes and triggers",
+      "score": 0.78
+    }
+  ],
   "llm_meta": {"provider": "ollama", "model": "qwen3:4b", "attempts": 1, "failure_cause": null},
   "rag_status": "USED"
 }

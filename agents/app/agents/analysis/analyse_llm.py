@@ -27,7 +27,7 @@ from ...contracts.analyse import (
 from ...contracts.event import Event
 from .analyse_regle import MAX_COMPOSANTS, titre
 from .correlation import Incident
-from .llm.prompt import identifiant_passage, libelle_passage
+from .llm.prompt import identifiant_passage
 from .llm.service import ResultatLLM
 from .llm.verification import PLAFOND_INCOMPLETE
 from .rag.recherche import StatutRecherche
@@ -66,7 +66,12 @@ def sources_rag(resultat: ResultatLLM) -> tuple[RagSource, ...]:
         for rang, passage in enumerate(resultat.passages_fournis, start=1)
     }
     return tuple(
-        RagSource(document=libelle_passage(passage)[:300], score=round(passage.score, 4))
+        RagSource(
+            document=passage.fiche_id,
+            document_version=passage.version,
+            section=passage.section,
+            score=round(passage.score, 4),
+        )
         for identifiant in resultat.diagnostic.sources
         if (passage := par_identifiant.get(identifiant)) is not None
     )

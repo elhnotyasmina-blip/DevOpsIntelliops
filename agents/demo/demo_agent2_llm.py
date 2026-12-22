@@ -156,7 +156,8 @@ def main() -> None:
         analyse = etat["analyse_llm"]
         print(f"rag_status = {analyse.rag_status.value}")
         for source in analyse.rag_sources:
-            print(f"  citée : {source.document} (cosinus {source.score:.2f})")
+            passage = f"{source.document} v{source.document_version} · {source.section}"
+            print(f"  citée : {passage} (cosinus {source.score:.2f})")
 
 
 if __name__ == "__main__":

@@ -19,6 +19,7 @@ DEUX_EVENEMENTS = [
     "3f6c2b1e-8d4a-4c3b-9f1e-2a7d5c9b0e14",
     "7b2e4d6f-1a3c-4e5b-8d7f-9c0a1b2c3d4e",
 ]
+SOURCE_RAG = {"document": "conteneur_oom", "document_version": 1, "section": "Checks", "score": 0.8}
 
 
 def test_analyse_preliminaire_valide(analyse_valide: dict[str, Any]) -> None:
@@ -152,7 +153,7 @@ def test_champ_inconnu_refuse(analyse_valide: dict[str, Any]) -> None:
         # Documentation (RAG)
         ({"rag_status": "USED"}, "USED si et seulement si rag_sources"),
         (
-            {"rag_sources": [{"document": "conteneur_oom v1 · Remediations", "score": 0.8}]},
+            {"rag_sources": [SOURCE_RAG]},
             "USED si et seulement si rag_sources",
         ),
         ({"rag_status": "NONE_RELEVANT"}, "NOT_CONSULTED si et seulement si aucun LLM"),

@@ -111,10 +111,12 @@ class RecommendedAction(_Strict):
 
 
 class RagSource(_Strict):
-    """Document du RAG utilisé pour l'analyse, avec son score de pertinence."""
+    """Passage de la base de connaissances cité par l'analyse, avec sa pertinence."""
 
-    document: str = Field(max_length=300, pattern=r"\S")
-    score: float = Field(ge=0, le=1)
+    document: str = Field(max_length=100, pattern=MOTIF_CODE)  # identifiant de la fiche
+    document_version: int = Field(ge=1)  # version de la fiche utilisée
+    section: str = Field(max_length=50, pattern=r"\S")  # partie de la fiche (ex. Checks)
+    score: float = Field(ge=0, le=1)  # similarité cosinus avec la question
 
 
 class LlmMeta(_Strict):
@@ -130,7 +132,7 @@ class Analyse(_Strict):
     """Analyse versionnée d'un incident : un message complet, jamais modifié après envoi."""
 
     # Identité et traçabilité
-    schema_version: Literal["1.1"]  # 1.1 : ajout de rag_status
+    schema_version: Literal["1.1"]  # 1.1 : rag_status, rag_sources détaillé (fiche, section)
     incident_id: UUID
     version: int = Field(ge=1)
     created_at: AwareDatetime

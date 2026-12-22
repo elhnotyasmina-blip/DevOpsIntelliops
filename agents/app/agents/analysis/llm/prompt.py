@@ -88,7 +88,7 @@ def identifiant_passage(rang: int) -> str:
 
 
 def libelle_passage(passage: Passage) -> str:
-    """Comment on nomme un passage : au LLM (dans le prompt) et à l'équipe (rag_sources)."""
+    """Comment on nomme un passage au LLM, dans le prompt (ex. « conteneur_oom v2 · Checks »)."""
     return f"{passage.fiche_id} v{passage.version} · {passage.section}"
 
 
