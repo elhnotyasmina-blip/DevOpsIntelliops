@@ -15,6 +15,7 @@ import type {
 vi.mock('../../../src/modules/audit/services/auditService', () => ({
   auditService: {
     list: vi.fn(),
+    listAccessLogs: vi.fn(),
     getById: vi.fn(),
     verifyIntegrity: vi.fn(),
   },
@@ -27,6 +28,8 @@ const record: AuditLog = {
     type: 'USER',
     id: '2',
     name: 'Admin',
+    email: 'admin@intelliops.local',
+    role: 'ADMIN',
   },
   action: 'USER_LOGIN_SUCCEEDED',
   subject: {
@@ -54,6 +57,7 @@ const integrityResponse: AuditIntegrityResponse = {
 };
 
 const listMock = vi.mocked(auditService.list);
+const accessMock = vi.mocked(auditService.listAccessLogs);
 const detailMock = vi.mocked(auditService.getById);
 const verifyMock = vi.mocked(auditService.verifyIntegrity);
 
@@ -79,6 +83,7 @@ beforeEach(() => {
   });
 
   listMock.mockResolvedValue(listResponse);
+  accessMock.mockResolvedValue({ ...listResponse, data: [{ ...record, action: 'AUDIT_VIEWED' }] });
   detailMock.mockResolvedValue(record);
   verifyMock.mockResolvedValue(integrityResponse);
 });
@@ -277,7 +282,7 @@ describe('AuditLogsPage — filters', () => {
       expect(actionFilter).toBeEnabled();
     });
 
-    await user.click(screen.getByRole('button', { name: 'Reset all filters' }));
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
 
     await waitFor(() => {
       expect(listMock).toHaveBeenLastCalledWith({ per_page: 50 }, expect.any(AbortSignal));
@@ -443,5 +448,104 @@ describe('AuditLogsPage — chain integrity', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Too many requests. Please try again later.',
     );
+  });
+});
+
+describe('AuditLogsPage — new filters and views', () => {
+  it.each(['Admin', 'admin@intelliops.local'])('submits search explicitly: %s', async (search) => {
+    const user = await renderPage();
+    await user.type(screen.getByRole('searchbox'), search);
+    expect(listMock).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Search', exact: true }));
+    await waitFor(() =>
+      expect(listMock).toHaveBeenLastCalledWith({ search, per_page: 50 }, expect.any(AbortSignal)),
+    );
+  });
+  it('submits a trimmed search with Enter', async () => {
+    const user = await renderPage();
+    await user.type(screen.getByRole('searchbox'), '  Admin  {Enter}');
+    await waitFor(() =>
+      expect(listMock).toHaveBeenLastCalledWith(
+        { search: 'Admin', per_page: 50 },
+        expect.any(AbortSignal),
+      ),
+    );
+  });
+  it('filters by actor role', async () => {
+    const user = await renderPage();
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Filter by actor role' }),
+      'ADMIN',
+    );
+    await waitFor(() =>
+      expect(listMock).toHaveBeenLastCalledWith(
+        { actor_role: 'ADMIN', per_page: 50 },
+        expect.any(AbortSignal),
+      ),
+    );
+  });
+  it('combines search and role', async () => {
+    const user = await renderPage();
+    await user.type(screen.getByRole('searchbox'), 'Admin{Enter}');
+    const role = screen.getByRole('combobox', { name: 'Filter by actor role' });
+    await waitFor(() => {
+      expect(listMock).toHaveBeenCalledTimes(2);
+      expect(role).toBeEnabled();
+    });
+    await user.selectOptions(role, 'ADMIN');
+    await waitFor(() =>
+      expect(listMock).toHaveBeenLastCalledWith(
+        { search: 'Admin', actor_role: 'ADMIN', per_page: 50 },
+        expect.any(AbortSignal),
+      ),
+    );
+  });
+  it('switches to access logs and hides the action filter', async () => {
+    const user = await renderPage();
+    await user.click(screen.getByRole('button', { name: 'Access logs' }));
+    expect(await screen.findByText('Audit history consulted')).toBeInTheDocument();
+    expect(accessMock).toHaveBeenCalledWith({ per_page: 50 }, expect.any(AbortSignal));
+    expect(screen.queryByRole('combobox', { name: 'Filter by action' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Application logs' }));
+    expect(await screen.findByText('Successful authentication')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Filter by action' })).toBeInTheDocument();
+  });
+  it('resets the cursor when switching views', async () => {
+    const user = await renderPage();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() =>
+      expect(listMock).toHaveBeenLastCalledWith(
+        { per_page: 50, cursor: 'next-cursor' },
+        expect.any(AbortSignal),
+      ),
+    );
+    await user.click(screen.getByRole('button', { name: 'Access logs' }));
+    await waitFor(() =>
+      expect(accessMock).toHaveBeenLastCalledWith({ per_page: 50 }, expect.any(AbortSignal)),
+    );
+  });
+  it('disables Clear filters initially', async () => {
+    await renderPage();
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeDisabled();
+  });
+  it('clears an unsubmitted search without a new request', async () => {
+    const user = await renderPage();
+    const search = screen.getByRole('searchbox');
+    await user.type(search, 'Admin');
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(search).toHaveValue('');
+    expect(listMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeDisabled();
+  });
+  it('displays email and current role in the table and modal', async () => {
+    const user = await renderPage();
+    const table = within(screen.getByRole('table'));
+    expect(table.getByText('admin@intelliops.local')).toBeInTheDocument();
+    expect(table.getByText('ADMIN')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'View audit record 30' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByText('Current actor role')).toBeInTheDocument();
+    expect(dialog.getByText('admin@intelliops.local')).toBeInTheDocument();
+    expect(dialog.getByText('ADMIN')).toBeInTheDocument();
   });
 });
