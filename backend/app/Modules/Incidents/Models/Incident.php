@@ -30,6 +30,8 @@ use InvalidArgumentException;
  * @property Carbon $first_seen_at
  * @property Carbon $last_seen_at
  * @property Carbon|null $resolved_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
  */
 #[Fillable([
     'title', 'type', 'severity', 'status', 'component', 'environment',
@@ -82,11 +84,31 @@ class Incident extends Model
     }
 
     /**
+     * Historique des statuts, du plus ancien au plus recent.
+     *
+     * @return HasMany<IncidentStatusChange, $this>
+     */
+    public function statusChanges(): HasMany
+    {
+        return $this->hasMany(IncidentStatusChange::class)->orderBy('changed_at')->orderBy('id');
+    }
+
+    /**
      * @return HasMany<Approval, $this>
      */
     public function approvals(): HasMany
     {
         return $this->hasMany(Approval::class);
+    }
+
+    /**
+     * Une demande de validation attend une decision humaine (en attente et pas expiree).
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeAwaitingApproval(Builder $query): void
+    {
+        $query->whereHas('approvals', fn (Builder $approvals) => $approvals->awaitingDecision());
     }
 
     /**

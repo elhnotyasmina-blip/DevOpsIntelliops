@@ -2,18 +2,21 @@
 # A ajouter APRES docker-compose.vm-app.yml (equipe infra) :
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
 #     -f docker-compose.vm-app.yml -f monitoring/compose/vm-app.yml up -d
-# cadvisor et node-exporter tournent sur chaque VM : rien a ecrire ici.
+# Staging : ajouter en plus -f docker-compose.staging.yml, a la fin.
+# cadvisor et node-exporter tournent une fois par VM, avec la production : rien a ecrire ici.
 x-hors-vm: &hors-vm
   profiles: !override [hors-vm]
 
 services:
   alertmanager: *hors-vm
   postgres-exporter: *hors-vm
+  # Sauvegardes de PostgreSQL : sur vm-data, a cote de la base
+  postgres-sauvegarde: *hors-vm
 
   collecteur:
     profiles: !reset []
     volumes:
-      - ./monitoring/collecteurs/app.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/collecteurs/${INTELLIOPS_ENV:?INTELLIOPS_ENV manquant dans .env (prod ou staging)}/app.yml:/etc/prometheus/prometheus.yml:ro
     extra_hosts: ["reception:${MONITORING_IP:?MONITORING_IP manquant dans .env (IP privee de vm-monitoring)}"]
     # Jeton Keycloak pour lire les mesures du backend, demande sans sortir de la VM
     secrets: [prometheus_client_secret]

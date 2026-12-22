@@ -3,19 +3,20 @@
 # sonneraient sans arret. Tests : monitoring/prometheus/tests/production.test.yml.
 groups:
   # Nombres ATTENDUS : monitoring/prometheus/attendus/ (serveur-unique.yml ou vm.yml).
-  # L'etiquette vm n'existe que si la production est repartie sur plusieurs VM.
+  # Les etiquettes vm et environment n'existent que sur plusieurs VM. environment d'un conteneur :
+  # son dossier systeme (monitoring/collecteurs/prod/), donc prod, staging ou "autre" (non range).
   - name: conteneurs-presents
     rules:
       # Conteneurs vus depuis moins de 90 s. Le filtre est necessaire : cAdvisor date lui-meme
       # ses mesures, Prometheus garderait un conteneur arrete pendant 5 minutes.
       - record: intelliops:containers_running
         expr: |
-          count by (vm, composant) (
+          count by (environment, vm, composant) (
             label_replace(
-              container_last_seen{image=~"(.*/)?(intelliops/(frontend|backend|agents)|qdrant/qdrant|keycloak/keycloak|library/postgres|ollama/ollama|grafana/grafana)[:@].*"}
+              container_last_seen{image=~"(.*/)?(intelliops/(frontend|backend|agents|postgres)|qdrant/qdrant|keycloak/keycloak|library/postgres|ollama/ollama|grafana/grafana)[:@].*"}
                 > time() - 90,
               "composant", "$2", "image",
-              "(.*/)?(intelliops/(?:frontend|backend|agents)|qdrant/qdrant|keycloak/keycloak|library/postgres|ollama/ollama|grafana/grafana)[:@].*"
+              "(.*/)?(intelliops/(?:frontend|backend|agents|postgres)|qdrant/qdrant|keycloak/keycloak|library/postgres|ollama/ollama|grafana/grafana)[:@].*"
             )
           )
 
@@ -28,28 +29,29 @@ groups:
         expr: |
           (
             intelliops:containers_expected
-              - on (vm, composant) (intelliops:containers_running or on (vm, composant) intelliops:containers_expected * 0)
+              - on (environment, vm, composant) (intelliops:containers_running or on (environment, vm, composant) intelliops:containers_expected * 0)
           ) > 0
           and on (vm) (up{job="cadvisor"} == 1 and timestamp(up{job="cadvisor"}) > time() - 60)
         for: 1m
         labels:
           severity: critical
         annotations:
-          summary: "Conteneur arrete ({{ $labels.composant }}){{ with $labels.vm }} sur vm-{{ . }}{{ end }}"
+          summary: "Conteneur arrete ({{ $labels.composant }}){{ with $labels.vm }} sur vm-{{ . }}{{ end }}{{ if eq $labels.environment \"staging\" }} (staging){{ end }}"
           description: "Il manque {{ $value }} conteneur(s) {{ $labels.composant }} depuis environ 3 minutes. Pour savoir lequel : docker compose ps -a."
 
       # Plusieurs VM : un collecteur muet = toute sa VM invisible (VM eteinte, reseau, mot de passe,
       # certificat expire). TargetDown ne peut pas le voir : plus aucune mesure n'arrive.
+      # Staging : seulement si ses conteneurs tournent encore (attendus/vm.yml). Eteint = normal.
       - alert: CollectorSilent
         expr: |
           intelliops:collectors_expected
-            unless on (vm) (timestamp(up{job="collecteur"}) > time() - 120)
+            unless on (environment, vm) (timestamp(up{job="collecteur"}) > time() - 120)
         for: 1m
         labels:
           severity: critical
         annotations:
-          summary: "Plus aucune mesure de vm-{{ $labels.vm }}"
-          description: "Le collecteur de vm-{{ $labels.vm }} n'envoie plus rien depuis environ 3 minutes : VM eteinte, reseau coupe ou collecteur arrete. Cette VM n'est plus surveillee."
+          summary: "Plus aucune mesure de vm-{{ $labels.vm }}{{ if eq $labels.environment \"staging\" }} (staging){{ end }}"
+          description: "Le collecteur ({{ $labels.environment }}) de vm-{{ $labels.vm }} n'envoie plus rien depuis environ 3 minutes : {{ if eq $labels.environment \"staging\" }}collecteur arrete ou bloque, alors que des conteneurs de staging tournent. Staging n'est plus surveille sur cette VM.{{ else }}VM eteinte, reseau coupe ou collecteur arrete. Cette VM n'est plus surveillee.{{ end }}"
 
       # Docker relance un conteneur qui plante : il semble present, mais ne travaille pas
       - alert: ContainerRestartLoop
@@ -57,18 +59,19 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "Conteneur qui redemarre en boucle ({{ $labels.image }}){{ with $labels.vm }} sur vm-{{ . }}{{ end }}"
+          summary: "Conteneur qui redemarre en boucle ({{ $labels.image }}){{ with $labels.vm }} sur vm-{{ . }}{{ end }}{{ if eq $labels.environment \"staging\" }} (staging){{ end }}"
           description: "{{ $value }} redemarrages en 15 minutes (conteneur {{ $labels.name | printf \"%.12s\" }}). La raison est dans ses logs."
 
       # Verification chaque nuit a 2 h + 2 h de marge. Jamais verifie (0) : 26 h apres l'installation.
       # Voit aussi un planificateur (backend-scheduler) allume mais bloque.
+      # Sans staging : eteint la nuit, il ne verifie rien et c'est normal. Idem NoEventsReceived.
       - alert: AuditNotVerified
         expr: |
-          (intelliops_audit_last_verification_timestamp_seconds > 0
-            and time() - intelliops_audit_last_verification_timestamp_seconds > 26 * 3600)
+          (intelliops_audit_last_verification_timestamp_seconds{environment!="staging"} > 0
+            and time() - intelliops_audit_last_verification_timestamp_seconds{environment!="staging"} > 26 * 3600)
           or
-          (intelliops_audit_last_verification_timestamp_seconds == 0
-            and intelliops_audit_last_verification_timestamp_seconds offset 26h == 0)
+          (intelliops_audit_last_verification_timestamp_seconds{environment!="staging"} == 0
+            and intelliops_audit_last_verification_timestamp_seconds{environment!="staging"} offset 26h == 0)
         labels:
           severity: warning
         annotations:
@@ -78,9 +81,84 @@ groups:
       # Toutes sources confondues : une seule source silencieuse n'est pas forcement en panne.
       # Aucune mesure avant le premier evenement recu : l'alerte ne peut pas sonner avant.
       - alert: NoEventsReceived
-        expr: time() - max(intelliops_last_event_timestamp_seconds) > 3 * 86400
+        expr: time() - max(intelliops_last_event_timestamp_seconds{environment!="staging"}) > 3 * 86400
         labels:
           severity: warning
         annotations:
           summary: Plus aucun evenement recu
           description: "Aucune source n'a envoye d'evenement depuis plus de 3 jours : la collecte (agent 1) est sans doute en panne."
+
+  # Sauvegardes de PostgreSQL (postgres-sauvegarde, docs/architecture/sauvegardes.md).
+  # Staging n'en a pas (donnees fictives) : filtre environment!="staging" partout.
+  - name: sauvegardes
+    rules:
+      # Chaque nuit a 1 h UTC + marge. Depot vide (0) : sonne aussi.
+      - alert: BackupTooOld
+        expr: time() - intelliops_backup_last_success_timestamp_seconds{environment!="staging"} > 26 * 3600
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: Sauvegarde de la base trop ancienne
+          description: "Aucune sauvegarde reussie de PostgreSQL depuis plus de 26 heures. Lire : docker compose logs postgres-sauvegarde."
+
+      # Nouvel essai automatique chaque heure : l'alerte s'eteint au premier essai reussi
+      - alert: BackupFailed
+        expr: intelliops_backup_last_attempt_success{environment!="staging"} == 0
+        labels:
+          severity: warning
+        annotations:
+          summary: Sauvegarde de la base en echec
+          description: "La derniere sauvegarde de PostgreSQL a echoue (nouvel essai chaque heure). Lire : docker compose logs postgres-sauvegarde."
+
+      # Stockage injoignable, acces refuse ou mauvaise cle de chiffrement
+      - alert: BackupRepositoryUnavailable
+        expr: intelliops_backup_repository_ok{environment!="staging"} == 0
+        for: 30m
+        labels:
+          severity: critical
+        annotations:
+          summary: Stockage des sauvegardes inutilisable
+          description: "Le depot des sauvegardes est injoignable ou illisible depuis 30 minutes (reseau, cle d'acces au stockage, cle de chiffrement). Detail : docker compose exec postgres-sauvegarde pgbackrest info."
+
+      # Les journaux de modifications ne partent plus : on ne peut plus revenir a la derniere
+      # minute, et ils s'accumulent sur le disque de vm-data jusqu'a le remplir
+      - alert: WalArchivingFailing
+        expr: |
+          intelliops_backup_wal_last_failed_timestamp_seconds{environment!="staging"}
+            > intelliops_backup_wal_last_archived_timestamp_seconds{environment!="staging"}
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: Envoi des journaux de modifications en echec
+          description: "PostgreSQL n'arrive plus a envoyer ses journaux de modifications au stockage depuis 10 minutes : les dernieres modifications ne sont plus protegees et ces journaux remplissent le disque. Lire : docker compose logs postgres."
+
+      # Sauvegarde non restaurable, ou journal d'audit restaure altere
+      - alert: RestoreTestFailed
+        expr: intelliops_restore_test_success{environment!="staging"} == 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Test de restauration en echec
+          description: "La derniere sauvegarde n'a pas pu etre restauree, ou le journal d'audit de la base restauree est altere. Lire : docker compose logs postgres-sauvegarde ; relancer : docker compose exec postgres-sauvegarde sauvegarde-service tester."
+
+      # Un test chaque dimanche : 8 jours sans test = planificateur bloque
+      - alert: RestoreTestTooOld
+        expr: time() - intelliops_restore_test_timestamp_seconds{environment!="staging"} > 8 * 86400
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Aucun test de restauration recent
+          description: "Aucun test de restauration depuis plus de 8 jours. Lancer : docker compose exec postgres-sauvegarde sauvegarde-service tester."
+
+      # Plus aucune mesure : sans elle, les alertes ci-dessus ne peuvent plus sonner
+      - alert: BackupMetricsMissing
+        expr: absent(intelliops_backup_repository_ok{environment!="staging"})
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: Sauvegardes non surveillees
+          description: "Aucune mesure de postgres-sauvegarde depuis 15 minutes : conteneur arrete, secrets/sauvegarde/secrets.conf absent, ou variables SAUVEGARDE_* manquantes. Lire : docker compose logs postgres-sauvegarde."

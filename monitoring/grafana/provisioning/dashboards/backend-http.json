@@ -19,6 +19,31 @@
   "templating": {
     "list": [
       {
+        "name": "environnement",
+        "label": "Environnement",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(up, environment)",
+          "refId": "environnement"
+        },
+        "definition": "label_values(up, environment)",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": [],
+        "description": "prod et staging, jamais additionnés. Vide en dev et sur un seul serveur."
+      },
+      {
         "name": "backend",
         "label": "Conteneur",
         "type": "custom",
@@ -86,8 +111,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum(rate(intelliops_http_requests_total{job=~\"$backend\"}[$__rate_interval]))",
-          "legendFormat": "",
+          "expr": "sum by (environment) (rate(intelliops_http_requests_total{environment=~\"$environnement\",job=~\"$backend\"}[$__rate_interval]))",
+          "legendFormat": "{{environment}}",
           "range": true
         }
       ]
@@ -149,8 +174,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "(sum(rate(intelliops_http_requests_total{job=~\"$backend\",status=\"5xx\"}[$__rate_interval])) or vector(0)) / sum(rate(intelliops_http_requests_total{job=~\"$backend\"}[$__rate_interval]))",
-          "legendFormat": "",
+          "expr": "(sum by (environment) (rate(intelliops_http_requests_total{environment=~\"$environnement\",job=~\"$backend\",status=\"5xx\"}[$__rate_interval])) or sum by (environment) (rate(intelliops_http_requests_total{environment=~\"$environnement\",job=~\"$backend\"}[$__rate_interval])) * 0) / sum by (environment) (rate(intelliops_http_requests_total{environment=~\"$environnement\",job=~\"$backend\"}[$__rate_interval]))",
+          "legendFormat": "{{environment}}",
           "range": true
         }
       ]
@@ -210,8 +235,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(intelliops_http_request_duration_seconds_bucket{job=~\"$backend\"}[$__rate_interval])))",
-          "legendFormat": "",
+          "expr": "histogram_quantile(0.95, sum by (environment, le) (rate(intelliops_http_request_duration_seconds_bucket{environment=~\"$environnement\",job=~\"$backend\"}[$__rate_interval])))",
+          "legendFormat": "{{environment}}",
           "range": true
         }
       ]
@@ -263,8 +288,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum(rate(intelliops_http_requests_total{job=~\"$backend\",status=\"4xx\"}[$__rate_interval])) / sum(rate(intelliops_http_requests_total{job=~\"$backend\"}[$__rate_interval]))",
-          "legendFormat": "",
+          "expr": "sum by (environment) (rate(intelliops_http_requests_total{environment=~\"$environnement\",job=~\"$backend\",status=\"4xx\"}[$__rate_interval])) / sum by (environment) (rate(intelliops_http_requests_total{environment=~\"$environnement\",job=~\"$backend\"}[$__rate_interval]))",
+          "legendFormat": "{{environment}}",
           "range": true
         }
       ]
@@ -326,8 +351,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum by (job, status) (rate(intelliops_http_requests_total{job=~\"$backend\"}[$__rate_interval]))",
-          "legendFormat": "{{job}} {{status}}",
+          "expr": "sum by (environment, job, status) (rate(intelliops_http_requests_total{environment=~\"$environnement\",job=~\"$backend\"}[$__rate_interval]))",
+          "legendFormat": "{{environment}} {{job}} {{status}}",
           "range": true
         }
       ]
@@ -389,8 +414,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum by (job, le) (rate(intelliops_http_request_duration_seconds_bucket{job=~\"$backend\"}[$__rate_interval])))",
-          "legendFormat": "{{job}}",
+          "expr": "histogram_quantile(0.95, sum by (environment, job, le) (rate(intelliops_http_request_duration_seconds_bucket{environment=~\"$environnement\",job=~\"$backend\"}[$__rate_interval])))",
+          "legendFormat": "{{environment}} {{job}}",
           "range": true
         }
       ]
@@ -452,8 +477,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "topk(10, histogram_quantile(0.95, sum by (job, route, le) (rate(intelliops_http_request_duration_seconds_bucket{job=~\"$backend\"}[$__rate_interval]))))",
-          "legendFormat": "{{route}} ({{job}})",
+          "expr": "topk(10, histogram_quantile(0.95, sum by (environment, job, route, le) (rate(intelliops_http_request_duration_seconds_bucket{environment=~\"$environnement\",job=~\"$backend\"}[$__rate_interval]))))",
+          "legendFormat": "{{environment}} {{route}} ({{job}})",
           "range": true
         }
       ]
@@ -511,8 +536,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "topk(10, sum by (job, route) (increase(intelliops_http_requests_total{job=~\"$backend\",status=\"5xx\"}[$__range])) > 0)",
-          "legendFormat": "{{route}} ({{job}})",
+          "expr": "topk(10, sum by (environment, job, route) (increase(intelliops_http_requests_total{environment=~\"$environnement\",job=~\"$backend\",status=\"5xx\"}[$__range])) > 0)",
+          "legendFormat": "{{environment}} {{route}} ({{job}})",
           "range": true
         },
         {
@@ -521,8 +546,8 @@
             "uid": "prometheus"
           },
           "refId": "B",
-          "expr": "sum(increase(intelliops_http_requests_total{job=~\"$backend\"}[$__range])) * 0 unless on () (sum by (job, route) (increase(intelliops_http_requests_total{job=~\"$backend\",status=\"5xx\"}[$__range])) > 0)",
-          "legendFormat": "Aucune erreur",
+          "expr": "sum by (environment) (increase(intelliops_http_requests_total{environment=~\"$environnement\",job=~\"$backend\"}[$__range])) * 0 unless on (environment) (sum by (environment, job, route) (increase(intelliops_http_requests_total{environment=~\"$environnement\",job=~\"$backend\",status=\"5xx\"}[$__range])) > 0)",
+          "legendFormat": "{{environment}} Aucune erreur",
           "range": true
         }
       ]
@@ -584,8 +609,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "topk(10, sum by (job, route) (rate(intelliops_http_requests_total{job=~\"$backend\"}[$__rate_interval])))",
-          "legendFormat": "{{route}} ({{job}})",
+          "expr": "topk(10, sum by (environment, job, route) (rate(intelliops_http_requests_total{environment=~\"$environnement\",job=~\"$backend\"}[$__rate_interval])))",
+          "legendFormat": "{{environment}} {{route}} ({{job}})",
           "range": true
         }
       ]

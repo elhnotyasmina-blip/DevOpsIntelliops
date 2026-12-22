@@ -8,6 +8,7 @@
   },
   "prConcurrentLimit": 5,
   "prHourlyLimit": 2,
+  "rebaseWhen": "behind-base-branch",
   "enabledManagers": [
     "composer",
     "npm",
@@ -18,6 +19,16 @@
     "pip_requirements",
     "custom.regex"
   ],
+  "composer": {
+    "lockFileMaintenance": {
+      "description": "Refresh the whole composer.lock at every Renovate run, transitive packages included (Symfony comes from Laravel). Outside the open PR limit, so security fixes are never queued",
+      "enabled": true,
+      "schedule": ["at any time"],
+      "prConcurrentLimit": 0,
+      "branchConcurrentLimit": 0,
+      "prHourlyLimit": 0
+    }
+  },
   "pip_requirements": {
     "managerFilePatterns": [
       "/^agents/requirements(-dev)?\\.txt$/"

@@ -1,6 +1,7 @@
 .DEFAULT_GOAL := help
 COMPOSE ?= docker compose
-PROD    := $(COMPOSE) -f docker-compose.yml -f docker-compose.prod.yml
+# Production : profil edge = portier HTTPS (traefik), seule entree publique
+PROD    := $(COMPOSE) -f docker-compose.yml -f docker-compose.prod.yml --profile edge
 COMPONENTS := backend frontend agents
 
 help: ## Affiche l'aide
@@ -13,7 +14,7 @@ init: ## Cree .env depuis .env.example
 key: ## Genere une APP_KEY Laravel (a coller dans BACKEND_APP_KEY du .env)
 	@docker run --rm alpine:3.22 sh -c 'echo "base64:$$(head -c 32 /dev/urandom | base64)"'
 
-agent-secret: ## Genere un secret fort (AGENT_*_SECRET, ORCHESTRATOR_SECRET, PROMETHEUS_CLIENT_SECRET, KEYCLOAK_*_PASSWORD du .env de prod)
+agent-secret: ## Genere un secret fort (AGENT_*_SECRET, ORCHESTRATOR_SECRET, PROMETHEUS_CLIENT_SECRET, KEYCLOAK_*_PASSWORD, QDRANT_API_KEY du .env de prod)
 	@docker run --rm alpine:3.22 sh -c 'head -c 32 /dev/urandom | od -An -tx1 | tr -d " \n"; echo'
 
 webhook-secret: ## Genere le secret d'une source (a mettre dans secrets/webhooks/<source>, voir secrets/README.md)
@@ -80,13 +81,19 @@ agents-lock: ## Regenere requirements.lock / requirements-dev.lock (apres modif 
 	  uv pip compile requirements-dev.txt --universal --python-version 3.12 --generate-hashes -c requirements.lock -o requirements-dev.lock'
 
 # ------------------------------------------------------------------ qualite
-test: $(addprefix test-,$(COMPONENTS)) test-db test-monitoring test-webhooks ## Chaine qualite des 3 composants (cible Docker "test") + base + monitoring + webhooks
+test: $(addprefix test-,$(COMPONENTS)) test-db test-monitoring test-webhooks test-edge ## Chaine qualite des 3 composants (cible Docker "test") + base + monitoring + webhooks + portier HTTPS
 
 test-db: ## Tests de la base (journal d'audit) sur un PostgreSQL jetable
 	sh scripts/test-db.sh
 
 test-monitoring: ## Regles d'alerte, configuration Prometheus / Alertmanager, tableaux de bord
 	sh scripts/test-monitoring.sh
+
+test-edge: ## Portier HTTPS (Traefik reel) : redirection, HSTS, TLS, vraie adresse, staging reserve
+	sh scripts/test-edge.sh
+
+test-sauvegarde: ## Sauvegardes PostgreSQL (pgBackRest reel) : restauration, derniere minute, sinistre, sabotages
+	sh scripts/test-sauvegarde.sh
 
 test-webhooks: ## Entree des webhooks (nginx + agent 1 reels) : adresses, signature, limites
 	docker build --target test -t intelliops/agents:test agents
@@ -127,4 +134,4 @@ clean: ## Supprime conteneurs ET volumes (donnees perdues)
 	$(COMPOSE) down -v
 
 .PHONY: help init key build up up-llm down ps logs db-init migrate audit-verify backend-shell backend-install \
-	agents-lock webhook-secret webhooks webhooks-dev-secrets webhooks-check webhooks-stop test-webhooks prod-webhooks prod-webhooks-stop test test-backend test-frontend test-agents test-db test-monitoring scan prod prod-migrate prod-down clean
+	agents-lock webhook-secret webhooks webhooks-dev-secrets webhooks-check webhooks-stop test-webhooks test-edge test-sauvegarde prod-webhooks prod-webhooks-stop test test-backend test-frontend test-agents test-db test-monitoring scan prod prod-migrate prod-down clean

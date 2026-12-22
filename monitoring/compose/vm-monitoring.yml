@@ -2,12 +2,17 @@
 # A ajouter APRES docker-compose.vm-monitoring.yml (equipe infra) :
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
 #     -f docker-compose.vm-monitoring.yml -f monitoring/compose/vm-monitoring.yml up -d
+# Projet partage : une seule supervision pour prod et staging (INTELLIOPS_ENV=prod).
 # cadvisor et node-exporter tournent sur chaque VM : rien a ecrire ici.
 x-hors-vm: &hors-vm
   profiles: !override [hors-vm]
 
 services:
+  # Entree des webhooks : sur vm-app seulement, meme si le profil "webhooks" est actif ici
+  webhook-gateway: *hors-vm
   postgres-exporter: *hors-vm
+  # Sauvegardes de PostgreSQL : sur vm-data, a cote de la base
+  postgres-sauvegarde: *hors-vm
 
   prometheus:
     # Le central ne lit pas le backend : ni secret Keycloak, ni controle de ce secret
@@ -23,6 +28,8 @@ services:
     volumes:
       - ./monitoring/prometheus/central.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/prometheus/attendus/vm.yml:/etc/prometheus/attendus/attendus.yml:ro
+    # Ne lit que les services de cette VM : plus de backend-net, donc aucune sortie
+    networks: !override [monitoring-net]
 
   # SEUL port du monitoring ouvert aux autres VM, sur l'IP privee. Pare-feu : vm-app, vm-data
   # et vm-llm seulement.

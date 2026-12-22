@@ -21,6 +21,9 @@ on:
       run_iac:
         required: true
         type: boolean
+      run_edge:
+        required: true
+        type: boolean
 
 permissions:
   contents: read
@@ -44,6 +47,7 @@ jobs:
       KEYCLOAK_ADMIN_PASSWORD: ci-placeholder
       KEYCLOAK_DB_PASSWORD: ci-placeholder
       PROMETHEUS_CLIENT_SECRET: ci-placeholder
+      QDRANT_API_KEY: ci-placeholder
 
     steps:
       - name: Checkout source
@@ -88,18 +92,14 @@ jobs:
             -e KEYCLOAK_ADMIN_PASSWORD \
             -e KEYCLOAK_DB_PASSWORD \
             -e PROMETHEUS_CLIENT_SECRET \
+            -e QDRANT_API_KEY \
             "$DOCKER_CLI_IMAGE" sh -ec '
               docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.override.yml config --quiet
               docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+              docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.prod.yml --profile edge config --quiet
 
-              for vm in app data llm monitoring; do
-                BIND_IP=10.0.0.10 MONITORING_IP=10.0.0.14 \
-                  docker compose --env-file .env.example \
-                  -f docker-compose.yml \
-                  -f docker-compose.prod.yml \
-                  -f "monitoring/compose/vm-$vm.yml" \
-                  config --quiet || exit 1
-              done
+              # Every VM, production and staging (same check as ci/infra.yml)
+              sh scripts/test-monitoring-vm.sh
 
               for f in docker-compose.override.yml docker-compose.prod.yml; do
                 CONFIG=$(docker compose --env-file .env.example -f docker-compose.yml -f "$f" config)
@@ -186,6 +186,22 @@ jobs:
 
       - name: PostgreSQL integration tests
         run: sh scripts/test-db.sh
+
+  test-edge:
+    if: inputs.run_edge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: HTTPS gateway tests
+        run: sh scripts/test-edge.sh
 
   lint-api:
     if: inputs.run_api
@@ -342,7 +358,7 @@ jobs:
           promtool check config --syntax-only monitoring/prometheus/prometheus.yml
           promtool check config --syntax-only monitoring/prometheus/central.yml
 
-          for f in monitoring/collecteurs/*.yml; do
+          for f in monitoring/collecteurs/*/*.yml; do
             promtool check config --agent --syntax-only "$f" || exit 1
           done
 

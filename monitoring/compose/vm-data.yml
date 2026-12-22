@@ -2,15 +2,18 @@
 # A ajouter APRES docker-compose.vm-data.yml (equipe infra) :
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
 #     -f docker-compose.vm-data.yml -f monitoring/compose/vm-data.yml up -d
-# cadvisor et node-exporter tournent sur chaque VM : rien a ecrire ici.
+# Staging : ajouter en plus -f docker-compose.staging.yml, a la fin.
+# cadvisor et node-exporter tournent une fois par VM, avec la production : rien a ecrire ici.
 x-hors-vm: &hors-vm
   profiles: !override [hors-vm]
 
 services:
+  # Entree des webhooks : sur vm-app seulement, meme si le profil "webhooks" est actif ici
+  webhook-gateway: *hors-vm
   alertmanager: *hors-vm
 
   collecteur:
     profiles: !reset []
     volumes:
-      - ./monitoring/collecteurs/data.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/collecteurs/${INTELLIOPS_ENV:?INTELLIOPS_ENV manquant dans .env (prod ou staging)}/data.yml:/etc/prometheus/prometheus.yml:ro
     extra_hosts: ["reception:${MONITORING_IP:?MONITORING_IP manquant dans .env (IP privee de vm-monitoring)}"]

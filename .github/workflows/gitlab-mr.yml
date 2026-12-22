@@ -32,6 +32,8 @@ jobs:
       backend_test: ${{ steps.plan.outputs.backend_test }}
       frontend: ${{ steps.plan.outputs.frontend }}
       agents: ${{ steps.plan.outputs.agents }}
+      postgres: ${{ steps.plan.outputs.postgres }}
+      edge: ${{ steps.plan.outputs.edge }}
       audit_backend: ${{ steps.plan.outputs.audit_backend }}
       audit_frontend: ${{ steps.plan.outputs.audit_frontend }}
       audit_agents: ${{ steps.plan.outputs.audit_agents }}
@@ -212,6 +214,15 @@ jobs:
       cache_mode: none
       publish: false
 
+  postgres:
+    if: needs.prepare.outputs.eligible == 'true' && needs.prepare.outputs.postgres == 'true'
+    needs: [prepare, gitleaks]
+    uses: ./.github/workflows/production.yml
+    with:
+      component: postgres
+      ref: ${{ needs.prepare.outputs.ref }}
+      publish: false
+      publish_tag: latest
   infrastructure:
     needs: prepare
     if: needs.prepare.outputs.eligible == 'true'
@@ -223,6 +234,7 @@ jobs:
       run_database: ${{ needs.prepare.outputs.database == 'true' }}
       run_api: ${{ needs.prepare.outputs.api == 'true' }}
       run_iac: ${{ needs.prepare.outputs.iac == 'true' }}
+      run_edge: ${{ needs.prepare.outputs.edge == 'true' }}
 
   sonar-mr:
     needs: [prepare, backend, frontend, agents]
@@ -346,6 +358,7 @@ jobs:
       - backend
       - frontend
       - agents
+      - postgres
       - infrastructure
       - sonar-mr
 

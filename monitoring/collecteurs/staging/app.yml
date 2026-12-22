@@ -1,19 +1,20 @@
-# Collecteur de la VM app : backend, agents, conteneurs, machine.
-# Prometheus en mode agent : il lit les services de SA machine et envoie les mesures au
-# Prometheus central (vm-monitoring). Ni alerte, ni historique ici.
-# Memes cibles que prometheus.yml (verifie par scripts/test-monitoring.sh).
+# Collecteur de STAGING de la VM app : backend, agents. Demarre et s'arrete avec staging.
+# Ni la machine ni les conteneurs : le collecteur de production les lit deja.
+# Memes cibles que la production (verifie par scripts/test-monitoring.sh).
 global:
   scrape_interval: 15s
-  # Ajoutees a chaque mesure envoyee : de quelle VM et de quel environnement elle vient
+  # Garde-fou : une lecture qui depasse cette limite est refusee (alerte TargetDown). Un bug de
+  # staging ne peut donc pas remplir le stockage commun et effacer l'historique de la production.
+  sample_limit: 5000
   external_labels:
-    environment: prod
+    environment: staging
     vm: app
 
 remote_write:
   # "reception" : adresse de vm-monitoring (extra_hosts, variable MONITORING_IP)
   - url: https://reception:9443/api/v1/write
     basic_auth:
-      username: collecteur
+      username: staging
       password_file: /run/secrets/collecteur_password
     tls_config:
       # Seul ce certificat est accepte : impossible de se faire passer pour le central
@@ -21,20 +22,10 @@ remote_write:
       min_version: TLS12
 
 scrape_configs:
-  # Le collecteur lui-meme : sans nouvelle de lui, l'alerte CollectorSilent sonne
+  # Le collecteur lui-meme : sans nouvelle de lui, staging est considere comme eteint
   - job_name: collecteur
     static_configs:
       - targets: ["localhost:9090"]
-
-  # Conteneurs : memoire, processeur, reseau, arrets par manque de memoire
-  - job_name: cadvisor
-    static_configs:
-      - targets: ["cadvisor:8080"]
-
-  # Serveur : disque, memoire, processeur
-  - job_name: node
-    static_configs:
-      - targets: ["node-exporter:9100"]
 
   # backend-internal : mesures metier (evenements, incidents, approbations, notifications,
   # securite) et requetes HTTP des agents. Route interne protegee, jeton Keycloak du client

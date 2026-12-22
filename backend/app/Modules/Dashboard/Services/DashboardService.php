@@ -2,7 +2,6 @@
 
 namespace App\Modules\Dashboard\Services;
 
-use App\Modules\Agents\Contracts\AgentsHealthReader;
 use App\Modules\Incidents\Contracts\IncidentDashboardReader;
 use App\Modules\Notifications\Contracts\NotificationDashboardReader;
 use App\Modules\Sources\Contracts\EventDashboardReader;
@@ -14,7 +13,6 @@ class DashboardService
         private readonly EventDashboardReader $events,
         private readonly IncidentDashboardReader $incidents,
         private readonly NotificationDashboardReader $notifications,
-        private readonly AgentsHealthReader $agents,
     ) {}
 
     /**
@@ -51,17 +49,6 @@ class DashboardService
             'recent_incidents' => $incidentData['recent_incidents'],
             'pending_approvals' => $incidentData['pending_approval_items'],
             'recent_notifications' => $this->notifications->recent($user),
-        ];
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    public function health(): array
-    {
-        return [
-            'agents' => $this->agents->read(),
-            'checked_at' => now()->utc()->toIso8601ZuluString(),
         ];
     }
 }

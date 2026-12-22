@@ -3,8 +3,8 @@
 Comment brancher un outil surveillé sur IntelliOps. Décisions : [ADR 0006](../adr/0006-securite-webhooks-sources.md).
 
 ```
-GitLab.com ──HTTPS──► proxy de l'entreprise ──► webhook-gateway ──► agents-api
-            signé          (certificat)         (adresse, IP,       (signature)
+GitLab.com ──HTTPS──► portier (Traefik)   ──► webhook-gateway ──► agents-api
+            signé       (certificat, /ingest/)  (adresse, IP,       (signature)
                                                  taille, débit)
 ```
 
@@ -61,10 +61,10 @@ WEBHOOK_SOURCES="gitlab trivy=any prometheus=203.0.113.7"
 
 À faire dans cet ordre : l'entrée n'est ouverte qu'à la fin.
 
-1. **HTTPS** : sur le proxy de l'entreprise, relayer `https://<domaine>/ingest/gitlab` vers
-   `127.0.0.1:8090`. Le proxy doit **ajouter** l'adresse du client à `X-Forwarded-For`
-   (nginx : `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`), sinon tout est
-   refusé en `403`. Il ne doit pas modifier le corps : la signature serait fausse.
+1. **HTTPS** : donner un nom à l'entrée (`EDGE_HOOKS_DOMAINE` dans `.env`) : le portier
+   relaie alors `https://<domaine>/ingest/…` vers l'entrée des webhooks, en ajoutant la vraie
+   adresse du client à `X-Forwarded-For`, sans toucher au corps
+   ([`https.md`](https.md)). L'entrée n'est plus publiée sur la machine.
 2. **IntelliOps**, Paramètres > Sources : créer la source `GITLAB`, la laisser inactive.
 3. **GitLab**, projet surveillé > Settings > Webhooks > Add new webhook :
    - URL : `https://<domaine>/ingest/gitlab` ;
@@ -88,6 +88,24 @@ WEBHOOK_SOURCES="gitlab trivy=any prometheus=203.0.113.7"
 
 GitLab suspend un webhook après 4 échecs de suite et le désactive définitivement après 40.
 Un test réussi le réactive.
+
+## Tester une source sur le staging
+
+L'entrée des webhooks du staging est **fermée par défaut**. Pour un test avec le vrai GitLab
+(plusieurs VM, vm-app) :
+
+| Étape | Où | Quoi |
+|---|---|---|
+| 1 | GitLab | Un **deuxième** webhook, vers `https://<EDGE_HOOKS_STAGING_DOMAINE>/ingest/gitlab`, avec son propre signing token. Jamais celui de la production |
+| 2 | Projet staging | Ce jeton dans `secrets/webhooks/gitlab` du staging |
+| 3 | `.env` du staging | `WEBHOOK_SOURCES=gitlab` et `COMPOSE_PROFILES=webhooks`, puis redéployer |
+| 4 | `.env` du projet partagé | `EDGE_HOOKS_STAGING_DOMAINE=<nom>`, puis redéployer le portier |
+| 5 | GitLab | Test > Pipeline events : réponse attendue `200` |
+
+Après le test : **désactiver le webhook dans GitLab avant d'éteindre le staging** (sinon GitLab le
+suspend après 4 échecs), vider `EDGE_HOOKS_STAGING_DOMAINE` et retirer `COMPOSE_PROFILES`.
+
+Pour un test sans GitLab, `scripts/send_webhook.py` envoie des messages d'exemple.
 
 ## Remplacer un secret
 

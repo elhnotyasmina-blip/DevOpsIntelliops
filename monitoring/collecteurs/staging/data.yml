@@ -1,0 +1,33 @@
+# Collecteur de STAGING de la VM data : PostgreSQL. Demarre et s'arrete avec staging.
+# Ni la machine ni les conteneurs : le collecteur de production les lit deja.
+# Memes cibles que la production (verifie par scripts/test-monitoring.sh).
+global:
+  scrape_interval: 15s
+  # Garde-fou : une lecture qui depasse cette limite est refusee (alerte TargetDown). Un bug de
+  # staging ne peut donc pas remplir le stockage commun et effacer l'historique de la production.
+  sample_limit: 5000
+  external_labels:
+    environment: staging
+    vm: data
+
+remote_write:
+  # "reception" : adresse de vm-monitoring (extra_hosts, variable MONITORING_IP)
+  - url: https://reception:9443/api/v1/write
+    basic_auth:
+      username: staging
+      password_file: /run/secrets/collecteur_password
+    tls_config:
+      # Seul ce certificat est accepte : impossible de se faire passer pour le central
+      ca_file: /run/secrets/reception_cert
+      min_version: TLS12
+
+scrape_configs:
+  # Le collecteur lui-meme : sans nouvelle de lui, staging est considere comme eteint
+  - job_name: collecteur
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # PostgreSQL : en vie, connexions, taille, transactions
+  - job_name: postgres
+    static_configs:
+      - targets: ["postgres-exporter:9187"]
