@@ -13,6 +13,7 @@ make init        # cree .env depuis .env.example
 make key         # genere une cle Laravel -> coller dans BACKEND_APP_KEY du .env
 make up          # demarre toute la stack (dev) ; migrations Laravel automatiques
 make up-llm      # + Ollama (LLM local)
+make up-monitoring # + monitoring : Prometheus, Grafana, Alertmanager, exporters
 make help        # toutes les commandes
 ```
 
@@ -22,8 +23,9 @@ make help        # toutes les commandes
 | Backend API | http://localhost:8080/api/v1 (sante : `/up`) |
 | Agents API | http://localhost:8000/health |
 | Qdrant | http://localhost:6333/dashboard |
-| Prometheus | http://localhost:9090 |
-| Grafana | http://localhost:3000 |
+| Prometheus (`make up-monitoring`) | http://localhost:9090 |
+| Grafana (`make up-monitoring`) | http://localhost:3000 (voir `docs/architecture/monitoring.md`) |
+| Alertes du monitoring (dev) | Mailpit, http://localhost:8025 |
 | Mailpit | http://localhost:8025 |
 
 Les ports se changent dans `.env` (`FRONTEND_PORT`, `BACKEND_PORT`, ...).
@@ -33,9 +35,9 @@ Les ports se changent dans `.env` (`FRONTEND_PORT`, `BACKEND_PORT`, ...).
 |---|---|
 | `docker-compose.yml` | Base commune : services, reseaux segmentes, volumes. Aucun port publie. |
 | `docker-compose.override.yml` | Dev (charge automatiquement) : code monte, rechargement a chaud, ports publies. |
-| `docker-compose.prod.yml` | Prod (`make prod`) : images `production`, durcissement, seuls frontend et Grafana publies. |
+| `docker-compose.prod.yml` | Prod (`make prod`) : images `production`, durcissement, seul le portier HTTPS (Traefik, 80 et 443) est publie : il mene au frontend, au staging (adresses autorisees) et a l'entree des webhooks (`docs/architecture/https.md`). Grafana sur 127.0.0.1 : tunnel SSH ou VPN ; Qdrant exige `QDRANT_API_KEY` ; serveur email obligatoire et chiffre, le staging garde tout dans sa boite de test (`docs/architecture/emails.md`). Staging : jamais de donnees de la prod, base au nom `..._staging` verifiee au demarrage (`docs/architecture/donnees-staging.md`). Premier administrateur : `php artisan users:invite-admin` (`docs/architecture/premier-admin.md`). |
 
-En production le frontend (Nginx) est le seul point d'entree : il sert l'application et relaie `/api` vers le backend (meme origine, pas de CORS). En dev, Vite fait le meme relais.
+En production le portier HTTPS (Traefik) est la seule porte ouverte ; derriere lui, le frontend (Nginx) sert l'application et relaie `/api` vers le backend (meme origine, pas de CORS). En dev, Vite fait le meme relais.
 
 ## Reseaux (segmentation)
 Chaque service ne voit que ceux dont il a besoin : un conteneur compromis n'atteint pas le reste.
@@ -43,10 +45,12 @@ Chaque service ne voit que ceux dont il a besoin : un conteneur compromis n'atte
 | Reseau | Services | Pourquoi |
 |---|---|---|
 | `frontend-net` | frontend, backend | Relais `/api` : le frontend ne joint **que** le backend |
-| `backend-net` | backend, backend-internal, backend-migrate, backend-worker, agents-api, agents-worker, postgres, qdrant, ollama, mailpit, prometheus | Donnees, RAG, LLM, emails, collecte des metriques. `backend-internal` (routes internes des agents) n'est **que** sur ce reseau : ni le frontend ni Internet ne le joignent |
-| `monitoring-net` | prometheus, grafana | Grafana (expose en prod) ne joint que Prometheus |
+| `backend-net` | backend, backend-internal, backend-migrate, backend-worker, agents-api, agents-worker, postgres, qdrant, ollama, mailpit, prometheus, postgres-exporter | Donnees, RAG, LLM, emails, collecte des metriques. `backend-internal` (routes internes des agents) n'est **que** sur ce reseau : ni le frontend ni Internet ne le joignent |
+| `monitoring-net` | prometheus, grafana, alertmanager, cadvisor, node-exporter, mailpit (dev) | Grafana ne joint que Prometheus ; Alertmanager envoie les alertes (Mailpit en dev) |
+| `edge` (prod) | traefik, frontend, webhook-gateway | Le portier HTTPS ne joint que le frontend et l'entree des webhooks. Plusieurs VM : un reseau par environnement (`intelliops-edge-prod`, `intelliops-edge-staging`) |
+| `webhooks-net` | webhook-gateway, agents-api | Entree des webhooks des sources (fermee par defaut, `docs/architecture/sources.md`) : elle ne joint **que** les agents |
 
-`backend` et `prometheus` sont les seuls services sur deux reseaux (ce sont les ponts). Un nouveau service doit etre rattache au(x) reseau(x) des services qu'il appelle.
+`backend`, `agents-api`, `prometheus` et `mailpit` (dev) sont des ponts entre deux reseaux ; en prod, `frontend` et `webhook-gateway` aussi (reseau `edge` du portier). Un nouveau service doit etre rattache au(x) reseau(x) des services qu'il appelle.
 
 ## Base de donnees
 Une seule instance PostgreSQL et une seule base (`POSTGRES_DB`), avec **un role et un schema par service** :
@@ -55,11 +59,14 @@ Une seule instance PostgreSQL et une seule base (`POSTGRES_DB`), avec **un role 
 |---|---|---|
 | Backend | `backend` | `backend` |
 | Agents | `agents` | `agents` |
+| Monitoring (postgres-exporter) | `monitoring` | aucun : statistiques seulement (`pg_monitor`) |
 
 Chaque role ne voit que son schema : pas de collision de tables, pas d'acces croise. Les services echangent leurs donnees par API (`BACKEND_API_URL`, `AGENTS_API_URL`), jamais par la base.
 Roles et schemas sont crees par `infra/postgres/init/` a la premiere initialisation du volume ; sur un volume existant : `make db-init`.
 
 **Journal d'audit** (`audit.audit_logs`, cree par `infra/postgres/init/02-audit.sql`) : appartient a l'administrateur ; `backend` peut seulement **ajouter et lire** ; `agents` n'a aucun acces au journal (UPDATE, DELETE, TRUNCATE refuses). Chaque ligne est chainee a la precedente par une empreinte SHA-256 : `select * from audit.verify_chain();` liste les lignes falsifiees (aucune ligne = journal intact).
+
+**Sauvegardes** (production) : pgBackRest envoie chaque modification au fil de l'eau (au pire une minute perdue) vers un stockage S3 externe, chiffre et non effacable depuis le serveur ; retour possible a n'importe quelle minute des 30 derniers jours ; test de restauration automatique chaque semaine, avec verification du journal d'audit. Staging : aucune sauvegarde. Guide et procedures de restauration : [docs/architecture/sauvegardes.md](docs/architecture/sauvegardes.md).
 
 **Donnees de dev** : en dev, `docker compose up` lance les migrations **et** les seeders (idempotents, refuses en production). Comptes crees, mot de passe `password` :
 
@@ -84,6 +91,8 @@ Contrat d'echange entre agents et backend : [docs/contrat-echange.md](docs/contr
 make test            # les 3 composants via leur cible Docker "test", + la base
 make test-backend    # ou un seul
 make test-db         # base PostgreSQL (journal d'audit) sur un PostgreSQL jetable
+make test-sauvegarde # sauvegardes PostgreSQL : restauration, derniere minute, sinistre, sabotages
+make test-webhooks   # entree des webhooks : signature, adresses, limites (9 sources)
 ```
 **Tests Backend** : `make test-backend` cree automatiquement un PostgreSQL
 jetable sur un reseau Docker isole, initialise avec les scripts
@@ -103,16 +112,38 @@ lint ─► test ─► build ─► scan ─► publish      + audit des depend
 |---|---|
 | `lint` | Style en ~30 s, sans image Docker (Pint, ESLint + Prettier, Ruff) |
 | `test` | Cible Docker `test` : lint + types + tests + couverture |
-| `security` | Audit des dependances (composer / npm / pip-audit), Gitleaks |
+| `security` | Audit des dependances (composer / npm / pip-audit), **bloquant** ; Gitleaks |
 | `quality` | SonarQube (si `SONAR_HOST_URL` et `SONAR_TOKEN` sont definis) |
 | `build` | Image de production poussee dans le registre GitLab, taguee par commit |
-| `scan` | Trivy sur cette image |
+| `scan` | Trivy sur cette image : **bloque** si une faille HIGH ou CRITICAL a un correctif |
 | `publish` | Tag `dev` / `latest` / version sur l'image deja testee (branches `dev`, `main`, tags git) |
 
 Fichiers : `.gitlab-ci.yml` (point d'entree) et `ci/` (`templates.yml`, un fichier par composant, `global.yml`).
 Les jobs des composants se declenchent selon les fichiers modifies.
 Les tests Backend se declenchent aussi lors de modifications du script
 `scripts/test-backend.sh`, de `infra/postgres/init` ou de `docker-compose.yml`. Un pipeline programme hebdomadaire (CI/CD > Schedules) relance audits et Trivy.
+
+### Une faille bloque le pipeline : que faire ?
+
+GitLab CI et GitHub Actions appliquent les memes regles.
+
+| Job rouge | Correction |
+|---|---|
+| `audit-backend` | `composer update <paquet> --with-dependencies`, puis `make test-backend` |
+| `audit-frontend` | `npm audit fix` dans `frontend/`, puis `make test-frontend` |
+| `audit-agents` | Relever la version dans `agents/requirements.txt`, `make agents-lock`, puis `make test-agents` |
+| Scan Trivy d'une image | Relancer un nouveau pipeline : l'image est reconstruite avec les derniers correctifs du systeme. Si la faille reste, mettre a jour l'image de base dans le Dockerfile |
+
+Renovate propose deja la plupart de ces mises a jour chaque semaine : regarder d'abord ses merge requests.
+
+**Pas encore de correctif ?** Une exception ne concerne qu'une seule faille, avec une raison et une date de
+fin, dans une merge request relue. Ne jamais remettre un job en non bloquant.
+
+| Outil | Ou ecrire l'exception |
+|---|---|
+| Trivy | `.trivyignore.yaml` (`expired_at` : elle s'arrete seule) |
+| Composer | `backend/composer.json`, `config.audit.ignore` (la raison et la date dans le texte) |
+| pip-audit | `--ignore-vuln <ID>` dans `ci/agents.yml` **et** `.github/workflows/agents.yml`, avec un commentaire |
 
 ## Documentation et contrat API
 

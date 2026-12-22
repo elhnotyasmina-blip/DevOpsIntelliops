@@ -1,0 +1,61 @@
+# Collecteur de STAGING de la VM app : backend, agents. Demarre et s'arrete avec staging.
+# Ni la machine ni les conteneurs : le collecteur de production les lit deja.
+# Memes cibles que la production (verifie par scripts/test-monitoring.sh).
+global:
+  scrape_interval: 15s
+  # Garde-fou : une lecture qui depasse cette limite est refusee (alerte TargetDown). Un bug de
+  # staging ne peut donc pas remplir le stockage commun et effacer l'historique de la production.
+  sample_limit: 5000
+  external_labels:
+    environment: staging
+    vm: app
+
+remote_write:
+  # "reception" : adresse de vm-monitoring (extra_hosts, variable MONITORING_IP)
+  - url: https://reception:9443/api/v1/write
+    basic_auth:
+      username: staging
+      password_file: /run/secrets/collecteur_password
+    tls_config:
+      # Seul ce certificat est accepte : impossible de se faire passer pour le central
+      ca_file: /run/secrets/reception_cert
+      min_version: TLS12
+
+scrape_configs:
+  # Le collecteur lui-meme : sans nouvelle de lui, staging est considere comme eteint
+  - job_name: collecteur
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # backend-internal : mesures metier (evenements, incidents, approbations, notifications,
+  # securite) et requetes HTTP des agents. Route interne protegee, jeton Keycloak du client
+  # intelliops-prometheus (droit metrics:read). Toutes les 60 s : des comptages en base.
+  - job_name: backend-internal
+    scrape_interval: 60s
+    scrape_timeout: 10s
+    metrics_path: /api/v1/internal/metrics
+    oauth2:
+      client_id: intelliops-prometheus
+      client_secret_file: /run/secrets/prometheus_client_secret
+      token_url: http://keycloak:8080/realms/intelliops/protocol/openid-connect/token
+      scopes: ["metrics:read"]
+    static_configs:
+      - targets: ["backend-internal:8080"]
+
+  # Backend public : ses requetes HTTP (utilisateurs du tableau de bord), sur la porte dediee
+  # 9102 (jamais publiee, jamais derriere le frontend), avec le meme jeton Keycloak.
+  - job_name: backend-public
+    metrics_path: /metrics
+    oauth2:
+      client_id: intelliops-prometheus
+      client_secret_file: /run/secrets/prometheus_client_secret
+      token_url: http://keycloak:8080/realms/intelliops/protocol/openid-connect/token
+      scopes: ["metrics:read"]
+    static_configs:
+      - targets: ["backend:9102"]
+
+  # FastAPI monte prometheus_client sur /metrics/
+  - job_name: agents
+    metrics_path: /metrics/
+    static_configs:
+      - targets: ["agents-api:8080"]

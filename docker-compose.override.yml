@@ -24,7 +24,7 @@ services:
     environment: &backend-dev-env
       APP_ENV: local
       APP_DEBUG: "true"
-      LOG_LEVEL: debug
+      LOG_LEVEL: DEBUG
       SANCTUM_STATEFUL_DOMAINS: "${BACKEND_SANCTUM_STATEFUL_DOMAINS:-localhost:${FRONTEND_PORT:-5173},localhost:${BACKEND_PORT:-8080},127.0.0.1:${FRONTEND_PORT:-5173},127.0.0.1:${BACKEND_PORT:-8080},localhost:${SWAGGER_UI_PORT:-8081},127.0.0.1:${SWAGGER_UI_PORT:-8081}}"
     volumes: &backend-dev-volumes
       - ./backend:/var/www/html
@@ -70,6 +70,25 @@ services:
       - ./agents/tests:/app/tests
       - ./agents/knowledge:/app/knowledge
 
+  webhook-gateway:
+    ports: ["127.0.0.1:${WEBHOOK_PORT:-8090}:8080"]
+    environment:
+      # Dev : les 9 sources ouvertes, port publie sur 127.0.0.1 seulement
+      WEBHOOK_SOURCES: >-
+        gitlab=any jenkins=any trivy=any zap=any sonarqube=any prometheus=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 docker=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 kubernetes=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 linux_logs=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+
+  # Envoie un message de test signe a chaque source (make webhooks-check)
+  webhook-check:
+    image: python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+    profiles: ["webhooks-check"]
+    command: ["python", "/scripts/check_webhooks.py", "http://webhook-gateway:8080", "/secrets"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./scripts:/scripts:ro
+      - ./secrets/webhooks:/secrets:ro
+    networks: [webhooks-net]
+
   agents-worker:
     build:
       target: development
@@ -77,6 +96,9 @@ services:
 
   postgres:
     ports: ["127.0.0.1:${POSTGRES_PORT:-5432}:5432"]
+    environment:
+      # Meme valeur par defaut que postgres-exporter : le role monitoring existe toujours en dev
+      MONITORING_DB_PASSWORD: ${MONITORING_DB_PASSWORD:-dev-only-monitoring}
 
   # Dev : base integree (rien a creer), royaume reimporte depuis infra/keycloak/ a la creation
   # du conteneur. Console d'administration : http://localhost:8180 (admin / admin).
@@ -92,19 +114,58 @@ services:
   ollama:
     ports: ["127.0.0.1:${OLLAMA_PORT:-11434}:11434"]
 
+  # ============================================================ monitoring (dev)
+  # Demarre seulement a la demande : make up-monitoring
+  # (docker compose --profile monitoring up -d). Voir docs/architecture/monitoring.md.
   prometheus:
+    profiles: ["monitoring"]
+    # Dev : moins d'historique pour ne pas remplir le poste (prod : 15 jours, 5 Go)
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION_TIME:-7d}
+      - --storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-2GB}
     ports: ["127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"]
+    # Secret du client Keycloak intelliops-prometheus (mesures metier du backend) : valeur de dev
+    secrets: [prometheus_client_secret]
 
   grafana:
+    profiles: ["monitoring"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD manquant dans .env}
     ports: ["127.0.0.1:${GRAFANA_PORT:-3000}:3000"]
+
+  # Dev : les alertes arrivent dans Mailpit (http://localhost:8025), rien a configurer
+  alertmanager:
+    profiles: ["monitoring"]
+    environment:
+      ALERT_SMTP_SMARTHOST: mailpit:1025
+      ALERT_SMTP_REQUIRE_TLS: "false"
+      ALERT_SMTP_USERNAME: ""
+      ALERT_EMAIL_FROM: alertmanager@intelliops.local
+      ALERT_EMAIL_TO: exploitation@intelliops.local
+
+  cadvisor:
+    profiles: ["monitoring"]
+
+  postgres-exporter:
+    profiles: ["monitoring"]
+    environment:
+      # Valeur de dev par defaut (comme Keycloak) : un .env ancien ne casse pas "make up"
+      DATA_SOURCE_PASS: ${MONITORING_DB_PASSWORD:-dev-only-monitoring}
+
+  # Sur Docker Desktop, il voit la machine virtuelle de Docker, pas le PC : sert a construire
+  # le tableau de bord "Serveur" et a tester l'alerte de disque.
+  node-exporter:
+    profiles: ["monitoring"]
 
   # Faux serveur SMTP pour tester les emails (UI : http://localhost:8025)
   mailpit:
-    image: axllent/mailpit:v1.34.0
+    image: axllent/mailpit:v1.35.1
     ports:
       - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
       - "127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025"
-    networks: [backend-net]   # SMTP pour le backend et les agents
+    networks: [backend-net, monitoring-net]   # SMTP pour le backend, les agents et Alertmanager
 
     # Documentation interactive du contrat API OpenAPI
   swagger-ui:
@@ -125,3 +186,8 @@ services:
 volumes:
   backend_vendor:
   frontend_node_modules:
+
+secrets:
+  # Dev seulement : valeur connue de tous, comme les autres secrets "dev-only-*"
+  prometheus_client_secret:
+    file: ./monitoring/prometheus/dev-only-client-secret

@@ -13,8 +13,10 @@
 name: intelliops
 
 # ----------------------------------------------------------------- backend
+# Images d'IntelliOps : construites sur le poste en dev (IMAGE_REGISTRY vide = "intelliops").
+# Sur les VM : IMAGE_REGISTRY = registre GitLab ou la CI les publie, IMAGE_TAG = version.
 x-backend: &backend
-  image: intelliops/backend:${IMAGE_TAG:-latest}
+  image: ${IMAGE_REGISTRY:-intelliops}/backend:${IMAGE_TAG:-latest}
   build:
     context: ./backend
     target: production
@@ -25,9 +27,12 @@ x-backend: &backend
     APP_DEBUG: "false"
     APP_KEY: ${BACKEND_APP_KEY:?BACKEND_APP_KEY manquant dans .env (make key)}
     APP_URL: ${BACKEND_APP_URL:-http://localhost:8080}
+    # Debut des liens des emails (invitation, mot de passe oublie) : adresse du frontend
+    FRONTEND_URL: http://localhost:${FRONTEND_PORT:-5173}
     SANCTUM_STATEFUL_DOMAINS: "${BACKEND_SANCTUM_STATEFUL_DOMAINS:-}"
     LOG_CHANNEL: stderr
-    LOG_LEVEL: info
+    # Meme variable que les agents, en majuscules (convertie par config/logging.php)
+    LOG_LEVEL: ${LOG_LEVEL:-INFO}
     DB_CONNECTION: pgsql
     DB_HOST: ${DB_HOST:-postgres}
     DB_PORT: "${DB_PORT:-5432}"
@@ -41,6 +46,8 @@ x-backend: &backend
     MAIL_MAILER: smtp
     MAIL_HOST: ${SMTP_HOST:-mailpit}
     MAIL_PORT: ${SMTP_PORT:-1025}
+    MAIL_USERNAME: ${SMTP_USERNAME:-}
+    MAIL_PASSWORD: ${SMTP_PASSWORD:-}
     MAIL_FROM_ADDRESS: ${SMTP_FROM:-intelliops@example.local}
     MAIL_FROM_NAME: IntelliOps
     AGENTS_API_URL: http://agents-api:8080
@@ -53,7 +60,7 @@ x-backend: &backend
 
 # ----------------------------------------------------------------- agents
 x-agents: &agents
-  image: intelliops/agents:${IMAGE_TAG:-latest}
+  image: ${IMAGE_REGISTRY:-intelliops}/agents:${IMAGE_TAG:-latest}
   build:
     context: ./agents
     target: production
@@ -107,7 +114,7 @@ x-agents: &agents
 services:
   # =============================================================== applications
   frontend:
-    image: intelliops/frontend:${IMAGE_TAG:-latest}
+    image: ${IMAGE_REGISTRY:-intelliops}/frontend:${IMAGE_TAG:-latest}
     build:
       context: ./frontend
       target: production
@@ -126,6 +133,11 @@ services:
 
   backend:
     <<: *backend
+    environment:
+      <<: *backend-env
+      # Seulement pour le jeton de Prometheus sur la porte des mesures (9102, jamais publiee) :
+      # le backend public n'accepte aucun agent (config services.keycloak.public_allowed_clients)
+      KEYCLOAK_ISSUER: http://keycloak:8080/realms/intelliops
     depends_on: &after-migrate
       postgres:
         condition: service_healthy
@@ -165,6 +177,30 @@ services:
 
   agents-api:
     <<: *agents
+    # Un secret par source, lu a chaque message (secrets/README.md). Pas dans agents-worker :
+    # seule l'API recoit les webhooks. Dossier vide = toutes les sources refusees.
+    volumes:
+      - ./secrets/webhooks:/run/secrets/webhooks:ro
+    networks: [backend-net, webhooks-net]
+
+  # Entree publique des webhooks des sources : FERMEE par defaut (profil "webhooks").
+  # Son propre reseau : elle ne voit que agents-api, ni la base, ni Keycloak, ni le backend.
+  webhook-gateway:
+    image: nginx/nginx-unprivileged:1.30.7-alpine-slim@sha256:8432c57ac86f178741af2b89948bd9087cb9df1c415bc1ab4d23735c4f0e3e61
+    profiles: ["webhooks"]
+    command: ["/bin/sh", "/etc/nginx/webhooks/render.sh"]
+    environment:
+      # Sources ouvertes et leurs adresses (infra/webhooks/render.sh)
+      WEBHOOK_SOURCES: ${WEBHOOK_SOURCES:-gitlab}
+    volumes:
+      - ./infra/webhooks/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./infra/webhooks:/etc/nginx/webhooks:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8081/"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    networks: [webhooks-net]
 
   agents-worker:
     <<: *agents
@@ -182,6 +218,8 @@ services:
       # Lus par infra/postgres/init : un role + un schema par service
       BACKEND_DB_PASSWORD: ${BACKEND_DB_PASSWORD}
       AGENTS_DB_PASSWORD: ${AGENTS_DB_PASSWORD}
+      # Role "monitoring" (postgres-exporter) : cree seulement si renseigne
+      MONITORING_DB_PASSWORD: ${MONITORING_DB_PASSWORD:-}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
@@ -196,6 +234,9 @@ services:
 
   qdrant:
     image: qdrant/qdrant:v1.20.2
+    environment:
+      # Pas de statistiques d'utilisation envoyees a l'editeur (actif par defaut)
+      QDRANT__TELEMETRY_DISABLED: "true"
     volumes:
       - qdrant_data:/qdrant/storage
     networks: [backend-net]
@@ -205,7 +246,7 @@ services:
   # Configuration du royaume "intelliops" ecrite dans infra/keycloak/, importee au demarrage.
   # Uniquement sur backend-net : jamais joignable depuis le frontend ni Internet.
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.2@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
+    image: quay.io/keycloak/keycloak:26.8.2@sha256:8671e6d0c04be1cbad611282a4f01180c548af08a2b028686b00245e90c24406
     command: ["start", "--import-realm"]
     environment:
       KC_HTTP_ENABLED: "true"       # trafic interne a backend-net seulement
@@ -218,6 +259,9 @@ services:
       AGENT_ANALYSIS_SECRET: *agent-analysis-secret
       AGENT_NOTIFICATION_SECRET: *agent-notification-secret
       ORCHESTRATOR_SECRET: *orchestrator-secret
+      # Client "intelliops-prometheus" (mesures metier) : dev = meme valeur que
+      # monitoring/prometheus/dev-only-client-secret ; prod = obligatoire (docker-compose.prod.yml)
+      PROMETHEUS_CLIENT_SECRET: ${PROMETHEUS_CLIENT_SECRET:-dev-only-prometheus-secret}
     volumes:
       - ./infra/keycloak:/opt/keycloak/data/import:ro
     healthcheck:
@@ -241,24 +285,120 @@ services:
     networks: [backend-net]
 
   # =============================================================== observabilite
+  # Surveillance de la plateforme : docs/architecture/monitoring.md
+  # Dev : demarre seulement a la demande (make up-monitoring). Prod : toujours demarre.
+  # Aucun de ces services n'a de port publie, sauf Grafana (127.0.0.1 par defaut).
   prometheus:
     image: prom/prometheus:v3.16.0
+    # Conservation : la premiere limite atteinte s'applique, le disque ne se remplit jamais
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION_TIME:-15d}
+      - --storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-5GB}
     volumes:
       - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/rules:/etc/prometheus/rules:ro
       - prometheus_data:/prometheus
-    # backend-net pour collecter les metriques, monitoring-net pour Grafana
+    # backend-net pour collecter les metriques, monitoring-net pour Grafana et les exporters
     networks: [backend-net, monitoring-net]
 
   grafana:
     image: grafana/grafana:13.2.6
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD manquant dans .env}
+      # Mot de passe admin : .env en dev (override), fichier secret en prod (prod.yml)
+      # Comptes : seul un administrateur les cree, role le plus faible par defaut,
+      # mots de passe forts (12 caracteres, majuscule, minuscule, chiffre, symbole)
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_USERS_AUTO_ASSIGN_ORG_ROLE: Viewer
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_AUTH_BASIC_PASSWORD_POLICY: "true"
+      # Sessions courtes : deconnexion apres 2 h sans activite, 12 h au maximum
+      GF_AUTH_LOGIN_MAXIMUM_INACTIVE_LIFETIME_DURATION: 2h
+      GF_AUTH_LOGIN_MAXIMUM_LIFETIME_DURATION: 12h
+      # Blocage temporaire apres plusieurs mots de passe faux (defaut de Grafana, garanti ici)
+      GF_SECURITY_DISABLE_BRUTE_FORCE_LOGIN_PROTECTION: "false"
+      # Aucun appel vers Internet (statistiques, mises a jour, photos de profil)
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      # Pas d'installation ni de mise a jour automatique de plugins depuis Internet
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
     volumes:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - grafana_data:/var/lib/grafana
     depends_on: [prometheus]
-    # Expose en prod : ne voit que Prometheus
+    # Ne voit que Prometheus
+    networks: [monitoring-net]
+
+  # Sirene : recoit les alertes de Prometheus et les envoie (email, Teams en option).
+  # Configuration generee au demarrage par render.sh (adresses : .env, mots de passe : fichiers).
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    entrypoint: ["/bin/sh", "/etc/alertmanager/modele/render.sh"]
+    environment:
+      ALERT_SMTP_SMARTHOST: ${ALERT_SMTP_SMARTHOST:-}
+      ALERT_SMTP_REQUIRE_TLS: ${ALERT_SMTP_REQUIRE_TLS:-true}
+      ALERT_SMTP_USERNAME: ${ALERT_SMTP_USERNAME:-}
+      ALERT_EMAIL_FROM: ${ALERT_EMAIL_FROM:-}
+      ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-}
+    volumes:
+      - ./monitoring/alertmanager:/etc/alertmanager/modele:ro
+      - alertmanager_data:/alertmanager
+    # monitoring-net : Prometheus l'appelle ; sortie vers le serveur email de l'entreprise
+    networks: [monitoring-net]
+
+  # Etat de chaque conteneur : memoire, processeur, reseau, arrets par manque de memoire.
+  # Passe par containerd (espace "moby" = conteneurs de Docker) : fonctionne avec les deux
+  # facons de ranger les images de Docker (Docker Desktop et Docker Engine 29 : containerd).
+  # Les conteneurs sont reperes par leur image et leur identifiant, pas leur nom.
+  # Le socket containerd donne les droits d'administrateur des conteneurs : sans port,
+  # en lecture seule, seul Prometheus le joint. Risque documente, desactivable.
+  cadvisor:
+    image: ghcr.io/google/cadvisor:v0.53.0
+    command:
+      - --docker=unix:///docker-desactive.sock
+      - --containerd=/var/run/containerd/containerd.sock
+      - --containerd-namespace=moby
+      - --housekeeping_interval=15s
+      # Pas les etiquettes ni les variables des conteneurs dans les metriques :
+      # elles peuvent contenir des secrets et multiplient les series
+      - --store_container_labels=false
+      - --disable_metrics=disk,diskIO,percpu,sched,tcp,advtcp,udp,process,hugetlb,referenced_memory,cpu_topology,resctrl
+    volumes:
+      # Le strict necessaire : compteurs du noyau et liste des conteneurs
+      - /sys:/sys:ro
+      - /var/run/containerd/containerd.sock:/var/run/containerd/containerd.sock:ro
+    networks: [monitoring-net]
+
+  # Etat de PostgreSQL : en vie, connexions, taille, transactions.
+  # Role "monitoring" (infra/postgres/init/03-monitoring.sh) : statistiques seulement (pg_monitor),
+  # aucun acces aux tables des services ni au journal d'audit.
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.21.1
+    environment:
+      DATA_SOURCE_URI: "postgres:5432/${POSTGRES_DB}?sslmode=disable"
+      DATA_SOURCE_USER: monitoring
+      DATA_SOURCE_PASS: ${MONITORING_DB_PASSWORD:-}
+    depends_on: [postgres]
+    # backend-net pour joindre PostgreSQL
+    networks: [backend-net]
+
+  # Etat du serveur : disque, memoire, processeur.
+  # PAS de network_mode: host (il ecouterait sur toutes les adresses du serveur) : on perd les
+  # statistiques reseau du serveur, celles des conteneurs restent (cAdvisor).
+  # Disque de la machine en lecture seule, lu par l'utilisateur "nobody" (pas les fichiers proteges).
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    command:
+      - --path.rootfs=/host
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|var/lib/docker/.+|var/lib/containerd/.+)($$|/)
+    volumes:
+      - /:/host:ro
     networks: [monitoring-net]
 
 # Pas de "name:" fixe : Compose prefixe par le nom du projet (intelliops_backend-net...),
@@ -269,6 +409,7 @@ networks:
   frontend-net:
   backend-net:
   monitoring-net:
+  webhooks-net:
 
 volumes:
   pgdata:
@@ -276,3 +417,4 @@ volumes:
   ollama_data:
   prometheus_data:
   grafana_data:
+  alertmanager_data:

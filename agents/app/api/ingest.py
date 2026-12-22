@@ -4,16 +4,18 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app.agents.extraction.adapters.base import CollectionContext
 from app.agents.extraction.adapters.gitlab import GitLabAdapter
-from app.contracts.event import Event
+from app.contracts.event import Event, Source
+from app.security.webhooks import exiger_webhook
 
 router = APIRouter(prefix="/ingest", tags=["Ingestion"])
 
 gitlab_adapter = GitLabAdapter()
+verifier_gitlab = exiger_webhook(Source.GITLAB)
 
 
 class IngestionResponse(BaseModel):
@@ -25,7 +27,11 @@ class IngestionResponse(BaseModel):
     events: list[Event]
 
 
-@router.post("/gitlab", response_model=IngestionResponse)
+@router.post(
+    "/gitlab",
+    response_model=IngestionResponse,
+    dependencies=[Depends(verifier_gitlab)],
+)
 def receive_gitlab_event(
     payload: dict[str, Any],
 ) -> IngestionResponse:

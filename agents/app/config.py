@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     rag_collection: str = "intelliops_knowledge"
     rag_knowledge_dir: str = "/app/knowledge"
     rag_top_k: int = 4
+    # Un fichier par source (secrets/README.md), dossier monte en lecture seule
+    webhook_secrets_dir: str = "/run/secrets/webhooks"
 
 
 settings = Settings()

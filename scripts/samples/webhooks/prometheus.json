@@ -1,0 +1,36 @@
+{
+  "version": "4",
+  "groupKey": "{}:{alertname=\"HttpErrorRateHigh\"}",
+  "truncatedAlerts": 0,
+  "status": "firing",
+  "receiver": "intelliops-prometheus",
+  "groupLabels": {
+    "alertname": "HttpErrorRateHigh"
+  },
+  "commonLabels": {
+    "alertname": "HttpErrorRateHigh",
+    "severity": "critical",
+    "service": "shop-api"
+  },
+  "commonAnnotations": {
+    "summary": "Plus de 5 % de reponses en erreur"
+  },
+  "externalURL": "http://alertmanager.example:9093",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "HttpErrorRateHigh",
+        "severity": "critical",
+        "service": "shop-api"
+      },
+      "annotations": {
+        "summary": "Plus de 5 % de reponses en erreur"
+      },
+      "startsAt": "2026-12-12T10:00:00Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "generatorURL": "",
+      "fingerprint": "0123456789abcdef"
+    }
+  ]
+}

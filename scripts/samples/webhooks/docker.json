@@ -1,0 +1,38 @@
+{
+  "version": "4",
+  "groupKey": "{}:{alertname=\"ContainerOomKilled\"}",
+  "truncatedAlerts": 0,
+  "status": "firing",
+  "receiver": "intelliops-docker",
+  "groupLabels": {
+    "alertname": "ContainerOomKilled"
+  },
+  "commonLabels": {
+    "alertname": "ContainerOomKilled",
+    "severity": "critical",
+    "source": "docker",
+    "name": "shop-api"
+  },
+  "commonAnnotations": {
+    "summary": "Conteneur shop-api arrete : memoire insuffisante"
+  },
+  "externalURL": "http://alertmanager.example:9093",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "ContainerOomKilled",
+        "severity": "critical",
+        "source": "docker",
+        "name": "shop-api"
+      },
+      "annotations": {
+        "summary": "Conteneur shop-api arrete : memoire insuffisante"
+      },
+      "startsAt": "2026-12-12T10:00:00Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "generatorURL": "",
+      "fingerprint": "0123456789abcdef"
+    }
+  ]
+}

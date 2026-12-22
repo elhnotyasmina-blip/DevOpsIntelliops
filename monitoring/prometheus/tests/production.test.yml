@@ -1,0 +1,353 @@
+# Tests des alertes de production : make test-monitoring (dans ce dossier pour ne pas etre
+# charges par Prometheus). container_last_seen contient une date : en test, l'heure part de 0.
+rule_files:
+  - ../rules-prod/production.yml
+  - ../attendus/serveur-unique.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Tout tourne, sans ollama (optionnel) : silence.
+  # Puis backend-worker s'arrete a 10 min (derniere vue : 600 s) -> alerte apres environ 3 minutes
+  - interval: 1m
+    input_series:
+      - &cadvisor_up
+        series: 'up{job="cadvisor", instance="cadvisor:8080"}'
+        values: '1x40'
+      - &frontend
+        series: 'container_last_seen{name="f1", image="docker.io/intelliops/frontend:1.0"}'
+        values: '0+60x40'
+      - &backend1
+        series: 'container_last_seen{name="b1", image="docker.io/intelliops/backend:1.0"}'
+        values: '0+60x40'
+      - &backend2
+        series: 'container_last_seen{name="b2", image="docker.io/intelliops/backend:1.0"}'
+        values: '0+60x40'
+      - &backend3
+        series: 'container_last_seen{name="b3", image="docker.io/intelliops/backend:1.0"}'
+        values: '0+60x40'
+      - series: 'container_last_seen{name="b4", image="docker.io/intelliops/backend:1.0"}'
+        values: '0+60x10 600x4 _x26'
+      - &agents1
+        series: 'container_last_seen{name="a1", image="docker.io/intelliops/agents:1.0"}'
+        values: '0+60x40'
+      - &agents2
+        series: 'container_last_seen{name="a2", image="docker.io/intelliops/agents:1.0"}'
+        values: '0+60x40'
+      - &qdrant
+        series: 'container_last_seen{name="q1", image="docker.io/qdrant/qdrant:v1"}'
+        values: '0+60x40'
+      - &postgres1
+        series: 'container_last_seen{name="p1", image="docker.io/library/postgres:16.16-alpine"}'
+        values: '0+60x40'
+      - &postgres2
+        series: 'container_last_seen{name="p2", image="registry.gitlab.com/groupe/intelliops/postgres:1.0"}'
+        values: '0+60x40'
+      - &postgres3
+        series: 'container_last_seen{name="p3", image="registry.gitlab.com/groupe/intelliops/postgres:1.0"}'
+        values: '0+60x40'
+      # Registre autre que docker.io
+      - series: 'container_last_seen{name="k1", image="quay.io/keycloak/keycloak:26.0"}'
+        values: '0+60x40'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ContainerMissing
+      - eval_time: 12m
+        alertname: ContainerMissing
+      - eval_time: 14m
+        alertname: ContainerMissing
+        exp_alerts:
+          - &missing_backend
+            exp_labels:
+              severity: critical
+              composant: intelliops/backend
+            exp_annotations:
+              summary: "Conteneur arrete (intelliops/backend)"
+              description: "Il manque 1 conteneur(s) intelliops/backend depuis environ 3 minutes. Pour savoir lequel : docker compose ps -a."
+      # Toujours signale quand cAdvisor a oublie le conteneur
+      - eval_time: 30m
+        alertname: ContainerMissing
+        exp_alerts:
+          - *missing_backend
+
+  # Plus aucun conteneur d'un service (keycloak jamais vu) : signale aussi
+  - interval: 1m
+    input_series:
+      - *cadvisor_up
+      - *frontend
+      - *backend1
+      - *backend2
+      - *backend3
+      - series: 'container_last_seen{name="b4", image="docker.io/intelliops/backend:1.0"}'
+        values: '0+60x40'
+      - *agents1
+      - *agents2
+      - *qdrant
+      - *postgres1
+      - *postgres2
+      - *postgres3
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ContainerMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              composant: keycloak/keycloak
+            exp_annotations:
+              summary: "Conteneur arrete (keycloak/keycloak)"
+              description: "Il manque 1 conteneur(s) keycloak/keycloak depuis environ 3 minutes. Pour savoir lequel : docker compose ps -a."
+
+  # cAdvisor en panne : aucune alerte "conteneur arrete" (TargetDown previent)
+  - interval: 1m
+    input_series:
+      - series: 'up{job="cadvisor", instance="cadvisor:8080"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ContainerMissing
+
+  # Boucle : 4 redemarrages en 15 min -> alerte ; 3 (mise a jour, essais) -> silence
+  - interval: 1m
+    input_series:
+      - series: 'container_start_time_seconds{name="0123456789abcdef", image="docker.io/intelliops/agents:1.0"}'
+        values: '100 100 200 200 300 300 400 400 500 500 500 500 500 500 500'
+      - series: 'container_start_time_seconds{name="fedcba9876543210", image="docker.io/intelliops/backend:1.0"}'
+        values: '100 100 200 200 300 300 400 400 400 400 400 400 400 400 400'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: ContainerRestartLoop
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              name: 0123456789abcdef
+              image: docker.io/intelliops/agents:1.0
+            exp_annotations:
+              summary: "Conteneur qui redemarre en boucle (docker.io/intelliops/agents:1.0)"
+              description: "4 redemarrages en 15 minutes (conteneur 0123456789ab). La raison est dans ses logs."
+
+  # Derniere verification a 1 h (3600 s) : silence a 26 h, alerte apres 27 h
+  - interval: 10m
+    input_series:
+      - series: 'intelliops_audit_last_verification_timestamp_seconds{job="backend-internal"}'
+        values: '3600x200'
+    alert_rule_test:
+      - eval_time: 26h
+        alertname: AuditNotVerified
+      - eval_time: 27h10m
+        alertname: AuditNotVerified
+        exp_alerts:
+          - &not_verified
+            exp_labels:
+              severity: warning
+              job: backend-internal
+            exp_annotations:
+              summary: Journal d'audit non verifie
+              description: "Aucune verification du journal d'audit depuis plus de 26 heures. Verifier que backend-scheduler tourne, puis lancer audit:verify."
+
+  # Jamais verifie (installation neuve) : silence le premier jour, alerte apres 26 h
+  - interval: 10m
+    input_series:
+      - series: 'intelliops_audit_last_verification_timestamp_seconds{job="backend-internal"}'
+        values: '0x200'
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: AuditNotVerified
+      - eval_time: 26h10m
+        alertname: AuditNotVerified
+        exp_alerts:
+          - *not_verified
+
+  # Deux sources muettes depuis le depart, puis la 2e aussi a partir de 1 jour (86400 s) :
+  # l'alerte compte a partir de la plus recente -> silence a 3,5 jours, alerte apres 4 jours
+  - interval: 1h
+    input_series:
+      - series: 'intelliops_last_event_timestamp_seconds{source_type="GITLAB"}'
+        values: '0x120'
+      - series: 'intelliops_last_event_timestamp_seconds{source_type="ZAP"}'
+        values: '86400x120'
+    alert_rule_test:
+      - eval_time: 84h
+        alertname: NoEventsReceived
+      - eval_time: 97h
+        alertname: NoEventsReceived
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Plus aucun evenement recu
+              description: "Aucune source n'a envoye d'evenement depuis plus de 3 jours : la collecte (agent 1) est sans doute en panne."
+
+  # Aucun evenement depuis l'installation : silence
+  - interval: 1h
+    input_series:
+      - series: 'up{job="backend-internal"}'
+        values: '1x120'
+    alert_rule_test:
+      - eval_time: 110h
+        alertname: NoEventsReceived
+
+  # === Sauvegardes de PostgreSQL
+  # Derniere sauvegarde a 1 h (3600 s) : silence a 27 h (26 h d'age), alerte apres 26 h + 10 min
+  - interval: 5m
+    input_series:
+      - series: 'intelliops_backup_last_success_timestamp_seconds{job="sauvegarde"}'
+        values: '3600x400'
+    alert_rule_test:
+      - eval_time: 27h
+        alertname: BackupTooOld
+      - eval_time: 27h30m
+        alertname: BackupTooOld
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: sauvegarde
+            exp_annotations:
+              summary: "Sauvegarde de la base trop ancienne"
+              description: "Aucune sauvegarde reussie de PostgreSQL depuis plus de 26 heures. Lire : docker compose logs postgres-sauvegarde."
+
+  # Depot vide (0, soit 1970 : les tests commencent a cette date) : sonne comme une vieille sauvegarde
+  - interval: 5m
+    input_series:
+      - series: 'intelliops_backup_last_success_timestamp_seconds{job="sauvegarde"}'
+        values: '0x400'
+    alert_rule_test:
+      - eval_time: 26h
+        alertname: BackupTooOld
+      - eval_time: 27h
+        alertname: BackupTooOld
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: sauvegarde
+            exp_annotations:
+              summary: "Sauvegarde de la base trop ancienne"
+              description: "Aucune sauvegarde reussie de PostgreSQL depuis plus de 26 heures. Lire : docker compose logs postgres-sauvegarde."
+
+  # Echec a 2 h, essai reussi a 4 h : alerte entre les deux seulement
+  - interval: 5m
+    input_series:
+      - series: 'intelliops_backup_last_attempt_success{job="sauvegarde"}'
+        values: '1x23 0x24 1x24'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: BackupFailed
+      - eval_time: 3h
+        alertname: BackupFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: sauvegarde
+            exp_annotations:
+              summary: "Sauvegarde de la base en echec"
+              description: "La derniere sauvegarde de PostgreSQL a echoue (nouvel essai chaque heure). Lire : docker compose logs postgres-sauvegarde."
+      - eval_time: 5h
+        alertname: BackupFailed
+
+  # Stockage inutilisable : 30 minutes de tolerance (coupure reseau passagere)
+  - interval: 5m
+    input_series:
+      - series: 'intelliops_backup_repository_ok{job="sauvegarde"}'
+        values: '0x12'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: BackupRepositoryUnavailable
+      - eval_time: 40m
+        alertname: BackupRepositoryUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: sauvegarde
+            exp_annotations:
+              summary: "Stockage des sauvegardes inutilisable"
+              description: "Le depot des sauvegardes est injoignable ou illisible depuis 30 minutes (reseau, cle d'acces au stockage, cle de chiffrement). Detail : docker compose exec postgres-sauvegarde pgbackrest info."
+
+  # Envoi des journaux en echec a partir de 5 min : alerte apres 10 minutes
+  - interval: 1m
+    input_series:
+      - series: 'intelliops_backup_wal_last_archived_timestamp_seconds{job="sauvegarde"}'
+        values: '100x30'
+      - series: 'intelliops_backup_wal_last_failed_timestamp_seconds{job="sauvegarde"}'
+        values: '0x5 200x25'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: WalArchivingFailing
+      - eval_time: 20m
+        alertname: WalArchivingFailing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: sauvegarde
+            exp_annotations:
+              summary: "Envoi des journaux de modifications en echec"
+              description: "PostgreSQL n'arrive plus a envoyer ses journaux de modifications au stockage depuis 10 minutes : les dernieres modifications ne sont plus protegees et ces journaux remplissent le disque. Lire : docker compose logs postgres."
+
+  # Un echec ancien, suivi d'envois reussis : silence
+  - interval: 1m
+    input_series:
+      - series: 'intelliops_backup_wal_last_archived_timestamp_seconds{job="sauvegarde"}'
+        values: '300x30'
+      - series: 'intelliops_backup_wal_last_failed_timestamp_seconds{job="sauvegarde"}'
+        values: '200x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: WalArchivingFailing
+
+  # Test de restauration : reussi = silence, echoue = alerte immediate
+  - interval: 1m
+    input_series:
+      - series: 'intelliops_restore_test_success{job="sauvegarde"}'
+        values: '1x5 0x5'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: RestoreTestFailed
+      - eval_time: 7m
+        alertname: RestoreTestFailed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: sauvegarde
+            exp_annotations:
+              summary: "Test de restauration en echec"
+              description: "La derniere sauvegarde n'a pas pu etre restauree, ou le journal d'audit de la base restauree est altere. Lire : docker compose logs postgres-sauvegarde ; relancer : docker compose exec postgres-sauvegarde sauvegarde-service tester."
+
+  # Dernier test a 1 h : silence a 8 jours, alerte a 9 jours
+  - interval: 5m
+    input_series:
+      - series: 'intelliops_restore_test_timestamp_seconds{job="sauvegarde"}'
+        values: '3600x2700'
+    alert_rule_test:
+      - eval_time: 8d
+        alertname: RestoreTestTooOld
+      - eval_time: 9d
+        alertname: RestoreTestTooOld
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: sauvegarde
+            exp_annotations:
+              summary: "Aucun test de restauration recent"
+              description: "Aucun test de restauration depuis plus de 8 jours. Lancer : docker compose exec postgres-sauvegarde sauvegarde-service tester."
+
+  # Mesures presentes : silence. Absentes : alerte apres 15 minutes
+  - interval: 1m
+    input_series:
+      - series: 'intelliops_backup_repository_ok{job="sauvegarde"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: BackupMetricsMissing
+  - interval: 1m
+    input_series:
+      - series: 'up{job="node"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: BackupMetricsMissing
+      - eval_time: 20m
+        alertname: BackupMetricsMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "Sauvegardes non surveillees"
+              description: "Aucune mesure de postgres-sauvegarde depuis 15 minutes : conteneur arrete, secrets/sauvegarde/secrets.conf absent, ou variables SAUVEGARDE_* manquantes. Lire : docker compose logs postgres-sauvegarde."

@@ -2,9 +2,14 @@
 
 namespace App\Modules\Notifications\Providers;
 
+use App\Modules\Notifications\Contracts\IncidentNotificationHistory;
+use App\Modules\Notifications\Contracts\NotificationDashboardReader;
 use App\Modules\Notifications\Enums\Channel;
+use App\Modules\Notifications\Metrics\NotificationMetrics;
 use App\Modules\Notifications\Models\NotificationLog;
 use App\Modules\Notifications\Policies\NotificationLogPolicy;
+use App\Modules\Notifications\Services\EloquentIncidentNotificationHistory;
+use App\Modules\Notifications\Services\EloquentNotificationDashboardReader;
 use App\Shared\Support\ModuleServiceProvider;
 
 /**
@@ -29,9 +34,22 @@ class NotificationsServiceProvider extends ModuleServiceProvider
         ];
     }
 
+    protected function metricsCollectors(): array
+    {
+        return [NotificationMetrics::class];
+    }
+
     public function register(): void
     {
         // Bindings des Contracts/ du module vers leurs implémentations.
+        $this->app->bind(
+            NotificationDashboardReader::class,
+            EloquentNotificationDashboardReader::class,
+        );
+        $this->app->bind(
+            IncidentNotificationHistory::class,
+            EloquentIncidentNotificationHistory::class,
+        );
     }
 
     public function boot(): void

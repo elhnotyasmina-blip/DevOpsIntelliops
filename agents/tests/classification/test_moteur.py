@@ -1,0 +1,135 @@
+"""Tests du moteur de classification."""
+
+from typing import Any
+
+import pytest
+
+from app.agents.analysis.classification.chargement import charger_classification
+from app.agents.analysis.classification.models import FichierClassification
+from app.agents.analysis.classification.moteur import classifier
+from app.contracts.event import Event
+
+
+def creer_evenement(**champs: Any) -> Event:
+    """Un événement valide ; on change seulement les champs utiles au test."""
+    donnees: dict[str, Any] = {
+        "schema_version": "1.0",
+        "id": "3f6c2b1e-8d4a-4c3b-9f1e-2a7d5c9b0e14",
+        "origin_id": "gitlab:pipeline:48213",
+        "timestamp": "2026-11-20T10:15:00Z",
+        "collected_at": "2026-11-20T10:15:02Z",
+        "source": "GITLAB",
+        "component": "backend",
+        "environment": "PRODUCTION",
+        "event_type": "PIPELINE_FAILURE",
+        "severity": "MEDIUM",
+        "message": "Job unit-tests failed with exit code 1",
+        "source_status": "NEW",
+        "raw_ref": "inbox:3f6c2b1e-8d4a-4c3b-9f1e-2a7d5c9b0e14",
+        "trace_id": "trace-48213",
+    }
+    donnees.update(champs)
+    return Event.model_validate(donnees)
+
+
+@pytest.fixture
+def regles() -> FichierClassification:
+    """Une règle précise (message) avant une règle générale (type)."""
+    return FichierClassification.model_validate(
+        {
+            "version": 1,
+            "regles": [
+                {
+                    "id": "C-001",
+                    "version": 2,
+                    "si": {"message_contient": "too many clients already"},
+                    "alors": {
+                        "cause": "Connexions à la base saturées.",
+                        "action": "get_container_logs",
+                        "confiance": 0.9,
+                    },
+                    "source": "Documentation PostgreSQL",
+                },
+                {
+                    "id": "C-002",
+                    "version": 1,
+                    "si": {"event_type": "PIPELINE_FAILURE"},
+                    "alors": {
+                        "cause": "Échec d'un job du pipeline.",
+                        "action": "get_job_logs",
+                        "confiance": 0.8,
+                    },
+                    "source": "Livrable 1, scénario A",
+                },
+            ],
+        }
+    )
+
+
+def test_regle_par_type(regles: FichierClassification) -> None:
+    resultat = classifier(creer_evenement(), regles)
+
+    assert resultat is not None
+    assert resultat.regle_id == "C-002"
+    assert resultat.diagnostic.action == "get_job_logs"
+
+
+def test_regle_par_message_sans_tenir_compte_des_majuscules(
+    regles: FichierClassification,
+) -> None:
+    evenement = creer_evenement(
+        event_type="CONTAINER_FAILURE", message="FATAL: sorry, TOO MANY CLIENTS ALREADY"
+    )
+
+    resultat = classifier(evenement, regles)
+
+    assert resultat is not None
+    assert resultat.regle_id == "C-001"
+
+
+def test_premiere_regle_qui_correspond_gagne(regles: FichierClassification) -> None:
+    """Le pipeline échoue À CAUSE de la base : la règle précise (C-001) passe avant C-002."""
+    evenement = creer_evenement(message="Migration failed: too many clients already")
+
+    resultat = classifier(evenement, regles)
+
+    assert resultat is not None
+    assert resultat.regle_id == "C-001"
+
+
+def test_cas_inconnu_donne_none(regles: FichierClassification) -> None:
+    """Aucune règle : None, l'analyse passera au RAG + LLM."""
+    evenement = creer_evenement(event_type="SERVICE_DOWN", message="Health check failed")
+
+    assert classifier(evenement, regles) is None
+
+
+def test_trace_de_la_regle(regles: FichierClassification) -> None:
+    """On garde de quelle règle, de quelle version et de quel fichier vient le diagnostic."""
+    evenement = creer_evenement(message="too many clients already")
+
+    resultat = classifier(evenement, regles)
+
+    assert resultat is not None
+    assert (resultat.regle_id, resultat.regle_version, resultat.version_fichier) == (
+        "C-001",
+        2,
+        1,
+    )
+    assert resultat.source == "Documentation PostgreSQL"
+    assert resultat.diagnostic.confiance == 0.9
+
+
+def test_fichier_du_projet_reconnait_postgresql_sature() -> None:
+    """Bout en bout : le vrai fichier des règles reconnaît le message réel de PostgreSQL."""
+    evenement = creer_evenement(
+        source="DOCKER",
+        component="postgres",
+        event_type="CONTAINER_FAILURE",
+        message="FATAL:  sorry, too many clients already",
+    )
+
+    resultat = classifier(evenement, charger_classification())
+
+    assert resultat is not None
+    assert resultat.regle_id == "C-001"
