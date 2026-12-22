@@ -141,15 +141,29 @@ jobs:
             -w /app \
             "$PYTHON_IMAGE" sh -ec '
               pip install pip-audit==2.10.1
-              # Temporary exception, end date 2027-01-31 (same list in ci/agents.yml, see README.md):
-              # CVE-2026-137940 Pillow ImageMath, no fixed version; Pillow only comes with
-              # FastEmbed, which handles text only here
-              if [ "$(date -u +%Y%m%d)" -gt 20270131 ]; then
-                echo "Expired exception CVE-2026-137940: update Pillow or renew it" >&2
-                exit 1
+              # Exceptions: agents/audit-exceptions.txt, read from the tested branch
+              # (one per line: ID END_DATE REASON). An expired exception fails the job.
+              IGNORE=""
+              if [ -f audit-exceptions.txt ]; then
+                TODAY=$(date -u +%Y%m%d)
+                while read -r ID END REASON; do
+                  case "$ID" in ""|"#"*) continue ;; esac
+                  case "$ID" in *[!A-Za-z0-9-]*) echo "Invalid ID: $ID" >&2; exit 1 ;; esac
+                  case "$END" in
+                    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
+                    *) echo "Invalid end date for $ID: $END" >&2; exit 1 ;;
+                  esac
+                  [ -n "$REASON" ] || { echo "Missing reason for $ID" >&2; exit 1; }
+                  if [ "$TODAY" -gt "$(echo "$END" | tr -d -)" ]; then
+                    echo "Expired exception $ID ($END): update the package or renew it" >&2
+                    exit 1
+                  fi
+                  echo "Exception $ID until $END: $REASON"
+                  IGNORE="$IGNORE --ignore-vuln $ID"
+                done < audit-exceptions.txt
               fi
-              pip-audit --require-hashes --disable-pip -r requirements.lock \
-                --ignore-vuln CVE-2026-137940
+              # shellcheck disable=SC2086
+              pip-audit --require-hashes --disable-pip -r requirements.lock $IGNORE
             '
 
   production-agents:

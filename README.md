@@ -143,7 +143,7 @@ fin, dans une merge request relue. Ne jamais remettre un job en non bloquant.
 |---|---|
 | Trivy | `.trivyignore.yaml` (`expired_at` : elle s'arrete seule) |
 | Composer | `backend/composer.json`, `config.audit.ignore` (la raison et la date dans le texte) |
-| pip-audit | `--ignore-vuln <ID>` dans `ci/agents.yml` **et** `.github/workflows/agents.yml`, avec un commentaire |
+| pip-audit | `agents/audit-exceptions.txt` (`ID DATE_DE_FIN RAISON` : elle s'arrete seule) |
 
 ## Documentation et contrat API
 

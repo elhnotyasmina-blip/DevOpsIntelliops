@@ -127,6 +127,7 @@ default:
       changes:
         paths: &audit-changes
           - $COMPONENT/$LOCK_FILE
+          - $COMPONENT/audit-exceptions.txt
           - ci/$COMPONENT.yml
         compare_to: refs/heads/dev
     - if: *feature-push
