@@ -38,7 +38,11 @@ audit-agents:
   script:
     - pip install pip-audit==2.10.1
     - cd agents
-    - pip-audit --require-hashes --disable-pip -r requirements.lock
+    # Exception temporaire, fin le 2027-01-31 (meme liste dans .github/workflows/agents.yml, voir README.md) :
+    # CVE-2026-137940 Pillow ImageMath, sans version corrigee ; Pillow n'arrive qu'avec FastEmbed,
+    # qui ne traite que du texte ici
+    - if [ "$(date -u +%Y%m%d)" -gt 20270131 ]; then echo "Exception CVE-2026-137940 expiree" >&2; exit 1; fi
+    - pip-audit --require-hashes --disable-pip -r requirements.lock --ignore-vuln CVE-2026-137940
 
 build-agents:
   extends: [.build, .agents]

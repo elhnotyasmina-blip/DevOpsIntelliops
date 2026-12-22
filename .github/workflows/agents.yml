@@ -141,7 +141,15 @@ jobs:
             -w /app \
             "$PYTHON_IMAGE" sh -ec '
               pip install pip-audit==2.10.1
-              pip-audit --require-hashes --disable-pip -r requirements.lock
+              # Temporary exception, end date 2027-01-31 (same list in ci/agents.yml, see README.md):
+              # CVE-2026-137940 Pillow ImageMath, no fixed version; Pillow only comes with
+              # FastEmbed, which handles text only here
+              if [ "$(date -u +%Y%m%d)" -gt 20270131 ]; then
+                echo "Expired exception CVE-2026-137940: update Pillow or renew it" >&2
+                exit 1
+              fi
+              pip-audit --require-hashes --disable-pip -r requirements.lock \
+                --ignore-vuln CVE-2026-137940
             '
 
   production-agents:
