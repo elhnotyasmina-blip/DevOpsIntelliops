@@ -78,7 +78,7 @@ Algorithme `RS256` uniquement, signature (clés publiques de Keycloak), expirati
 
 **Pas de droit vers le backend, mais à prévoir :**
 - **Message C** (décision humaine, étapes 31 et 39) : c'est le **backend** qui appelle l'orchestrateur. L'API des agents devra vérifier un jeton du client `intelliops-backend` avec le droit `decisions:write`. À ajouter avec le message C.
-- **Sources → agent 1** (étape 1) : les outils (GitLab, Jenkins, Alertmanager…) ne savent pas demander un jeton Keycloak. La porte de l'agent 1 se protège par un secret de webhook ou une signature HMAC par source.
+- **Sources → agent 1** (étape 1) : les outils (GitLab, Jenkins, Alertmanager…) ne savent pas demander un jeton Keycloak. La porte de l'agent 1 vérifie une signature ou un jeton propre à chaque source ([ADR 0006](adr/0006-securite-webhooks-sources.md)).
 
 **Limite connue (V1)** : les quatre identités tournent dans le même service Python, donc leurs secrets sont dans le même conteneur. La séparation protège contre les erreurs et les dérives d'un agent, et donne une traçabilité exacte ; la séparation complète viendra avec les services séparés de la V2.
 
@@ -135,7 +135,7 @@ Un agent ne perd jamais un message, même si le backend est en panne ou arrêté
 4. Après un `409` ou un `422`, il ne réessaie pas : il garde le message comme **rejeté**, avec la raison, pour qu'un humain l'examine.
 5. Si les messages en attente s'accumulent, il le signale, par exemple avec la métrique Prometheus `intelliops_outbox_pending`.
 
-**Limite** : la boîte d'envoi est dans le même serveur PostgreSQL que la base du backend. Si PostgreSQL lui-même est en panne, l'agent ne peut rien conserver : il répond alors par une erreur aux sources qui envoient des webhooks (GitLab, Alertmanager…), pour qu'elles réessaient plus tard.
+**Limite** : la boîte d'envoi est dans le même serveur PostgreSQL que la base du backend. Si PostgreSQL lui-même est en panne, l'agent ne peut rien conserver : il répond alors par une erreur aux sources qui envoient des webhooks. Alertmanager réessaie ; la documentation de GitLab ne décrit qu'un renvoi **manuel** (« Resend Request »).
 
 ## 6. Statuts
 

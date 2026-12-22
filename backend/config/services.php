@@ -53,6 +53,12 @@ return [
             'intelliops-agent-analysis',     // agent 2
             'intelliops-agent-notification', // agent 3
             'intelliops-orchestrator',       // orchestrateur LangGraph
+            'intelliops-prometheus',         // Prometheus : mesures metier (metrics:read)
+        ],
+        // Backend PUBLIC : seul Prometheus (lecture de ses requetes HTTP, porte 9102). Un jeton
+        // d'agent y est refuse : le backend public ne reconnait aucun agent (ADR 0004).
+        'public_allowed_clients' => [
+            'intelliops-prometheus',
         ],
         // Tolerance d'horloge entre Keycloak et le backend, en secondes
         'leeway' => 30,

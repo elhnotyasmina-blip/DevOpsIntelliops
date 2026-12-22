@@ -1,0 +1,110 @@
+# =============================================================================
+# PostgreSQL d'IntelliOps (infra/postgres : image officielle + pgBackRest) :
+#   test-sauvegarde ─► build ─► scan ─► publish
+# Image de production ET de staging (docker-compose.prod.yml) ; le dev garde l'officielle.
+# Guide : docs/architecture/sauvegardes.md.
+# Les modeles (.build, .scan, .publish) lisent le code dans le dossier "$COMPONENT" : ici
+# infra/postgres, d'ou la commande de construction et les regles redefinies.
+# =============================================================================
+
+# Meme condition que dans ci/templates.yml. Recopiee : une ancre YAML ne traverse pas les
+# fichiers inclus.
+.postgres-conditions:
+  feature-push: &feature-push $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH != "dev" && $CI_COMMIT_BRANCH != "main"
+  changes: &postgres-changes
+    - infra/postgres/Dockerfile
+    - infra/postgres/.dockerignore
+    - infra/postgres/sauvegarde/**/*
+    - infra/postgres/init/**/*
+    - scripts/test-sauvegarde.sh
+    - ci/postgres.yml
+    - ci/templates.yml
+
+.postgres:
+  variables:
+    COMPONENT: postgres
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev" && $SONAR_ANALYSIS == "true"'
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev"'
+    - if: *feature-push
+      changes:
+        paths: *postgres-changes
+        compare_to: refs/heads/dev
+    - if: *feature-push
+      when: never
+    - changes: *postgres-changes
+
+# Vraie image, vrai PostgreSQL, depot local : sauvegarde, retour a la derniere minute,
+# test de restauration, sabotages (journal d'audit modifie, mauvaise cle). Bloquant : une
+# image qui ne sait plus sauvegarder ou restaurer n'est jamais publiee.
+test-sauvegarde:
+  extends: .postgres
+  stage: test
+  needs: []
+  image: $DOCKER_CLI_IMAGE
+  services:
+    - $DOCKER_DIND_IMAGE      # joignable sous le nom "docker"
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  script:
+    - sh scripts/test-sauvegarde.sh
+
+build-postgres:
+  extends: [.build, .postgres]
+  needs: [test-sauvegarde]
+  script:
+    - >
+      docker buildx build --target production --push --no-cache
+      --label "org.opencontainers.image.revision=$CI_COMMIT_SHA"
+      -t "$CI_REGISTRY_IMAGE/$COMPONENT:$IMAGE_TAG" infra/postgres
+
+# Trivy : memes regles que les autres images (pipeline programme : rescanne l'image "dev")
+scan-postgres:
+  extends: .scan
+  variables:
+    COMPONENT: postgres
+  needs:
+    - job: build-postgres
+      optional: true
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev" && $SONAR_ANALYSIS == "true"'
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      variables:
+        SCAN_TAG: dev
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev"'
+    - if: *feature-push
+      changes:
+        paths: *postgres-changes
+        compare_to: refs/heads/dev
+    - if: *feature-push
+      when: never
+    - changes: *postgres-changes
+
+publish-postgres:
+  extends: .publish
+  variables:
+    COMPONENT: postgres
+  needs: [build-postgres, scan-postgres]
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev" && $SONAR_ANALYSIS == "true"'
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev"'
+      variables:
+        PUBLISH_TAG: dev
+    - if: $CI_COMMIT_TAG
+      variables:
+        PUBLISH_TAG: $CI_COMMIT_TAG
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes: *postgres-changes
+      variables:
+        PUBLISH_TAG: latest
+    - if: $CI_COMMIT_BRANCH == "dev"
+      changes: *postgres-changes
+      variables:
+        PUBLISH_TAG: dev

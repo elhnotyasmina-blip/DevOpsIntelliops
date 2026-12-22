@@ -60,6 +60,14 @@ tags:
       Raw payloads and storage references are not exposed.
       Fixed values are UPPERCASE; dates are UTC with Z.
 
+  - name: Incidents
+    description: >
+      Incidents page. ADMIN sees every incident; an IT member sees only the incident type its
+      role is responsible for (403 on another space). Agents create incidents (OPEN); only
+      humans change their status (ADMIN or the responsible role), each change recorded in the
+      audit log in the same transaction. Fixed values are UPPERCASE; dates are UTC with Z.
+      Full page guide: docs/architecture/incidents.md.
+
   - name: Approvals
     description: >
       Human approval management for sensitive actions.
@@ -68,6 +76,19 @@ tags:
       Only pending, non-expired approvals can be decided.
       Every decision is recorded in the audit log in the same transaction.
       Fixed values are UPPERCASE and timestamps are UTC with Z.
+  - name: Notifications
+    description: >
+      Notifications sent by agent 3. ADMIN supervises every send (result, attempts, error)
+      but marks nothing as read. IT users read the notifications sent to them.
+      Fixed values are UPPERCASE and timestamps are UTC with Z.
+  - name: Dashboard
+    description: >
+      Read-only dashboard statistics for active accounts with a role.
+      ADMIN sees global data. IT users see incidents and approvals in
+      their own domain and notifications addressed to them.
+      Global event statistics are restricted to ADMIN.
+      Dates and timestamps are UTC.
+
   - name: Internal (agents)
     description: >
       Routes called by the Python agents (exchange contract, docs/contrat-echange.md).
@@ -1302,6 +1323,75 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/internal/metrics:
+    get:
+      tags:
+        - Internal (agents)
+      summary: Business metrics for Prometheus
+      operationId: internalGetMetrics
+      description: >
+        Read by Prometheus every 60 s (client intelliops-prometheus, scope metrics:read),
+        never by the agents. Counts only, labelled with fixed enum values: no identifier,
+        email, IP nor free text. A module whose metrics cannot be read is reported with
+        intelliops_metrics_collector_success{collector="..."} 0, the error itself goes to
+        the logs only. Also includes the HTTP request metrics of backend-internal (agents'
+        calls). Not audited (read only). See docs/architecture/monitoring.md.
+      security:
+        - agentToken: [metrics:read]
+      responses:
+        '200':
+          description: Prometheus text exposition format, version 0.0.4.
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: |
+                # HELP intelliops_incidents Incidents, par gravite et par statut.
+                # TYPE intelliops_incidents gauge
+                intelliops_incidents{severity="CRITICAL",status="OPEN"} 1
+                # HELP intelliops_metrics_collector_success Lecture des mesures reussie (1) ou en erreur (0), par fournisseur.
+                # TYPE intelliops_metrics_collector_success gauge
+                intelliops_metrics_collector_success{collector="incidents"} 1
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /metrics:
+    get:
+      tags:
+        - Internal (agents)
+      summary: HTTP request metrics of the public backend (Prometheus, port 9102 only)
+      operationId: getPublicBackendHttpMetrics
+      description: >
+        Served by the public backend container on its dedicated port 9102 only (Apache
+        virtual host, never published, never proxied by the frontend). The same path on the
+        application port 8080 answers 404, whatever the Host header. Only the Keycloak client
+        intelliops-prometheus is accepted on the public backend (scope metrics:read); agent
+        tokens are refused (401). Request counts and durations only, labelled by route NAME,
+        method and status family: no address, identifier, user nor IP. Business metrics are
+        not repeated here (GET /api/v1/internal/metrics). Not audited (read only).
+      servers:
+        - url: http://backend:9102
+          description: Public backend, metrics port (internal networks only)
+      security:
+        - agentToken: [metrics:read]
+      responses:
+        '200':
+          description: Prometheus text exposition format, version 0.0.4.
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: |
+                # HELP intelliops_http_requests_total Requetes HTTP terminees, par route, methode et famille de statut.
+                # TYPE intelliops_http_requests_total counter
+                intelliops_http_requests_total{route="incidents.show",method="GET",status="2xx"} 42
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          description: Not the metrics port (port 8080), whatever the Host header.
+
   /api/v1/settings/llm/test:
     post:
       tags:
@@ -1592,9 +1682,11 @@ paths:
       summary: List audit log lines
       operationId: listAuditLogs
       description: >
-        Newest first, filtered, paginated with a cursor: pass meta.next_cursor as
-        "cursor" to get the next page (keep the same filters). The first page of a
-        search is recorded as AUDIT_VIEWED with its filters; pages with a cursor are not.
+        Application lines, newest first, filtered, paginated with a cursor: pass
+        meta.next_cursor as "cursor" to get the next page (keep the same filters). The
+        first page of a search is recorded as AUDIT_VIEWED with its filters; pages with a
+        cursor are not. AUDIT_VIEWED lines are not listed here: see
+        GET /api/v1/audit/access-logs.
       security:
         - sessionCookie: []
       parameters:
@@ -1616,6 +1708,10 @@ paths:
           in: query
           description: User id, or agent identity (intelliops-agent-extraction...).
           schema: { type: string, maxLength: 100 }
+        - name: actor_role
+          in: query
+          description: CURRENT role of the user who acted (agents and the system never match).
+          schema: { $ref: '#/components/schemas/UserRole' }
         - name: subject_type
           in: query
           schema: { $ref: '#/components/schemas/AuditSubjectType' }
@@ -1626,6 +1722,12 @@ paths:
           in: query
           description: End-to-end trace of an agent message (details.trace_id).
           schema: { type: string, maxLength: 100 }
+        - name: search
+          in: query
+          description: >
+            Search bar: part of the name or email of the user who acted, case-insensitive
+            (rania, @intelliops...). Agents and the system never match.
+          schema: { type: string, maxLength: 255, example: rania }
         - name: per_page
           in: query
           schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
@@ -1644,14 +1746,14 @@ paths:
                 data:
                   - id: 11
                     occurred_at: '2026-12-01T10:00:00Z'
-                    actor: { type: AGENT, id: intelliops-agent-analysis, name: null }
+                    actor: { type: AGENT, id: intelliops-agent-analysis, name: null, email: null, role: null }
                     action: AGENT_SCOPE_DENIED
                     subject: null
                     details: { required_scope: 'events:write', method: POST, path: /api/v1/internal/events, trace_id: trace-42 }
                     ip: 172.18.0.7
                   - id: 9
                     occurred_at: '2026-12-01T09:00:00Z'
-                    actor: { type: USER, id: '1', name: Admin }
+                    actor: { type: USER, id: '1', name: Admin, email: admin@intelliops.local, role: ADMIN }
                     action: USER_LOGIN_SUCCEEDED
                     subject: { type: USER, id: '1' }
                     details: {}
@@ -1659,6 +1761,94 @@ paths:
                 meta:
                   per_page: 50
                   next_cursor: eyJpZCI6OSwiX3BvaW50c1RvTmV4dEl0ZW1zIjp0cnVlfQ
+                  prev_cursor: null
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/audit/access-logs:
+    get:
+      tags:
+        - Audit
+      summary: List the consultations of the audit journal
+      operationId: listAuditAccessLogs
+      description: >
+        Only the AUDIT_VIEWED lines (the administrator reading the journal), kept apart
+        from the application lines of GET /api/v1/audit/logs. Same filters, search and
+        cursor pagination. Reading this list is recorded too, as AUDIT_VIEWED with
+        details.view = access_logs.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: from
+          in: query
+          description: Lines on or after this date-time (ISO 8601, any offset, converted to UTC).
+          schema: { type: string, format: date-time, example: '2026-12-01T00:00:00Z' }
+        - name: to
+          in: query
+          description: Lines on or before this date-time. Must not be before "from".
+          schema: { type: string, format: date-time, example: '2026-12-01T23:59:59Z' }
+        - name: action
+          in: query
+          schema: { $ref: '#/components/schemas/AuditAction' }
+        - name: actor_type
+          in: query
+          schema: { $ref: '#/components/schemas/AuditActorType' }
+        - name: actor_id
+          in: query
+          description: User id, or agent identity (intelliops-agent-extraction...).
+          schema: { type: string, maxLength: 100 }
+        - name: actor_role
+          in: query
+          description: CURRENT role of the user who acted (agents and the system never match).
+          schema: { $ref: '#/components/schemas/UserRole' }
+        - name: subject_type
+          in: query
+          schema: { $ref: '#/components/schemas/AuditSubjectType' }
+        - name: subject_id
+          in: query
+          schema: { type: string, maxLength: 50 }
+        - name: trace_id
+          in: query
+          description: End-to-end trace of an agent message (details.trace_id).
+          schema: { type: string, maxLength: 100 }
+        - name: search
+          in: query
+          description: >
+            Search bar: part of the name or email of the user who acted, case-insensitive
+            (rania, @intelliops...). Agents and the system never match.
+          schema: { type: string, maxLength: 255, example: rania }
+        - name: per_page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: cursor
+          in: query
+          description: meta.next_cursor (or meta.prev_cursor) of the previous response.
+          schema: { type: string, maxLength: 500 }
+      responses:
+        '200':
+          description: One page of consultation lines.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditLogPage'
+              example:
+                data:
+                  - id: 15
+                    occurred_at: '2026-12-01T11:00:00Z'
+                    actor: { type: USER, id: '1', name: Admin, email: admin@intelliops.local, role: ADMIN }
+                    action: AUDIT_VIEWED
+                    subject: null
+                    details: { filters: { search: rania } }
+                    ip: 41.250.10.7
+                meta:
+                  per_page: 50
+                  next_cursor: null
                   prev_cursor: null
         '401':
           $ref: '#/components/responses/Unauthenticated'
@@ -1749,6 +1939,261 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/incidents:
+    get:
+      tags:
+        - Incidents
+      summary: List incidents
+      operationId: listIncidents
+      description: |
+        Incidents of the user's space (ADMIN: all; IT member: the incident type its role is
+        responsible for). Filters can be combined. Default order: last update first.
+
+        FRONTEND: tabs "Open" = state=open (OPEN + ACKNOWLEDGED), "Closed" = state=closed
+        (RESOLVED + CLOSED). Show "Awaiting approval" when awaiting_approval is true.
+        Show only the status buttons listed in allowed_transitions.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: search
+          in: query
+          description: Incident number (12, INC-12, INC-00012), part of the component or of the title. Case-insensitive.
+          schema: { type: string, maxLength: 255, example: payment }
+        - name: state
+          in: query
+          description: open = OPEN + ACKNOWLEDGED, closed = RESOLVED + CLOSED.
+          schema: { type: string, enum: [open, closed] }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/IncidentStatus' }
+        - name: severity
+          in: query
+          schema: { type: string, enum: [LOW, MEDIUM, HIGH, CRITICAL] }
+        - name: type
+          in: query
+          schema: { $ref: '#/components/schemas/IncidentType' }
+        - name: environment
+          in: query
+          schema: { $ref: '#/components/schemas/IncidentEnvironment' }
+        - name: source
+          in: query
+          description: Incidents with at least one event from this source type.
+          schema: { $ref: '#/components/schemas/SourceType' }
+        - name: awaiting_approval
+          in: query
+          description: 1 = an approval request is pending and not expired; 0 = none.
+          schema: { type: boolean }
+        - name: sort_by
+          in: query
+          description: severity is sorted by rank (LOW < MEDIUM < HIGH < CRITICAL).
+          schema: { type: string, enum: [updated_at, last_seen_at, first_seen_at, severity, id], default: updated_at }
+        - name: sort_direction
+          in: query
+          schema: { type: string, enum: [asc, desc], default: desc }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 2147483647, default: 1 }
+        - name: per_page
+          in: query
+          schema: { type: integer, enum: [10, 25, 50], default: 25 }
+      responses:
+        '200':
+          description: One page of incidents.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidentPage'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/incidents/summary:
+    get:
+      tags:
+        - Incidents
+      summary: Counters of the incidents page
+      operationId: getIncidentSummary
+      description: >
+        Counters for the banner and the tabs, over the user's whole space (filters are not
+        applied). open = OPEN + ACKNOWLEDGED; open_by_severity counts open incidents only.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Counters.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [open, closed, open_by_severity, awaiting_approval]
+                    properties:
+                      open: { type: integer, example: 8 }
+                      closed: { type: integer, example: 4 }
+                      open_by_severity:
+                        type: object
+                        required: [CRITICAL, HIGH, MEDIUM, LOW]
+                        properties:
+                          CRITICAL: { type: integer, example: 2 }
+                          HIGH: { type: integer, example: 3 }
+                          MEDIUM: { type: integer, example: 3 }
+                          LOW: { type: integer, example: 0 }
+                      awaiting_approval:
+                        type: integer
+                        description: Incidents with a pending, non-expired approval request.
+                        example: 2
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/incidents/{incident}:
+    get:
+      tags:
+        - Incidents
+      summary: Get one incident with its analysis, approvals and events
+      operationId: getIncident
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: incident
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: The incident.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidentDetailResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: The incident is not in the user's space.
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/incidents/{incident}/timeline:
+    get:
+      tags:
+        - Incidents
+      summary: Processing timeline of an incident
+      operationId: getIncidentTimeline
+      description: |
+        The 6 stages of the processing, always present and always in this order:
+        EVENT_RECEIVED, EXTRACTION, ANALYSIS, HUMAN_APPROVAL, NOTIFICATION, HUMAN_HANDLING.
+        Built only from backend data (events, analyses, approvals, notifications, status
+        history). Never the audit log (ADMIN only), never LangGraph internal steps (kept by
+        the agents), never recipients or message contents.
+
+        Stage status: COMPLETED; PENDING (in progress or waiting for someone); FAILED
+        (notification failed, approval rejected or expired); SKIPPED (no sensitive action
+        proposed, so no approval needed); NOT_REACHED (not yet).
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: incident
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: The timeline.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidentTimelineResponse'
+              example:
+                data:
+                  incident_id: 12
+                  stages:
+                    - { key: EVENT_RECEIVED, status: COMPLETED, at: '2026-12-18T10:42:05Z', details: { events_count: 2, sources: [TRIVY], first_occurred_at: '2026-12-18T10:42:00Z' } }
+                    - { key: EXTRACTION, status: COMPLETED, at: '2026-12-18T10:42:08Z', details: { events_count: 2 } }
+                    - { key: ANALYSIS, status: COMPLETED, at: '2026-12-18T10:42:14Z', details: { analysis_id: 5, method: LLM, confidence: 0.92, llm_model: llama3, analyses_count: 1 } }
+                    - { key: HUMAN_APPROVAL, status: PENDING, at: '2026-12-18T10:42:23Z', details: { approval_id: 42, action: RESTART_SERVICE, risk: HIGH, approval_status: PENDING, is_expired: false, requested_at: '2026-12-18T10:42:23Z', decided_by: null, approvals_count: 1 } }
+                    - { key: NOTIFICATION, status: NOT_REACHED, at: null, details: {} }
+                    - { key: HUMAN_HANDLING, status: PENDING, at: null, details: { current_status: OPEN, changes: [] } }
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: The incident is not in the user's space.
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/incidents/{incident}/status:
+    patch:
+      tags:
+        - Incidents
+      summary: Change the status of an incident
+      operationId: changeIncidentStatus
+      description: |
+        Humans only (agents never change a status). ADMIN, or a member of the role
+        responsible for the incident type. Allowed changes:
+        OPEN -> ACKNOWLEDGED or RESOLVED; ACKNOWLEDGED -> RESOLVED;
+        RESOLVED -> CLOSED or OPEN (reopen); CLOSED is final.
+        RESOLVED sets resolved_at; reopening clears it.
+
+        The change and its INCIDENT_STATUS_CHANGED audit record are saved atomically.
+        Returns the incident as GET /incidents/{incident}.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: incident
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { $ref: '#/components/schemas/IncidentStatus' }
+            example:
+              status: ACKNOWLEDGED
+      responses:
+        '200':
+          description: The incident, with its new status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidentDetailResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: The user cannot change this incident (other space, or no role).
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
+        '422':
+          description: Invalid status, or change not allowed from the current status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                message: Status change not allowed from CLOSED to OPEN.
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -1948,6 +2393,263 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/notifications:
+    get:
+      tags:
+        - Notifications
+      summary: List notifications
+      operationId: listNotifications
+      description: |
+        Newest first. ADMIN sees every notification (supervision).
+        IT users see only the notifications sent to them.
+
+        One alert sent to one person is ONE line, whatever the number of channels:
+        see deliveries. The same alert sent to two people is two lines for ADMIN.
+
+        FRONTEND: tabs map to filters. Unread = unread=1, Critical = severity=CRITICAL,
+        Approvals = has_approval=1. Show the "Mark as read" button only when
+        can_mark_read is true (never for ADMIN).
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: search
+          in: query
+          description: Case-insensitive, matches the subject or the message.
+          schema:
+            type: string
+            maxLength: 255
+        - name: unread
+          in: query
+          description: 1 = not read by the recipient, 0 = already read.
+          schema:
+            type: string
+            enum: ['1', '0']
+        - name: has_approval
+          in: query
+          description: 1 = linked to an approval request, 0 = not linked.
+          schema:
+            type: string
+            enum: ['1', '0']
+        - name: severity
+          in: query
+          schema:
+            $ref: '#/components/schemas/Severity'
+        - name: incident_type
+          in: query
+          schema:
+            $ref: '#/components/schemas/IncidentType'
+        - name: channel
+          in: query
+          description: At least one delivery used this channel.
+          schema:
+            $ref: '#/components/schemas/Channel'
+        - name: status
+          in: query
+          description: At least one delivery has this result. With channel, the same delivery must match both.
+          schema:
+            $ref: '#/components/schemas/NotificationStatus'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+            default: 1
+        - name: per_page
+          in: query
+          schema:
+            type: integer
+            enum: [10, 25, 50]
+            default: 25
+      responses:
+        '200':
+          description: Paginated notifications.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPage'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/notifications/unread-count:
+    get:
+      tags:
+        - Notifications
+      summary: Count my unread notifications
+      operationId: countUnreadNotifications
+      description: |
+        For the badge of the bell icon. Counts alerts addressed to the authenticated user,
+        so it is 0 for an ADMIN who receives no notification.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Number of unread notifications.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnreadCountResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/notifications/read-all:
+    post:
+      tags:
+        - Notifications
+      summary: Mark all my notifications as read
+      operationId: markAllNotificationsAsRead
+      description: |
+        Only the notifications addressed to the authenticated user. No request body.
+        Not written to the audit log.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema:
+            type: string
+          description: CSRF token obtained from the XSRF-TOKEN cookie.
+      responses:
+        '200':
+          description: Remaining number of unread notifications.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnreadCountResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/notifications/{notification}:
+    get:
+      tags:
+        - Notifications
+      summary: Get notification details
+      operationId: getNotification
+      description: |
+        ADMIN can consult every notification, IT users only those sent to them.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: notification
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: Notification details.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/notifications/{notification}/read:
+    post:
+      tags:
+        - Notifications
+      summary: Mark a notification as read
+      operationId: markNotificationAsRead
+      description: |
+        Recipient only: ADMIN receives 403. Every channel of the alert is marked.
+        Can be repeated: the first reading date is kept. No request body.
+        Not written to the audit log.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: notification
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema:
+            type: string
+          description: CSRF token obtained from the XSRF-TOKEN cookie.
+      responses:
+        '200':
+          description: Notification, now read.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '419':
+          $ref: '#/components/responses/CsrfTokenMismatch'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/dashboard:
+    get:
+      tags:
+        - Dashboard
+      summary: Read dashboard statistics
+      operationId: getDashboard
+      description: >
+        Returns dashboard statistics calculated from stored data.
+        ADMIN sees global statistics. IT users see incidents and approvals
+        in their own domain and their own notifications.
+        Event statistics are null for non-ADMIN users.
+        Processed events have status ANALYZED or NOTIFIED.
+        Active incidents have status OPEN or ACKNOWLEDGED.
+        Critical incidents are active incidents with severity CRITICAL.
+        Pending approvals exclude expired approvals.
+        Event activity covers seven UTC calendar days including today,
+        based on collection dates, with zero counts for empty days.
+        Incident severity counts include active incidents only.
+        Each recent list contains at most five items.
+        This endpoint does not call the agents.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Dashboard statistics.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
 components:
   schemas:
     ApprovalStatus:
@@ -2118,6 +2820,141 @@ components:
                   active:
                     type: boolean
 
+    NotificationStatus:
+      type: string
+      description: FALLBACK_SENT = the planned channel failed, sent through the fallback channel.
+      enum: [PENDING, SENT, FALLBACK_SENT, FAILED]
+
+    NotificationDelivery:
+      type: object
+      description: One send through one channel. recipient, attempts and error are returned to ADMIN only.
+      required: [channel, status, sent_at]
+      properties:
+        channel:
+          $ref: '#/components/schemas/Channel'
+        status:
+          $ref: '#/components/schemas/NotificationStatus'
+        sent_at:
+          type: [string, 'null']
+          format: date-time
+        recipient:
+          type: string
+        attempts:
+          type: integer
+        error:
+          type: [string, 'null']
+
+    Notification:
+      type: object
+      required: [id, alert_id, incident_id, incident_type, severity, approval_id, user_id, subject, message, read_at, created_at, can_mark_read, deliveries]
+      properties:
+        id:
+          type: integer
+        alert_id:
+          type: string
+          format: uuid
+          description: Shared by every send of the same alert.
+        incident_id:
+          type: integer
+        incident_type:
+          $ref: '#/components/schemas/IncidentType'
+        severity:
+          $ref: '#/components/schemas/Severity'
+          description: Severity when the notification was sent. The incident may have changed since.
+        approval_id:
+          type: [integer, 'null']
+        user_id:
+          type: [integer, 'null']
+          description: Recipient account. Null when the message was not addressed to an account.
+        subject:
+          type: [string, 'null']
+        message:
+          type: string
+        read_at:
+          type: [string, 'null']
+          format: date-time
+          description: When the recipient read it.
+        created_at:
+          type: string
+          format: date-time
+        can_mark_read:
+          type: boolean
+          description: True only for the recipient of an unread notification.
+        deliveries:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/NotificationDelivery'
+
+    NotificationResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/Notification'
+
+    UnreadCountResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [unread_count]
+          properties:
+            unread_count:
+              type: integer
+              minimum: 0
+
+    NotificationPage:
+      type: object
+      required: [data, links, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+        links:
+          type: object
+          required: [first, last, prev, next]
+          properties:
+            first:
+              type: string
+            last:
+              type: string
+            prev:
+              type: [string, 'null']
+            next:
+              type: [string, 'null']
+        meta:
+          type: object
+          required: [current_page, from, last_page, path, per_page, to, total]
+          properties:
+            current_page:
+              type: integer
+            from:
+              type: [integer, 'null']
+            last_page:
+              type: integer
+            path:
+              type: string
+            per_page:
+              type: integer
+            to:
+              type: [integer, 'null']
+            total:
+              type: integer
+            links:
+              type: array
+              items:
+                type: object
+                properties:
+                  url:
+                    type: [string, 'null']
+                  label:
+                    type: string
+                  active:
+                    type: boolean
+
     AuditAction:
       type: string
       description: >
@@ -2144,7 +2981,9 @@ components:
         - LLM_PROVIDER_CHANGED
         - LLM_PROVIDER_CHANGE_FAILED
         - LLM_CONNECTION_TESTED
+        - APPROVAL_DECIDED
         - AGENT_SCOPE_DENIED
+        - INCIDENT_STATUS_CHANGED
         - AUDIT_VIEWED
         - HTTP_REQUEST
 
@@ -2171,7 +3010,7 @@ components:
           description: UTC, set by PostgreSQL.
         actor:
           type: object
-          required: [type, id, name]
+          required: [type, id, name, email, role]
           properties:
             type:
               # Lines written before the UPPERCASE rule may hold lowercase values (dev databases only)
@@ -2183,6 +3022,17 @@ components:
             name:
               type: [string, "null"]
               description: User name; null for agents, the system, anonymous actions or deleted users.
+            email:
+              type: [string, "null"]
+              format: email
+              description: CURRENT email of the user; null in the same cases as name.
+            role:
+              oneOf:
+                - $ref: '#/components/schemas/UserRole'
+                - type: "null"
+              description: >
+                CURRENT role of the user (not the role at the time of the action: see
+                USER_ROLE_CHANGED lines); null in the same cases as name, or for a user without role.
         action:
           type: string
           description: An AuditAction value (older lines may hold other values).
@@ -2804,6 +3654,175 @@ components:
       description: ADMIN manages the platform and approves nothing; each other role is responsible for one incident type.
       enum: [ADMIN, BACKEND, FRONTEND, DEVOPS, SECURITY, SYSADMIN, AI]
 
+    IncidentStatus:
+      type: string
+      description: >
+        OPEN (created by the agents), ACKNOWLEDGED (someone is on it), RESOLVED (fixed,
+        can be reopened), CLOSED (final).
+      enum: [OPEN, ACKNOWLEDGED, RESOLVED, CLOSED]
+
+    IncidentEnvironment:
+      type: string
+      enum: [DEVELOPMENT, TEST, STAGING, PRODUCTION, UNKNOWN]
+
+    IncidentListItem:
+      type: object
+      required: [id, title, type, severity, status, component, environment, sources, awaiting_approval,
+        first_seen_at, last_seen_at, resolved_at, created_at, updated_at, allowed_transitions]
+      properties:
+        id:
+          type: integer
+          description: Display it as INC-00012 (5 digits).
+          example: 12
+        title: { type: string, example: Memory saturation · OOMKilled }
+        type: { $ref: '#/components/schemas/IncidentType' }
+        severity: { type: string, enum: [LOW, MEDIUM, HIGH, CRITICAL] }
+        status: { $ref: '#/components/schemas/IncidentStatus' }
+        component: { type: string, example: payment-api }
+        environment: { $ref: '#/components/schemas/IncidentEnvironment' }
+        sources:
+          type: array
+          description: Source types of the incident's events, sorted. Empty if no event is linked.
+          items: { $ref: '#/components/schemas/SourceType' }
+          example: [PROMETHEUS]
+        awaiting_approval:
+          type: boolean
+          description: An approval request is pending and not expired.
+        first_seen_at: { type: string, format: date-time }
+        last_seen_at: { type: string, format: date-time }
+        resolved_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: [string, 'null'], format: date-time }
+        updated_at: { type: [string, 'null'], format: date-time }
+        allowed_transitions:
+          type: array
+          description: Status buttons to show. Empty when the user cannot change the status, or when CLOSED.
+          items: { $ref: '#/components/schemas/IncidentStatus' }
+          example: [ACKNOWLEDGED, RESOLVED]
+
+    IncidentDetail:
+      allOf:
+        - $ref: '#/components/schemas/IncidentListItem'
+        - type: object
+          required: [analysis, approvals, events_count, events]
+          properties:
+            analysis:
+              type: [object, 'null']
+              description: Latest analysis of agent 2; null until it sends one.
+              required: [id, method, summary, probable_cause, recommendation, confidence, llm_model, rag_sources, created_at]
+              properties:
+                id: { type: integer }
+                method: { type: string, enum: [RULE, LLM] }
+                summary: { type: string }
+                probable_cause: { type: [string, 'null'] }
+                recommendation: { type: [string, 'null'] }
+                confidence: { type: [number, 'null'], minimum: 0, maximum: 1, example: 0.87 }
+                llm_model: { type: [string, 'null'] }
+                rag_sources:
+                  type: array
+                  items: { type: object }
+                created_at: { type: [string, 'null'], format: date-time }
+            approvals:
+              type: array
+              description: Approval requests of the incident, newest first. Decide them with /api/v1/approvals/{approval}/decide.
+              items:
+                type: object
+                required: [id, action, risk, status, decided_by, decided_at, created_at, expires_at, is_expired, can_decide]
+                properties:
+                  id: { type: integer }
+                  action: { type: string }
+                  risk: { $ref: '#/components/schemas/Severity' }
+                  status: { $ref: '#/components/schemas/ApprovalStatus' }
+                  decided_by: { type: [integer, 'null'] }
+                  decided_at: { type: [string, 'null'], format: date-time }
+                  created_at: { type: [string, 'null'], format: date-time }
+                  expires_at: { type: string, format: date-time }
+                  is_expired: { type: boolean }
+                  can_decide: { type: boolean }
+            events_count:
+              type: integer
+              description: All events of the incident (the list below is limited to the 50 newest).
+            events:
+              type: array
+              items:
+                type: object
+                required: [id, occurred_at, source, event_type, severity, component, message]
+                properties:
+                  id: { type: integer }
+                  occurred_at: { type: string, format: date-time }
+                  source:
+                    type: object
+                    required: [type, name]
+                    properties:
+                      type: { $ref: '#/components/schemas/SourceType' }
+                      name: { type: string }
+                  event_type: { type: string, example: LOG }
+                  severity: { $ref: '#/components/schemas/Severity' }
+                  component: { type: string }
+                  message: { type: string }
+
+    IncidentTimelineStage:
+      type: object
+      required: [key, status, at, details]
+      properties:
+        key:
+          type: string
+          enum: [EVENT_RECEIVED, EXTRACTION, ANALYSIS, HUMAN_APPROVAL, NOTIFICATION, HUMAN_HANDLING]
+        status:
+          type: string
+          enum: [COMPLETED, PENDING, FAILED, SKIPPED, NOT_REACHED]
+        at:
+          type: [string, 'null']
+          format: date-time
+          description: When the stage happened (null if not reached, or no date yet).
+        details:
+          type: object
+          description: |
+            Summary of the stage, always a JSON object ({} when empty). Content per key:
+            - EVENT_RECEIVED: events_count, sources (SourceType list), first_occurred_at.
+            - EXTRACTION: events_count.
+            - ANALYSIS: analysis_id, method (RULE or LLM), confidence, llm_model, analyses_count.
+            - HUMAN_APPROVAL: approval_id, action, risk, approval_status, is_expired, requested_at,
+              decided_by ({id, name, role} or null), approvals_count.
+            - NOTIFICATION: deliveries_count, failed_count, channels (best result per channel, e.g. {"EMAIL": "SENT"}).
+            - HUMAN_HANDLING: current_status, changes (list of from_status, to_status,
+              changed_by ({id, name, role}, CURRENT values, null if the user was deleted), changed_at), oldest first.
+
+    IncidentTimelineResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [incident_id, stages]
+          properties:
+            incident_id: { type: integer }
+            stages:
+              type: array
+              minItems: 6
+              maxItems: 6
+              items:
+                $ref: '#/components/schemas/IncidentTimelineStage'
+
+    IncidentDetailResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/IncidentDetail'
+
+    IncidentPage:
+      type: object
+      required: [data, links, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/IncidentListItem'
+        links:
+          $ref: '#/components/schemas/ApprovalPage/properties/links'
+        meta:
+          $ref: '#/components/schemas/ApprovalPage/properties/meta'
+
     IncidentType:
       type: string
       enum: [BACKEND, FRONTEND, PIPELINE, VULNERABILITY, INFRASTRUCTURE, AI]
@@ -3266,6 +4285,202 @@ components:
             type: array
             items:
               type: string
+    DashboardResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          required:
+            - kpis
+            - event_activity
+            - incident_severity
+            - recent_incidents
+            - pending_approvals
+            - recent_notifications
+          properties:
+            kpis:
+              $ref: '#/components/schemas/DashboardKpis'
+            event_activity:
+              description: Seven UTC calendar days, oldest first. Null for non-ADMIN users.
+              type: [array, 'null']
+              minItems: 7
+              maxItems: 7
+              items:
+                $ref: '#/components/schemas/DashboardEventActivity'
+            incident_severity:
+              $ref: '#/components/schemas/DashboardIncidentSeverity'
+            recent_incidents:
+              type: array
+              maxItems: 5
+              description: Visible incidents ordered by latest last_seen_at.
+              items:
+                $ref: '#/components/schemas/DashboardIncident'
+            pending_approvals:
+              type: array
+              maxItems: 5
+              description: Visible non-expired pending approvals, oldest first.
+              items:
+                $ref: '#/components/schemas/DashboardApproval'
+            recent_notifications:
+              type: array
+              maxItems: 5
+              description: Visible notifications ordered by creation date, newest first.
+              items:
+                $ref: '#/components/schemas/DashboardNotification'
+
+    DashboardKpis:
+      type: object
+      required:
+        - events_processed
+        - active_incidents
+        - critical_incidents
+        - pending_approvals
+        - oldest_approval_minutes
+      properties:
+        events_processed:
+          type: [integer, 'null']
+          minimum: 0
+          description: All processed events. Null for non-ADMIN users.
+        active_incidents:
+          type: integer
+          minimum: 0
+        critical_incidents:
+          type: integer
+          minimum: 0
+        pending_approvals:
+          type: integer
+          minimum: 0
+        oldest_approval_minutes:
+          type: [integer, 'null']
+          minimum: 0
+          description: Age in whole minutes of the oldest valid pending approval, or null if none.
+
+    DashboardEventActivity:
+      type: object
+      required:
+        - date
+        - count
+      properties:
+        date:
+          type: string
+          format: date
+        count:
+          type: integer
+          minimum: 0
+
+    DashboardIncidentSeverity:
+      type: object
+      required:
+        - LOW
+        - MEDIUM
+        - HIGH
+        - CRITICAL
+      properties:
+        LOW:
+          type: integer
+          minimum: 0
+        MEDIUM:
+          type: integer
+          minimum: 0
+        HIGH:
+          type: integer
+          minimum: 0
+        CRITICAL:
+          type: integer
+          minimum: 0
+
+    DashboardIncident:
+      type: object
+      required:
+        - id
+        - title
+        - type
+        - severity
+        - status
+        - component
+        - environment
+        - last_seen_at
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        type:
+          type: string
+        severity:
+          type: string
+          enum: [LOW, MEDIUM, HIGH, CRITICAL]
+        status:
+          type: string
+          enum: [OPEN, ACKNOWLEDGED, RESOLVED, CLOSED]
+        component:
+          type: string
+        environment:
+          type: string
+        last_seen_at:
+          type: string
+          format: date-time
+
+    DashboardApproval:
+      type: object
+      required:
+        - id
+        - incident_id
+        - incident_title
+        - action
+        - risk
+        - status
+        - created_at
+      properties:
+        id:
+          type: integer
+        incident_id:
+          type: integer
+        incident_title:
+          type: string
+        action:
+          type: string
+        risk:
+          type: string
+        status:
+          type: string
+          enum: [PENDING]
+        created_at:
+          type: [string, 'null']
+          format: date-time
+
+    DashboardNotification:
+      type: object
+      required:
+        - id
+        - incident_id
+        - channel
+        - subject
+        - status
+        - sent_at
+        - created_at
+      properties:
+        id:
+          type: integer
+        incident_id:
+          type: integer
+        channel:
+          type: string
+          enum: [DASHBOARD, EMAIL, TEAMS]
+        subject:
+          type: [string, 'null']
+        status:
+          type: string
+          enum: [PENDING, SENT, FALLBACK_SENT, FAILED]
+        sent_at:
+          type: [string, 'null']
+          format: date-time
+        created_at:
+          type: [string, 'null']
+          format: date-time
+
   responses:
     Unauthenticated:
       description: Authentication required.
@@ -3367,7 +4582,8 @@ components:
         intelliops-agent-extraction (events:write),
         intelliops-agent-analysis (events:ignore, incidents:write, settings:read),
         intelliops-agent-notification (recipients:read, notifications:write),
-        intelliops-orchestrator (approvals:write, actions:report).
+        intelliops-orchestrator (approvals:write, actions:report),
+        intelliops-prometheus (metrics:read, monitoring only).
         The backend checks signature, expiry, issuer, audience intelliops-backend,
         allowed client and the scope required by the route (403 if missing).
         Internal routes only (ADR 0004, exchange contract section 4).
@@ -3383,3 +4599,4 @@ components:
             notifications:write: "Agent 3: record the result of a notification"
             approvals:write: "Orchestrator: request a human approval for a sensitive action"
             actions:report: "Orchestrator: report the result of an automatic or approved action"
+            metrics:read: "Prometheus: read the business metrics (GET /api/v1/internal/metrics)"

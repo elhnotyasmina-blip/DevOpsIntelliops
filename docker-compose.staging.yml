@@ -1,0 +1,117 @@
+# =============================================================================
+# STAGING : seulement ce qui differe de la production. Tout le reste (durcissement, secrets,
+# reseaux) vient de docker-compose.prod.yml : staging teste la vraie configuration de prod.
+# A ajouter en DERNIER, sur vm-app et vm-data (INTELLIOPS_ENV=staging) :
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
+#     -f docker-compose.vm-app.yml -f monitoring/compose/vm-app.yml \
+#     -f infra/edge/compose/vm-app.yml -f docker-compose.staging.yml up -d
+# Oublie : staging tournerait avec les reglages de prod (deuxieme cAdvisor, memes limites...).
+# Le .env du staging : POSTGRES_DB contenant "staging", secrets tous differents de la prod.
+# =============================================================================
+
+# --- Monitoring : la machine et tous ses conteneurs (staging compris) sont deja lus par le
+# collecteur de production. Un deuxieme cAdvisor mesurerait deux fois la meme machine.
+x-hors-vm: &hors-vm
+  profiles: !override [hors-vm]
+
+# --- Emails : AUCUN ne sort du staging. Backend et agents envoient tout a la boite de test
+# (mailpit), quel que soit le destinataire, meme si le .env donne le vrai serveur email.
+x-mail-staging: &mail-staging
+  MAIL_HOST: mailpit
+  MAIL_PORT: "1025"
+  MAIL_USERNAME: ""
+  MAIL_PASSWORD: ""
+  MAIL_REQUIRE_TLS: "false"
+
+# --- Donnees : jamais celles de la prod (docs/architecture/donnees-staging.md). Le controle
+# "verif-staging" passe AVANT la base et l'application : base mal nommee = rien ne demarre.
+x-apres-verif: &apres-verif
+  verif-staging:
+    condition: service_completed_successfully
+
+services:
+  cadvisor: *hors-vm
+  node-exporter: *hors-vm
+
+  # Refuse de demarrer si la base porte le nom de celle de la prod (POSTGRES_DB doit contenir
+  # "staging") ou si le projet n'est pas range dans le dossier staging (INTELLIOPS_ENV).
+  # Base au mauvais nom ou mauvais port : le staging ne trouve pas sa base au lieu d'ecrire en prod.
+  verif-staging:
+    image: alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+    cgroup_parent: ${INTELLIOPS_ENV:+intelliops-${INTELLIOPS_ENV}.slice}
+    restart: "no"
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-}
+      INTELLIOPS_ENV: ${INTELLIOPS_ENV:-}
+    command:
+      - /bin/sh
+      - -c
+      - |
+        [ "$$INTELLIOPS_ENV" = staging ] || { echo "staging : INTELLIOPS_ENV=\"$$INTELLIOPS_ENV\", attendu \"staging\"" >&2; exit 1; }
+        case "$$POSTGRES_DB" in
+          *staging*) echo "staging : base \"$$POSTGRES_DB\" ok" ;;
+          *) echo "staging : base \"$$POSTGRES_DB\" refusee, son nom doit contenir \"staging\" (jamais la base de la prod)" >&2; exit 1 ;;
+        esac
+    deploy:
+      resources:
+        limits: { cpus: "0.1", memory: 16m }
+
+  # Aucune sauvegarde : donnees fictives, recreees en cas de perte. Jamais de sauvegarde de la
+  # prod restauree ici (docs/architecture/sauvegardes.md). Ni envoi des journaux, ni secrets.
+  postgres:
+    depends_on: *apres-verif
+    command: !override [postgres]
+    volumes: !override
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+  postgres-sauvegarde: *hors-vm
+
+  backend-migrate:
+    depends_on: *apres-verif
+    environment: *mail-staging
+  backend:
+    environment: *mail-staging
+  backend-internal:
+    environment: *mail-staging
+  backend-worker:
+    environment: *mail-staging
+  backend-scheduler:
+    environment: *mail-staging
+  agents-api:
+    depends_on: *apres-verif
+    environment: &smtp-staging
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+  agents-worker:
+    depends_on: *apres-verif
+    environment: *smtp-staging
+
+  # Boite de test : garde les 500 derniers emails, en memoire, sans jamais les relayer.
+  # Lecture : http://127.0.0.1:8025 sur la VM (tunnel SSH ou VPN), avec le mot de passe de
+  # l'equipe (secrets/mailpit/htpasswd, voir secrets/README.md).
+  mailpit:
+    image: axllent/mailpit:v1.34.0@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e
+    cgroup_parent: ${INTELLIOPS_ENV:+intelliops-${INTELLIOPS_ENV}.slice}
+    restart: unless-stopped
+    user: "65534:65534"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      MP_UI_AUTH_FILE: /run/secrets/mailpit/htpasswd
+      MP_MAX_MESSAGES: "500"
+      MP_DISABLE_VERSION_CHECK: "true"
+    volumes:
+      - ./secrets/mailpit:/run/secrets/mailpit:ro
+    ports:
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 128m }
+    networks: [backend-net]

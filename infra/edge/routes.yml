@@ -1,0 +1,140 @@
+# =============================================================================
+# Routes du portier HTTPS (Traefik, fichier relu par lui : pas de socket Docker).
+# Gabarit : {{ env "NOM" }} = variable du .env, verifiee par demarrer.sh avant le demarrage.
+# Une route par entree publique. Le reste est refuse : nom inconnu = connexion TLS refusee
+# (sniStrict), chemin non route = 404. Guide : docs/architecture/https.md
+# =============================================================================
+{{- $acme := eq (env "EDGE_CERTIFICATS" | default "acme") "acme" }}
+http:
+  routers:
+    # Application de production
+    app:
+      rule: Host(`{{ env "EDGE_APP_DOMAINE" }}`)
+      entryPoints: [websecure]
+      service: app
+      middlewares: [limite]
+      tls:
+        {{- if $acme }}
+        certResolver: le
+        {{- else }}
+        options: default
+        {{- end }}
+{{- if env "EDGE_STAGING_DOMAINE" }}
+
+    # Staging : reserve aux adresses de EDGE_STAGING_IP_AUTORISEES (vide = personne)
+    staging:
+      rule: Host(`{{ env "EDGE_STAGING_DOMAINE" }}`)
+      entryPoints: [websecure]
+      service: staging
+      middlewares: [staging-reserve, limite]
+      tls:
+        {{- if $acme }}
+        certResolver: le
+        {{- else }}
+        options: default
+        {{- end }}
+{{- end }}
+{{- if env "EDGE_HOOKS_DOMAINE" }}
+
+    # Webhooks des sources (production) : seulement /ingest/..., l'entree des webhooks filtre
+    # ensuite par source (adresses, secret). Elle a deja sa propre limite de debit.
+    hooks:
+      rule: Host(`{{ env "EDGE_HOOKS_DOMAINE" }}`) && PathPrefix(`/ingest/`)
+      entryPoints: [websecure]
+      service: hooks
+      tls:
+        {{- if $acme }}
+        certResolver: le
+        {{- else }}
+        options: default
+        {{- end }}
+{{- end }}
+{{- if env "EDGE_HOOKS_STAGING_DOMAINE" }}
+
+    # Webhooks du staging : nom a part, memes regles, jamais vers la production. Pas de
+    # EDGE_STAGING_IP_AUTORISEES : c'est l'entree des webhooks qui filtre les adresses (GitLab.com)
+    hooks-staging:
+      rule: Host(`{{ env "EDGE_HOOKS_STAGING_DOMAINE" }}`) && PathPrefix(`/ingest/`)
+      entryPoints: [websecure]
+      service: hooks-staging
+      tls:
+        {{- if $acme }}
+        certResolver: le
+        {{- else }}
+        options: default
+        {{- end }}
+{{- end }}
+
+  middlewares:
+    # Sur toutes les reponses HTTPS (entree websecure). Les autres en-tetes de securite
+    # (nosniff, cadre, referent) sont poses par le frontend.
+    securite:
+      headers:
+        # Le navigateur refuse ensuite le HTTP pour ce nom pendant 1 an (HSTS)
+        stsSeconds: 31536000
+        customResponseHeaders:
+          Server: ""
+          X-Powered-By: ""
+
+    staging-reserve:
+      ipAllowList:
+        sourceRange:
+          {{- $ips := env "EDGE_STAGING_IP_AUTORISEES" | replace " " "" }}
+          {{- if $ips }}
+          {{- range splitList "," $ips }}
+          {{- if . }}
+          - "{{ . }}"
+          {{- end }}
+          {{- end }}
+          {{- else }}
+          # Aucune adresse autorisee : personne
+          - "255.255.255.255/32"
+          {{- end }}
+
+    # Par adresse IP : large pour une application web, freine un robot
+    limite:
+      rateLimit:
+        average: 100
+        burst: 200
+
+  services:
+    # Noms donnes sur le reseau "edge" (docker-compose.prod.yml) : frontend-<env>, webhooks-<env>
+    app:
+      loadBalancer:
+        servers:
+          - url: http://frontend-prod:8080
+    staging:
+      loadBalancer:
+        servers:
+          - url: http://frontend-staging:8080
+    hooks:
+      loadBalancer:
+        servers:
+          - url: http://webhooks-prod:8080
+    hooks-staging:
+      loadBalancer:
+        servers:
+          - url: http://webhooks-staging:8080
+
+tls:
+  options:
+    default:
+      minVersion: VersionTLS12
+      sniStrict: true
+      # TLS 1.2 : chiffrements modernes seulement (TLS 1.3 : choisis par Go, tous surs)
+      cipherSuites:
+        - TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+        - TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+        - TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305
+        - TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305
+        - TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+        - TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+{{- if not $acme }}
+  certificates:
+    - certFile: /run/secrets/edge/prod.crt
+      keyFile: /run/secrets/edge/prod.key
+{{- if or (env "EDGE_STAGING_DOMAINE") (env "EDGE_HOOKS_STAGING_DOMAINE") }}
+    - certFile: /run/secrets/edge/staging.crt
+      keyFile: /run/secrets/edge/staging.key
+{{- end }}
+{{- end }}

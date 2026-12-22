@@ -1,0 +1,155 @@
+name: Backend CI
+
+on:
+  workflow_call:
+    secrets:
+      REGISTRY_PUBLISH_USER:
+        required: false
+      REGISTRY_PUBLISH_PASSWORD:
+        required: false
+    inputs:
+      ref:
+        required: true
+        type: string
+      cache_mode:
+        required: false
+        type: string
+        default: "none"
+      run_tests:
+        required: true
+        type: boolean
+      run_audit:
+        required: true
+        type: boolean
+      run_production:
+        required: true
+        type: boolean
+      publish:
+        required: false
+        type: boolean
+        default: false
+      publish_tag:
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  lint-backend:
+    if: inputs.run_tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Extract trusted CI configuration
+        shell: bash
+        run: |
+          TRUSTED_DIR=$(mktemp -d "$RUNNER_TEMP/intelliops-ci.XXXXXX")
+
+          git show "$GITHUB_SHA:.github/ci.env" > "$TRUSTED_DIR/ci.env"
+
+          git show "$GITHUB_SHA:.github/scripts/scan-image.sh" \
+            > "$TRUSTED_DIR/scan-image.sh"
+
+          git show "$GITHUB_SHA:.github/scripts/test-component.sh" \
+            > "$TRUSTED_DIR/test-component.sh"
+
+          echo "TRUSTED_CI_DIR=$TRUSTED_DIR" >> "$GITHUB_ENV"
+
+      - name: Load tool versions
+        run: cat "$TRUSTED_CI_DIR/ci.env" >> "$GITHUB_ENV"
+
+      - name: Restore Composer cache
+        if: ${{ false }} # Disabled pending cache isolation
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: backend/vendor
+          key: backend-vendor-${{ runner.os }}-${{ hashFiles('backend/composer.lock') }}
+
+      - name: Laravel Pint
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/backend:/app" \
+            -w /app \
+            -e COMPOSER_VERSION \
+            -e COMPOSER_SHA256 \
+            -e COMPOSER_ALLOW_SUPERUSER=1 \
+            "$PHP_IMAGE" sh -ec '
+              apk add --no-cache unzip
+              curl -sSfL "https://getcomposer.org/download/$COMPOSER_VERSION/composer.phar" -o /usr/local/bin/composer
+              echo "$COMPOSER_SHA256  /usr/local/bin/composer" | sha256sum -c -
+              chmod +x /usr/local/bin/composer
+              composer install --no-interaction --no-progress --no-scripts --prefer-dist --ignore-platform-reqs
+              vendor/bin/pint --test
+            '
+
+  test-backend:
+    if: inputs.run_tests
+    needs: lint-backend
+    uses: ./.github/workflows/templates.yml
+    with:
+      component: backend
+      ref: ${{ inputs.ref }}
+      cache_mode: ${{ inputs.cache_mode }}
+
+  # Blocking: a known vulnerability stops the pipeline (what to do: README.md)
+  audit-backend:
+    if: inputs.run_audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Extract trusted CI configuration
+        shell: bash
+        run: |
+          TRUSTED_DIR=$(mktemp -d "$RUNNER_TEMP/intelliops-ci.XXXXXX")
+
+          git show "$GITHUB_SHA:.github/ci.env" > "$TRUSTED_DIR/ci.env"
+
+          git show "$GITHUB_SHA:.github/scripts/scan-image.sh" \
+            > "$TRUSTED_DIR/scan-image.sh"
+
+          git show "$GITHUB_SHA:.github/scripts/test-component.sh" \
+            > "$TRUSTED_DIR/test-component.sh"
+
+          echo "TRUSTED_CI_DIR=$TRUSTED_DIR" >> "$GITHUB_ENV"
+
+      - name: Load tool versions
+        run: cat "$TRUSTED_CI_DIR/ci.env" >> "$GITHUB_ENV"
+
+      - name: Composer audit
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/backend:/app:ro" \
+            -w /app \
+            "$COMPOSER_IMAGE" composer audit --locked
+
+  production-backend:
+    if: inputs.run_production
+    needs: test-backend
+    uses: ./.github/workflows/production.yml
+    secrets:
+      REGISTRY_PUBLISH_USER: ${{ secrets.REGISTRY_PUBLISH_USER }}
+      REGISTRY_PUBLISH_PASSWORD: ${{ secrets.REGISTRY_PUBLISH_PASSWORD }}
+    with:
+      component: backend
+      ref: ${{ inputs.ref }}
+      cache_mode: ${{ inputs.cache_mode }}
+      publish: ${{ inputs.publish }}
+      publish_tag: ${{ inputs.publish_tag }}

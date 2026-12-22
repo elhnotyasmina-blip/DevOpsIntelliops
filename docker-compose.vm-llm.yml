@@ -1,0 +1,30 @@
+# VM llm : Ollama.
+# Usage : docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.vm-llm.yml up -d
+# Ne contient que les differences avec la base et la prod.
+
+# Services d'une autre VM : profil jamais active, donc jamais lances ici.
+# !override : remplace leurs profils (sinon "llm" + "hors-vm" s'additionnent).
+x-hors-vm: &hors-vm
+  profiles: !override [hors-vm]
+
+services:
+  frontend: *hors-vm
+  backend-migrate: *hors-vm
+  backend: *hors-vm
+  backend-internal: *hors-vm
+  backend-worker: *hors-vm
+  backend-scheduler: *hors-vm
+  agents-api: *hors-vm
+  agents-worker: *hors-vm
+  keycloak: *hors-vm
+  keycloak-db: *hors-vm
+  postgres: *hors-vm
+  qdrant: *hors-vm
+  prometheus: *hors-vm
+  grafana: *hors-vm
+
+  # Retire du profil "llm" de la base : demarre toujours ici, sans COMPOSE_PROFILES.
+  # Publie sur l'IP privee seulement.
+  ollama:
+    profiles: !reset []
+    ports: !override ["${BIND_IP:?BIND_IP manquant}:${OLLAMA_PORT:-11434}:11434"]

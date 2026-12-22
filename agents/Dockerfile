@@ -67,6 +67,10 @@ RUN python -m compileall -q app \
 FROM base AS production
 LABEL org.opencontainers.image.title="intelliops-agents" \
       org.opencontainers.image.source="https://gitlab.com/yasmina-elhnot/intelliops"
+# Correctifs de securite de Debian sortis depuis l'image de base
+RUN apt-get update \
+    && apt-get upgrade -y \
+    && rm -rf /var/lib/apt/lists/*
 # pip du Python systeme retire aussi (celui du venv l'est deja dans "build")
 RUN /usr/local/bin/python -m pip uninstall -y pip \
     && groupadd --system --gid 10001 app \

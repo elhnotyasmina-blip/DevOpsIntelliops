@@ -1,0 +1,373 @@
+# Tests des regles d'alerte : promtool test rules monitoring/prometheus/tests/alerts.test.yml
+# Chaque test simule des mesures minute par minute et verifie quelle alerte sonne, et quand.
+# "1x20" = la valeur 1 pendant 21 minutes ; "1 1 0" = 1, puis 1, puis 0.
+rule_files:
+  - ../rules/alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Tout va bien : seule la sentinelle sonne (pas de fausse alerte)
+  - interval: 1m
+    input_series:
+      - series: 'up{job="backend", instance="backend:8080"}'
+        values: '1x20'
+      - series: 'pg_up{job="postgres", instance="postgres-exporter:9187"}'
+        values: '1x20'
+      - series: 'pg_stat_activity_count{datname="intelliops", state="active"}'
+        values: '10x20'
+      - series: 'pg_settings_max_connections'
+        values: '100x20'
+      - series: 'node_filesystem_avail_bytes{instance="node-exporter:9100", mountpoint="/", fstype="ext4"}'
+        values: '50x20'
+      - series: 'node_filesystem_size_bytes{instance="node-exporter:9100", mountpoint="/", fstype="ext4"}'
+        values: '100x20'
+      - series: 'container_oom_events_total{image="docker.io/library/postgres:16.16-alpine", name="abc123"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: Watchdog
+        exp_alerts:
+          - exp_labels:
+              severity: none
+            exp_annotations:
+              summary: Sentinelle de la chaine d'alerte
+              description: Toujours active. Si elle s'arrete, Prometheus ou Alertmanager ne fonctionne plus.
+      - eval_time: 15m
+        alertname: TargetDown
+      - eval_time: 15m
+        alertname: PostgresDown
+      - eval_time: 15m
+        alertname: PostgresTooManyConnections
+      - eval_time: 15m
+        alertname: DiskAlmostFull
+      - eval_time: 15m
+        alertname: DiskFull
+      - eval_time: 15m
+        alertname: ContainerOomKilled
+
+  # Un service ne repond plus : alerte apres 2 minutes, pas avant
+  - interval: 1m
+    input_series:
+      - series: 'up{job="backend", instance="backend:8080"}'
+        values: '1 1 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: TargetDown
+      - eval_time: 4m
+        alertname: TargetDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: backend
+              instance: backend:8080
+            exp_annotations:
+              summary: Cible backend injoignable
+              description: Prometheus n'arrive plus a lire backend:8080 depuis 2 minutes.
+
+  # PostgreSQL en panne : alerte apres 1 minute
+  - interval: 1m
+    input_series:
+      - series: 'pg_up{job="postgres", instance="postgres-exporter:9187"}'
+        values: '1 0 0 0'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: PostgresDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: postgres
+              instance: postgres-exporter:9187
+            exp_annotations:
+              summary: Base PostgreSQL en panne
+              description: postgres-exporter n'arrive plus a se connecter a PostgreSQL depuis 1 minute.
+
+  # 85 connexions sur 100 pendant plus de 5 minutes (toutes les connexions comptent, actives ou non)
+  - interval: 1m
+    input_series:
+      - series: 'pg_stat_activity_count{datname="intelliops", state="active"}'
+        values: '60x10'
+      - series: 'pg_stat_activity_count{datname="intelliops", state="idle"}'
+        values: '25x10'
+      - series: 'pg_settings_max_connections'
+        values: '100x10'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: PostgresTooManyConnections
+      - eval_time: 6m
+        alertname: PostgresTooManyConnections
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Trop de connexions a PostgreSQL
+              description: 85% des connexions autorisees sont utilisees.
+
+  # Disque a 90 % : avertissement apres 10 minutes. Un disque en memoire (tmpfs) plein est ignore.
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{instance="node-exporter:9100", mountpoint="/", fstype="ext4"}'
+        values: '10x20'
+      - series: 'node_filesystem_size_bytes{instance="node-exporter:9100", mountpoint="/", fstype="ext4"}'
+        values: '100x20'
+      - series: 'node_filesystem_avail_bytes{instance="node-exporter:9100", mountpoint="/run", fstype="tmpfs"}'
+        values: '1x20'
+      - series: 'node_filesystem_size_bytes{instance="node-exporter:9100", mountpoint="/run", fstype="tmpfs"}'
+        values: '100x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: DiskAlmostFull
+      - eval_time: 11m
+        alertname: DiskAlmostFull
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: node-exporter:9100
+              mountpoint: /
+              fstype: ext4
+            exp_annotations:
+              summary: Disque / presque plein
+              description: 90 % utilises depuis 10 minutes.
+      - eval_time: 11m
+        alertname: DiskFull
+
+  # Disque a 97 % : critique apres 2 minutes
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{instance="node-exporter:9100", mountpoint="/", fstype="ext4"}'
+        values: '3x10'
+      - series: 'node_filesystem_size_bytes{instance="node-exporter:9100", mountpoint="/", fstype="ext4"}'
+        values: '100x10'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: DiskFull
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: node-exporter:9100
+              mountpoint: /
+              fstype: ext4
+            exp_annotations:
+              summary: Disque / plein
+              description: "97 % utilises : la base et les journaux vont s'arreter."
+
+  # Un conteneur tue par manque de memoire : alerte tout de suite, puis s'eteint apres 5 minutes
+  - interval: 1m
+    input_series:
+      - series: 'container_oom_events_total{image="docker.io/library/postgres:16.16-alpine", name="abc123"}'
+        values: '0 0 1 1 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ContainerOomKilled
+      - eval_time: 3m
+        alertname: ContainerOomKilled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              image: docker.io/library/postgres:16.16-alpine
+              name: abc123
+            exp_annotations:
+              summary: Conteneur arrete par manque de memoire (docker.io/library/postgres:16.16-alpine)
+              description: Le conteneur abc123 a depasse sa limite de memoire dans les 5 dernieres minutes.
+      - eval_time: 10m
+        alertname: ContainerOomKilled
+
+  # Mesures metier : tout va bien, aucune alerte metier
+  - interval: 1m
+    input_series:
+      - series: 'intelliops_notifications_failed_15m{channel="EMAIL"}'
+        values: '0x10'
+      - series: 'intelliops_approvals_expired_15m'
+        values: '0x10'
+      - series: 'intelliops_login_failures_15m'
+        values: '20x10'
+      - series: 'intelliops_metrics_collector_success{collector="incidents"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: NotificationsFailing
+      - eval_time: 10m
+        alertname: ApprovalExpired
+      - eval_time: 10m
+        alertname: ManyLoginFailures
+      - eval_time: 10m
+        alertname: MetricsCollectorFailing
+
+  # Notifications en echec : alerte par canal, tout de suite, puis s'eteint
+  - interval: 1m
+    input_series:
+      - series: 'intelliops_notifications_failed_15m{channel="EMAIL"}'
+        values: '0 0 2 2 2 0'
+      - series: 'intelliops_notifications_failed_15m{channel="TEAMS"}'
+        values: '0x5'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: NotificationsFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              channel: EMAIL
+            exp_annotations:
+              summary: Notifications en echec (canal EMAIL)
+              description: "2 notification(s) EMAIL en echec sur les 15 dernieres minutes : des equipes ne sont peut-etre pas prevenues d'un incident."
+      - eval_time: 5m
+        alertname: NotificationsFailing
+
+  # Approbation expiree sans decision
+  - interval: 1m
+    input_series:
+      - series: 'intelliops_approvals_expired_15m'
+        values: '0 1 1'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: ApprovalExpired
+      - eval_time: 2m
+        alertname: ApprovalExpired
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Demande d'approbation expiree sans decision
+              description: "1 action(s) sensible(s) attendaient une validation humaine et n'ont pas ete validees a temps (15 dernieres minutes)."
+
+  # Connexions refusees : au-dela de 20 en 15 minutes
+  - interval: 1m
+    input_series:
+      - series: 'intelliops_login_failures_15m'
+        values: '5 21'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: ManyLoginFailures
+      - eval_time: 1m
+        alertname: ManyLoginFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Nombreuses connexions refusees
+              description: "21 connexions refusees sur les 15 dernieres minutes : mot de passe devine ? Detail dans le journal d'audit (administrateur)."
+
+  # Lecture des mesures en erreur : alerte apres 5 minutes seulement (une erreur passagere ne sonne pas)
+  - interval: 1m
+    input_series:
+      - series: 'intelliops_metrics_collector_success{collector="incidents"}'
+        values: '1 0 0 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: MetricsCollectorFailing
+      - eval_time: 7m
+        alertname: MetricsCollectorFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              collector: incidents
+            exp_annotations:
+              summary: Mesures metier illisibles (incidents)
+              description: "Le backend n'arrive plus a lire les mesures incidents depuis 5 minutes : voir les logs de backend-internal."
+
+  # Erreurs 500 : 10 % des requetes (100 par minute dont 10 en erreur) -> alerte apres 5 minutes
+  - interval: 1m
+    input_series:
+      - series: 'intelliops_http_requests_total{job="backend-public", route="incidents.index", method="GET", status="2xx"}'
+        values: '0+90x20'
+      - series: 'intelliops_http_requests_total{job="backend-public", route="incidents.index", method="GET", status="5xx"}'
+        values: '0+10x20'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: HttpErrorRateHigh
+      - eval_time: 12m
+        alertname: HttpErrorRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: backend-public
+            exp_annotations:
+              summary: Trop d'erreurs 500 (backend-public)
+              description: "10% des requetes finissent en erreur serveur depuis 5 minutes. Routes en cause : tableau de bord Backend HTTP ; detail dans les logs du backend."
+
+  # Faible trafic : 1 erreur et 1 succes toutes les 2 minutes (50 %), mais moins de 5 erreurs
+  # en 5 minutes -> pas d'alerte. Beaucoup de trafic, 3 % d'erreurs -> pas d'alerte non plus.
+  - interval: 1m
+    input_series:
+      - series: 'intelliops_http_requests_total{job="backend-public", route="incidents.index", method="GET", status="2xx"}'
+        values: '0 0 1 1 2 2 3 3 4 4 5 5 6 6 7 7 8 8 9 9'
+      - series: 'intelliops_http_requests_total{job="backend-public", route="incidents.index", method="GET", status="5xx"}'
+        values: '0 0 1 1 2 2 3 3 4 4 5 5 6 6 7 7 8 8 9 9'
+      - series: 'intelliops_http_requests_total{job="backend-internal", route="events.store", method="POST", status="2xx"}'
+        values: '0+97x20'
+      - series: 'intelliops_http_requests_total{job="backend-internal", route="events.store", method="POST", status="5xx"}'
+        values: '0+3x20'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: HttpErrorRateHigh
+      - eval_time: 15m
+        alertname: HttpErrorRateHigh
+
+  # Lenteur : 100 requetes par minute, 10 entre 2 et 6 s -> les 5 % les plus lents a 4 s -> alerte apres 10 minutes
+  - interval: 1m
+    input_series:
+      - series: 'intelliops_http_request_duration_seconds_bucket{job="backend-public", route="incidents.index", method="GET", le="2"}'
+        values: '0+90x30'
+      - series: 'intelliops_http_request_duration_seconds_bucket{job="backend-public", route="incidents.index", method="GET", le="6"}'
+        values: '0+100x30'
+      - series: 'intelliops_http_request_duration_seconds_bucket{job="backend-public", route="incidents.index", method="GET", le="+Inf"}'
+        values: '0+100x30'
+      - series: 'intelliops_http_requests_total{job="backend-public", route="incidents.index", method="GET", status="2xx"}'
+        values: '0+100x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: HttpSlow
+      - eval_time: 20m
+        alertname: HttpSlow
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: backend-public
+            exp_annotations:
+              summary: Backend lent (backend-public)
+              description: "Les 5 % de requetes les plus lentes prennent plus de 4.0 s depuis 10 minutes. Routes en cause : tableau de bord Backend HTTP."
+
+  # Lenteur sans alerte : test du LLM lent par nature ; faible trafic (3 requetes lentes en 30 min)
+  - interval: 1m
+    input_series:
+      - series: 'intelliops_http_request_duration_seconds_bucket{job="backend-public", route="settings.llm.test", method="POST", le="2"}'
+        values: '0x30'
+      - series: 'intelliops_http_request_duration_seconds_bucket{job="backend-public", route="settings.llm.test", method="POST", le="6"}'
+        values: '0+100x30'
+      - series: 'intelliops_http_request_duration_seconds_bucket{job="backend-public", route="settings.llm.test", method="POST", le="+Inf"}'
+        values: '0+100x30'
+      - series: 'intelliops_http_requests_total{job="backend-public", route="settings.llm.test", method="POST", status="2xx"}'
+        values: '0+100x30'
+      - series: 'intelliops_http_request_duration_seconds_bucket{job="backend-internal", route="events.store", method="POST", le="2"}'
+        values: '0x30'
+      - series: 'intelliops_http_request_duration_seconds_bucket{job="backend-internal", route="events.store", method="POST", le="6"}'
+        values: '0 0 0 0 0 1 1 1 1 1 2 2 2 2 2 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3'
+      - series: 'intelliops_http_request_duration_seconds_bucket{job="backend-internal", route="events.store", method="POST", le="+Inf"}'
+        values: '0 0 0 0 0 1 1 1 1 1 2 2 2 2 2 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3'
+      - series: 'intelliops_http_requests_total{job="backend-internal", route="events.store", method="POST", status="2xx"}'
+        values: '0 0 0 0 0 1 1 1 1 1 2 2 2 2 2 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: HttpSlow
+      - eval_time: 18m
+        alertname: HttpSlow
+
+  # Journal altere -> alerte immediate, eteinte par une verification qui trouve un journal intact
+  - interval: 1m
+    input_series:
+      - series: 'intelliops_audit_altered_rows{job="backend-internal"}'
+        values: '0x4 2x4 0x10'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: AuditLogAltered
+      - eval_time: 5m
+        alertname: AuditLogAltered
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: backend-internal
+            exp_annotations:
+              summary: Journal d'audit altere
+              description: "2 ligne(s) du journal d'audit modifiee(s) ou supprimee(s). Detail : logs de backend-scheduler, ou relancer audit:verify."
+      - eval_time: 11m
+        alertname: AuditLogAltered

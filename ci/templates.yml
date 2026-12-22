@@ -12,16 +12,19 @@ variables:
   DOCKER_DIND_IMAGE: docker:29.9.2-dind@sha256:9e79b879b177fbd72c34376a3dd3d91747da5db49e1f560f76aea59561471977
   COMPOSER_IMAGE: composer:2.11.2@sha256:919efe8e62179c71dfd31fad035fd671fe7454211c6b2aa30a10af0ab4acedba
   # Lint backend : meme PHP que le Dockerfile (8.4, avec mbstring requis par Pint)
-  PHP_IMAGE: php:8.4.28-cli-alpine@sha256:d64c04fbee7a93c48226fe40380b5e121856d90739dadb7c74574f9995338700
+  PHP_IMAGE: php:8.4.28-cli-alpine@sha256:27dfa2ee8fca616cd19da27b5e14393f0345e531a258d19182fbb0534b17353f
   COMPOSER_VERSION: "2.11.2"
   COMPOSER_SHA256: dd158c0afd41d15fac89e1b4e47b5d42911fe316c3687cd5edac98319b25d028
-  NODE_IMAGE: node:22.23.5-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
+  NODE_IMAGE: node:22.23.5-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694
   PYTHON_IMAGE: python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
   TRIVY_IMAGE: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
   SONAR_IMAGE: sonarsource/sonar-scanner-cli:12.3@sha256:38207bba3d98c8ce6f6c051ea2b9f05a24480da78c9ee5945ceafc3d9de02b88
   GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
   SHELLCHECK_IMAGE: koalaman/shellcheck-alpine:v0.11.0@sha256:9955be09ea7f0dbf7ae942ac1f2094355bb30d96fffba0ec09f5432207544002
   REDOCLY_IMAGE: redocly/cli:2.11.1@sha256:681bd61aa0c5a0bdc8860d482746dc02747118ef7a0488710cfae87f1b4848ca
+  # Monitoring : memes versions que docker-compose.yml (promtool, amtool)
+  PROMETHEUS_IMAGE: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+  ALERTMANAGER_IMAGE: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
 
 # Un nouveau push annule le pipeline precedent encore en cours (sauf publish)
 default:
@@ -47,6 +50,8 @@ default:
 
 .rules-component:
   rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev" && $SONAR_ANALYSIS == "true"'
+      when: never
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
     - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev"'
@@ -58,6 +63,10 @@ default:
       when: never
     - changes: *component-changes
 
+.rules-sonar-test:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev" && $SONAR_ANALYSIS == "true"'
+    - !reference [.rules-component, rules]
 
 # ----------------------------------------------------------------- Docker
 # Construction d'images dans le job (Docker-in-Docker) + cache des couches
@@ -81,14 +90,14 @@ default:
 # memes fichiers verrouilles que les Dockerfiles (memes versions).
 # Le meme lint est refait dans la cible Docker "test" (identique en local).
 .lint:
-  extends: .rules-component
+  extends: .rules-sonar-test
   stage: lint
   needs: []
 
 # ----------------------------------------------------------------- test
 # Cible Docker "test" : lint + types + tests + couverture (/reports).
 .test:
-  extends: [.docker, .rules-component]
+  extends: [.docker, .rules-sonar-test]
   stage: test
   script:
     - >
@@ -106,13 +115,12 @@ default:
     expire_in: 1 week
 
 # ----------------------------------------------------------------- audit
-# Dependances vulnerables (CVE). Non bloquant : signale, l'equipe decide.
+# Dependances vulnerables (CVE). Bloquant : une faille connue arrete le pipeline (que faire : README.md).
 # Tourne aussi chaque semaine (schedule) : de nouvelles CVE sortent sans
 # que les dependances changent.
 .audit:
   stage: security
   needs: []
-  allow_failure: true
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
     - if: *feature-push
@@ -128,14 +136,14 @@ default:
 # ----------------------------------------------------------------- build
 # Image de production construite UNE fois et poussee dans le registre,
 # taguee par commit. Les etapes suivantes reutilisent cette image exacte.
+# Sans cache : les correctifs du systeme (apt-get / apk upgrade) sont repris a chaque construction,
+# sinon une ancienne couche garderait des failles deja corrigees.
 .build:
   extends: [.docker, .rules-component]
   stage: build
   script:
     - >
-      docker buildx build --target production --push
-      --cache-from "type=registry,ref=$CACHE_REF:production"
-      --cache-to "type=registry,ref=$CACHE_REF:production,mode=max,image-manifest=true,oci-mediatypes=true"
+      docker buildx build --target production --push --no-cache
       --label "org.opencontainers.image.revision=$CI_COMMIT_SHA"
       -t "$CI_REGISTRY_IMAGE/$COMPONENT:$IMAGE_TAG" "$COMPONENT"
 
@@ -143,7 +151,8 @@ default:
 # Trivy sur l'image poussee :
 #   1. rapport JSON de toutes les vulnerabilites
 #   2. affichage HIGH + CRITICAL dans les logs
-#   3. blocage si une faille CRITICAL a un correctif disponible
+#   3. blocage si une faille HIGH ou CRITICAL a un correctif disponible
+#      (exceptions : .trivyignore.yaml seulement, avec une raison et une date de fin)
 # Pipeline programme : rescanne l'image "dev" deja publiee.
 .scan:
   stage: scan
@@ -161,7 +170,7 @@ default:
   script:
     - trivy image --scanners vuln --format json --output "trivy-$COMPONENT.json" --exit-code 0 "$CI_REGISTRY_IMAGE/$COMPONENT:$SCAN_TAG"
     - trivy image --severity HIGH,CRITICAL --exit-code 0 "$CI_REGISTRY_IMAGE/$COMPONENT:$SCAN_TAG"
-    - trivy image --severity CRITICAL --ignore-unfixed --exit-code 1 "$CI_REGISTRY_IMAGE/$COMPONENT:$SCAN_TAG"
+    - trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$CI_REGISTRY_IMAGE/$COMPONENT:$SCAN_TAG"
   allow_failure: false
   artifacts:
     when: always
@@ -169,6 +178,8 @@ default:
       - trivy-$COMPONENT.json
     expire_in: 1 week
   rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev" && $SONAR_ANALYSIS == "true"'
+      when: never
     - if: $CI_PIPELINE_SOURCE == "schedule"
       variables:
         SCAN_TAG: dev
@@ -192,6 +203,8 @@ default:
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
     - docker buildx imagetools create -t "$CI_REGISTRY_IMAGE/$COMPONENT:$PUBLISH_TAG" "$CI_REGISTRY_IMAGE/$COMPONENT:$IMAGE_TAG"
   rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev" && $SONAR_ANALYSIS == "true"'
+      when: never
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
     - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "dev"'

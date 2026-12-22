@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     rag_seuil_cosinus: float = Field(default=0.5, ge=0, le=1)  # provisoire : calibré tâche 4
     # Modèle d'embedding : doit être celui préchargé dans l'image (ARG du Dockerfile)
     rag_embedding_model: str = "Qwen/Qwen3-Embedding-0.6B-Q"
+    # Un fichier par source (secrets/README.md), dossier monte en lecture seule
+    webhook_secrets_dir: str = "/run/secrets/webhooks"
 
 
 settings = Settings()

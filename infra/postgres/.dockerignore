@@ -1,0 +1,3 @@
+# Seuls les scripts de sauvegarde entrent dans l'image (init/ est monte par Compose)
+*
+!sauvegarde/

@@ -1,0 +1,8 @@
+# Cible de production seulement : inclue par prometheus.yml (scrape_config_files), dossier monte
+# par docker-compose.prod.yml. Plusieurs VM : la meme cible est lue par le collecteur de vm-data
+# (monitoring/collecteurs/prod/data.yml, verifie par scripts/test-monitoring.sh).
+scrape_configs:
+  # Sauvegardes de PostgreSQL : postgres-sauvegarde (docs/architecture/sauvegardes.md)
+  - job_name: sauvegarde
+    static_configs:
+      - targets: ["postgres-sauvegarde:9854"]

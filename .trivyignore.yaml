@@ -1,0 +1,15 @@
+# Exceptions de Trivy, chacune limitee et expliquee. Lu grace a trivy.yaml et par scan-image.sh.
+#
+# Faille d'une image qu'on ne peut pas corriger tout de suite : toujours une raison (statement) et une
+# date de fin (expired_at). Apres cette date, l'exception ne compte plus et le scan bloque de nouveau.
+#   vulnerabilities:
+#     - id: CVE-AAAA-NNNNN
+#       expired_at: AAAA-MM-JJ
+#       statement: pourquoi, et ce qu'on attend
+misconfigurations:
+  - id: DS-0002
+    paths:
+      - infra/postgres/Dockerfile
+    statement: >-
+      Pas de USER : le script de demarrage officiel commence en root (droits du volume), puis
+      lance PostgreSQL sous l'utilisateur postgres (70).

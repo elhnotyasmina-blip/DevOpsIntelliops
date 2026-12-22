@@ -1,0 +1,230 @@
+#!/bin/sh
+# Conteneur postgres-sauvegarde (production) : guide dans docs/architecture/sauvegardes.md.
+#   - chaque nuit : sauvegarde (complete le dimanche, differentielle les autres jours) ;
+#   - apres la complete : test de restauration dans une base jetable + verification du journal
+#     d'audit (audit.verify_chain) ;
+#   - en continu : mesures pour Prometheus (alertes dans monitoring/prometheus/rules-prod/).
+# Les journaux de modifications (WAL) partent a part, au fil de l'eau : archive_command de
+# PostgreSQL (docker-compose.prod.yml).
+#
+# Usage : sauvegarde-service [demarrer]   boucle du conteneur
+#         sauvegarde-service sauvegarder [full|diff]
+#         sauvegarde-service tester       test de restauration a la demande
+#         sauvegarde-service mesures      recalcule les mesures
+set -eu
+
+# Secrets (cle de chiffrement, acces au stockage) : fichier lu par pgBackRest lui-meme
+# (PGBACKREST_CONFIG_INCLUDE_PATH), jamais en variables du conteneur : absents de "docker inspect"
+if [ ! -s "${PGBACKREST_CONFIG_INCLUDE_PATH:?}/secrets.conf" ]; then
+    echo "postgres-sauvegarde : $PGBACKREST_CONFIG_INCLUDE_PATH/secrets.conf absent ou vide (secrets/README.md)" >&2
+    exit 1
+fi
+# Stockage S3 (production) : adresse et nom du stockage donnes par l'equipe cloud (.env)
+if [ "${PGBACKREST_REPO1_TYPE:-}" = s3 ]; then
+    for v in PGBACKREST_REPO1_S3_BUCKET PGBACKREST_REPO1_S3_ENDPOINT PGBACKREST_REPO1_S3_REGION; do
+        eval "valeur=\${$v:-}"
+        if [ -z "$valeur" ]; then
+            echo "postgres-sauvegarde : $v vide (variables SAUVEGARDE_S3_* du .env, docs/architecture/sauvegardes.md)" >&2
+            exit 1
+        fi
+    done
+fi
+
+HEURE=${SAUVEGARDE_HEURE:-01}            # heure UTC de la sauvegarde (avant audit:verify, 02:00)
+JOUR_COMPLETE=${SAUVEGARDE_JOUR_COMPLETE:-7}   # date +%u : 7 = dimanche
+MESURES=/tmp/mesures                     # servi par httpd (lecture seule pour Prometheus)
+ETAT=/restauration/etat                  # resultats gardes entre deux redemarrages
+SOCKET=/var/run/postgresql
+export PGHOST="$SOCKET" PGUSER="${PGBACKREST_PG1_USER:?}" PGDATABASE="${SAUVEGARDE_BASE:?}"
+
+journal() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $*"; }
+
+# ----------------------------------------------------------------- mesures
+# Fichier ecrit puis renomme : Prometheus ne lit jamais un fichier a moitie ecrit.
+mesures() {
+    mkdir -p "$MESURES" "$ETAT"
+    depot_ok=0 derniere=0 complete=0 nombre=0
+    if info=$(pgbackrest info --output=json 2>/dev/null); then
+        derniere=$(echo "$info" | jq '[.[0].backup[]?.timestamp.stop] | max // 0')
+        complete=$(echo "$info" | jq '[.[0].backup[]? | select(.type == "full") | .timestamp.stop] | max // 0')
+        nombre=$(echo "$info" | jq '[.[0].backup[]?] | length')
+        [ "$(echo "$info" | jq '.[0].status.code')" = 0 ] && depot_ok=1
+    fi
+    # Envoi des WAL par PostgreSQL : dernier envoi reussi, dernier echec, nombre d'echecs
+    wal=$(psql -XAtq -F ' ' -c "SELECT coalesce(extract(epoch FROM last_archived_time)::bigint, 0),
+        coalesce(extract(epoch FROM last_failed_time)::bigint, 0), failed_count FROM pg_stat_archiver" \
+        2>/dev/null) || wal="0 0 0"
+    # Decoupage voulu : trois nombres separes par des espaces
+    # shellcheck disable=SC2086
+    set -- $wal
+    {
+        echo "# HELP intelliops_backup_repository_ok Depot de sauvegarde joignable, dechiffrable et sain (1)."
+        echo "# TYPE intelliops_backup_repository_ok gauge"
+        echo "intelliops_backup_repository_ok $depot_ok"
+        echo "# HELP intelliops_backup_last_success_timestamp_seconds Fin de la derniere sauvegarde presente dans le depot (0 : aucune)."
+        echo "# TYPE intelliops_backup_last_success_timestamp_seconds gauge"
+        echo "intelliops_backup_last_success_timestamp_seconds $derniere"
+        echo "# HELP intelliops_backup_last_full_timestamp_seconds Fin de la derniere sauvegarde complete."
+        echo "# TYPE intelliops_backup_last_full_timestamp_seconds gauge"
+        echo "intelliops_backup_last_full_timestamp_seconds $complete"
+        echo "# HELP intelliops_backup_count Sauvegardes presentes dans le depot."
+        echo "# TYPE intelliops_backup_count gauge"
+        echo "intelliops_backup_count $nombre"
+        echo "# HELP intelliops_backup_wal_last_archived_timestamp_seconds Dernier journal de modifications envoye au depot."
+        echo "# TYPE intelliops_backup_wal_last_archived_timestamp_seconds gauge"
+        echo "intelliops_backup_wal_last_archived_timestamp_seconds $1"
+        echo "# HELP intelliops_backup_wal_last_failed_timestamp_seconds Dernier echec d'envoi d'un journal de modifications (0 : aucun)."
+        echo "# TYPE intelliops_backup_wal_last_failed_timestamp_seconds gauge"
+        echo "intelliops_backup_wal_last_failed_timestamp_seconds $2"
+        echo "# HELP intelliops_backup_wal_failed_total Echecs d'envoi des journaux depuis le demarrage de PostgreSQL."
+        echo "# TYPE intelliops_backup_wal_failed_total counter"
+        echo "intelliops_backup_wal_failed_total $3"
+        if [ -s "$ETAT/tentative" ]; then
+            read -r quand ok < "$ETAT/tentative"
+            echo "# HELP intelliops_backup_last_attempt_success Resultat de la derniere sauvegarde lancee (1 : reussie)."
+            echo "# TYPE intelliops_backup_last_attempt_success gauge"
+            echo "intelliops_backup_last_attempt_success $ok"
+            echo "# HELP intelliops_backup_last_attempt_timestamp_seconds Heure de la derniere sauvegarde lancee."
+            echo "# TYPE intelliops_backup_last_attempt_timestamp_seconds gauge"
+            echo "intelliops_backup_last_attempt_timestamp_seconds $quand"
+        fi
+        if [ -s "$ETAT/restauration" ]; then
+            read -r quand ok duree lignes < "$ETAT/restauration"
+            echo "# HELP intelliops_restore_test_timestamp_seconds Heure du dernier test de restauration."
+            echo "# TYPE intelliops_restore_test_timestamp_seconds gauge"
+            echo "intelliops_restore_test_timestamp_seconds $quand"
+            echo "# HELP intelliops_restore_test_success Dernier test de restauration reussi (1), y compris le journal d'audit intact."
+            echo "# TYPE intelliops_restore_test_success gauge"
+            echo "intelliops_restore_test_success $ok"
+            echo "# HELP intelliops_restore_test_duration_seconds Duree du dernier test : temps pour remettre la base en service."
+            echo "# TYPE intelliops_restore_test_duration_seconds gauge"
+            echo "intelliops_restore_test_duration_seconds $duree"
+            echo "# HELP intelliops_restore_test_audit_rows Lignes du journal d'audit dans la base restauree."
+            echo "# TYPE intelliops_restore_test_audit_rows gauge"
+            echo "intelliops_restore_test_audit_rows $lignes"
+        fi
+    } > "$MESURES/metrics.tmp"
+    mv "$MESURES/metrics.tmp" "$MESURES/metrics"
+}
+
+# ----------------------------------------------------------------- sauvegarde
+# diff sans complete existante : pgBackRest fait une complete (premiere installation).
+sauvegarder() {
+    type=${1:-diff}
+    journal "sauvegarde $type : debut"
+    ok=0
+    # stanza-create : sans effet si le depot est deja pret ; le cree a la premiere installation
+    if pgbackrest stanza-create && pgbackrest backup --type="$type"; then
+        ok=1
+        journal "sauvegarde $type : reussie (les plus anciennes sont expirees par pgBackRest)"
+    else
+        journal "ECHEC sauvegarde $type (alerte BackupFailed)" >&2
+    fi
+    mkdir -p "$ETAT"
+    echo "$(date +%s) $ok" > "$ETAT/tentative"
+    mesures
+    [ "$ok" = 1 ]
+}
+
+# ----------------------------------------------------------------- test de restauration
+# Derniere sauvegarde + tous les WAL envoyes depuis : la base telle qu'elle etait il y a une
+# minute. Base jetable (dossier /restauration, socket et port a part, aucun acces reseau) :
+# la production n'est jamais touchee. archive-mode=off : la copie n'envoie rien au depot.
+tester() {
+    verrou=/tmp/restauration.verrou
+    if ! mkdir "$verrou" 2>/dev/null; then
+        journal "test de restauration deja en cours" >&2
+        return 1
+    fi
+    dossier=/restauration/donnees
+    socket=/tmp/restauration-socket
+    rm -rf "$dossier"
+    mkdir -p "$dossier" "$socket" "$ETAT"
+    chmod 700 "$dossier"
+    debut=$(date +%s)
+    ok=0 lignes=0
+    journal "test de restauration : debut"
+    if pgbackrest restore --pg1-path="$dossier" --archive-mode=off \
+        && pg_ctl -D "$dossier" -l /tmp/restauration.log -w -t 900 -o \
+            "-c listen_addresses= -c port=5433 -c unix_socket_directories=$socket -c shared_buffers=32MB -c archive_mode=off" \
+            start; then
+        # Fin de la relecture des WAL : la base sort de la recuperation
+        attente=0
+        while [ "$(psql -h "$socket" -p 5433 -XAtq -c 'SELECT pg_is_in_recovery()' 2>/dev/null)" != f ] \
+            && [ "$attente" -lt 900 ]; do
+            sleep 5
+            attente=$((attente + 5))
+        done
+        problemes=$(psql -h "$socket" -p 5433 -XAtq -c 'SELECT count(*) FROM audit.verify_chain()' 2>/dev/null) || problemes=erreur
+        lignes=$(psql -h "$socket" -p 5433 -XAtq -c 'SELECT count(*) FROM audit.audit_logs' 2>/dev/null) || lignes=0
+        if [ "$problemes" = 0 ]; then
+            ok=1
+        else
+            journal "journal d'audit de la base restauree : $problemes probleme(s)" >&2
+        fi
+    else
+        journal "restauration ou demarrage impossible :" >&2
+        tail -n 20 /tmp/restauration.log >&2 2>/dev/null || true
+    fi
+    pg_ctl -D "$dossier" -m fast stop >/dev/null 2>&1 || true
+    rm -rf "$dossier"
+    rmdir "$verrou"
+    duree=$(($(date +%s) - debut))
+    echo "$(date +%s) $ok $duree $lignes" > "$ETAT/restauration"
+    mesures
+    if [ "$ok" = 1 ]; then
+        journal "test de restauration : reussi en ${duree} s ($lignes lignes d'audit, chaine intacte)"
+    else
+        journal "ECHEC du test de restauration (alerte RestoreTestFailed)" >&2
+        return 1
+    fi
+}
+
+# ----------------------------------------------------------------- boucle du conteneur
+demarrer() {
+    mkdir -p "$MESURES" "$ETAT"
+    : > "$MESURES/metrics"
+    httpd -f -p "${SAUVEGARDE_PORT_MESURES:-9854}" -h "$MESURES" &
+    until pg_isready -q; do
+        journal "attente de PostgreSQL"
+        sleep 5
+    done
+    mesures
+    # Premiere installation ou depot vide : une sauvegarde tout de suite, puis un test
+    if [ "$(pgbackrest info --output=json 2>/dev/null | jq '[.[0].backup[]?] | length' 2>/dev/null || echo 0)" = 0 ]; then
+        sauvegarder diff || true
+    fi
+    [ -s "$ETAT/restauration" ] || tester || true
+    fait=""
+    minutes=0
+    while true; do
+        jour=$(date -u +%F)
+        if [ "$(date -u +%H)" = "$HEURE" ] && [ "$jour" != "$fait" ]; then
+            fait=$jour
+            if [ "$(date -u +%u)" = "$JOUR_COMPLETE" ]; then
+                sauvegarder full && tester || true
+            else
+                sauvegarder diff || true
+            fi
+        elif [ -s "$ETAT/tentative" ]; then
+            # Echec : nouvel essai chaque heure
+            read -r quand ok < "$ETAT/tentative"
+            if [ "$ok" = 0 ] && [ $(($(date +%s) - quand)) -ge 3600 ]; then
+                sauvegarder diff || true
+            fi
+        fi
+        minutes=$((minutes + 1))
+        if [ $((minutes % 5)) = 0 ]; then
+            mesures
+        fi
+        sleep 60
+    done
+}
+
+case "${1:-demarrer}" in
+    demarrer) demarrer ;;
+    sauvegarder) sauvegarder "${2:-diff}" ;;
+    tester) tester ;;
+    mesures) mesures ;;
+    *) echo "usage : sauvegarde-service [demarrer|sauvegarder [full|diff]|tester|mesures]" >&2; exit 2 ;;
+esac

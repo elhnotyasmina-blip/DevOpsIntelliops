@@ -14,6 +14,10 @@ Route::prefix('audit')
         Route::get('logs', [AuditLogController::class, 'index'])
             ->name('logs.index');
 
+        // Consultations du journal par l'administrateur (AUDIT_VIEWED), a part des autres traces
+        Route::get('access-logs', [AuditLogController::class, 'accessLogs'])
+            ->name('access-logs.index');
+
         Route::get('logs/{id}', [AuditLogController::class, 'show'])
             ->whereNumber('id')
             ->name('logs.show');

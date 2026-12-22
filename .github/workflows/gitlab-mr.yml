@@ -1,0 +1,406 @@
+name: GitLab Merge Request CI
+
+on:
+  workflow_dispatch:
+    inputs:
+      mr_iid:
+        description: GitLab merge request IID
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitlab-mr-${{ inputs.mr_iid }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    environment: gitlab-integration
+
+    outputs:
+      eligible: ${{ steps.mr.outputs.eligible }}
+      source_branch: ${{ steps.mr.outputs.source_branch }}
+      target_branch: ${{ steps.mr.outputs.target_branch }}
+      ref: ${{ steps.mr.outputs.ref }}
+      backend: ${{ steps.plan.outputs.backend }}
+      backend_test: ${{ steps.plan.outputs.backend_test }}
+      frontend: ${{ steps.plan.outputs.frontend }}
+      agents: ${{ steps.plan.outputs.agents }}
+      postgres: ${{ steps.plan.outputs.postgres }}
+      edge: ${{ steps.plan.outputs.edge }}
+      audit_backend: ${{ steps.plan.outputs.audit_backend }}
+      audit_frontend: ${{ steps.plan.outputs.audit_frontend }}
+      audit_agents: ${{ steps.plan.outputs.audit_agents }}
+      compose: ${{ steps.plan.outputs.compose }}
+      shell: ${{ steps.plan.outputs.shell }}
+      database: ${{ steps.plan.outputs.database }}
+      api: ${{ steps.plan.outputs.api }}
+      iac: ${{ steps.plan.outputs.iac }}
+
+    steps:
+      - name: Validate GitLab merge request
+        id: mr
+        env:
+          MR_IID: ${{ inputs.mr_iid }}
+          GITLAB_TOKEN: ${{ secrets.GITLAB_API_TOKEN }}
+        shell: bash
+        run: |
+          : "${GITLAB_TOKEN:?Missing GitLab API token}"
+
+          if ! [[ "$MR_IID" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Invalid merge request IID"
+            exit 1
+          fi
+
+          API="https://gitlab.com/api/v4"
+          PROJECT="yasmina-elhnot%2Fintelliops"
+
+          MR=$(curl --fail --silent --show-error \
+            --header "PRIVATE-TOKEN: $GITLAB_TOKEN" \
+            "$API/projects/$PROJECT/merge_requests/$MR_IID")
+
+          STATE=$(jq -r '.state' <<< "$MR")
+          DRAFT=$(jq -r '.draft' <<< "$MR")
+          TARGET=$(jq -r '.target_branch' <<< "$MR")
+          SOURCE_PROJECT=$(jq -r '.source_project_id' <<< "$MR")
+          TARGET_PROJECT=$(jq -r '.target_project_id' <<< "$MR")
+
+          if [ "$STATE" != "opened" ] ||
+             [ "$DRAFT" != "false" ] ||
+             [ "$SOURCE_PROJECT" != "$TARGET_PROJECT" ]; then
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          case "$TARGET" in
+            dev|main) ;;
+            *)
+              echo "eligible=false" >> "$GITHUB_OUTPUT"
+              exit 0
+              ;;
+          esac
+
+          SOURCE=$(jq -r '.source_branch' <<< "$MR")
+
+          git check-ref-format "refs/heads/$SOURCE"
+
+          SHA=$(jq -r '.sha' <<< "$MR")
+          BASE=$(jq -r '.diff_refs.base_sha' <<< "$MR")
+
+          [[ "$SHA" =~ ^[a-f0-9]{40}$ ]] || exit 1
+          [[ "$BASE" =~ ^[a-f0-9]{40}$ ]] || exit 1
+
+          {
+            echo "eligible=true"
+            echo "source_branch=$SOURCE"
+            echo "target_branch=$TARGET"
+            echo "ref=$SHA"
+            echo "base=$BASE"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Checkout trusted status script
+        if: steps.mr.outputs.eligible == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Report running status
+        if: steps.mr.outputs.eligible == 'true'
+        env:
+          GITLAB_TOKEN: ${{ secrets.GITLAB_API_TOKEN }}
+          MR_IID: ${{ inputs.mr_iid }}
+          SOURCE_SHA: ${{ steps.mr.outputs.ref }}
+        run: |
+          sh .github/scripts/gitlab-status.sh \
+            "$MR_IID" "$SOURCE_SHA" running
+
+      - name: Wait for GitHub mirror
+        if: steps.mr.outputs.eligible == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ steps.mr.outputs.ref }}
+          BASE_SHA: ${{ steps.mr.outputs.base }}
+        shell: bash
+        run: |
+          for ATTEMPT in $(seq 1 30); do
+            if gh api \
+              "repos/$GITHUB_REPOSITORY/commits/$SOURCE_SHA" \
+              >/dev/null 2>&1 &&
+              gh api \
+              "repos/$GITHUB_REPOSITORY/commits/$BASE_SHA" \
+              >/dev/null 2>&1; then
+              echo "Required commits available"
+              exit 0
+            fi
+
+            echo "Waiting for mirror: attempt $ATTEMPT"
+            sleep 10
+          done
+
+          echo "Mirror synchronization timeout"
+          exit 1
+
+      - name: Checkout trusted workflow source
+        if: steps.mr.outputs.eligible == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Detect merge request changes
+        if: steps.mr.outputs.eligible == 'true'
+        id: plan
+        env:
+          SOURCE_SHA: ${{ steps.mr.outputs.ref }}
+          BASE_SHA: ${{ steps.mr.outputs.base }}
+        shell: bash
+        run: |
+          git cat-file -e "$SOURCE_SHA^{commit}"
+          git cat-file -e "$BASE_SHA^{commit}"
+
+          sh .github/scripts/detect-changes.sh \
+            "$BASE_SHA" "$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+
+  gitleaks:
+    needs: prepare
+    if: needs.prepare.outputs.eligible == 'true'
+    uses: ./.github/workflows/global.yml
+    with:
+      ref: ${{ needs.prepare.outputs.ref }}
+      run_gitleaks: true
+      run_sonar: false
+
+  backend:
+    needs: [prepare, gitleaks]
+    if: needs.prepare.outputs.eligible == 'true'
+    uses: ./.github/workflows/backend.yml
+    with:
+      ref: ${{ needs.prepare.outputs.ref }}
+      run_tests: ${{ needs.prepare.outputs.backend_test == 'true' || needs.prepare.outputs.target_branch == 'dev' }}
+      run_audit: ${{ needs.prepare.outputs.audit_backend == 'true' }}
+      run_production: ${{ needs.prepare.outputs.backend == 'true' }}
+      cache_mode: none
+      publish: false
+
+  frontend:
+    needs: [prepare, gitleaks]
+    if: needs.prepare.outputs.eligible == 'true'
+    uses: ./.github/workflows/frontend.yml
+    with:
+      ref: ${{ needs.prepare.outputs.ref }}
+      run_tests: ${{ needs.prepare.outputs.frontend == 'true' || needs.prepare.outputs.target_branch == 'dev' }}
+      run_audit: ${{ needs.prepare.outputs.audit_frontend == 'true' }}
+      run_production: ${{ needs.prepare.outputs.frontend == 'true' }}
+      cache_mode: none
+      publish: false
+
+  agents:
+    needs: [prepare, gitleaks]
+    if: needs.prepare.outputs.eligible == 'true'
+    uses: ./.github/workflows/agents.yml
+    with:
+      ref: ${{ needs.prepare.outputs.ref }}
+      run_tests: ${{ needs.prepare.outputs.agents == 'true' || needs.prepare.outputs.target_branch == 'dev' }}
+      run_audit: ${{ needs.prepare.outputs.audit_agents == 'true' }}
+      run_production: ${{ needs.prepare.outputs.agents == 'true' }}
+      cache_mode: none
+      publish: false
+
+  postgres:
+    if: needs.prepare.outputs.eligible == 'true' && needs.prepare.outputs.postgres == 'true'
+    needs: [prepare, gitleaks]
+    uses: ./.github/workflows/production.yml
+    with:
+      component: postgres
+      ref: ${{ needs.prepare.outputs.ref }}
+      publish: false
+      publish_tag: latest
+  infrastructure:
+    needs: prepare
+    if: needs.prepare.outputs.eligible == 'true'
+    uses: ./.github/workflows/infra.yml
+    with:
+      ref: ${{ needs.prepare.outputs.ref }}
+      run_compose: ${{ needs.prepare.outputs.compose == 'true' }}
+      run_shell: ${{ needs.prepare.outputs.shell == 'true' }}
+      run_database: ${{ needs.prepare.outputs.database == 'true' }}
+      run_api: ${{ needs.prepare.outputs.api == 'true' }}
+      run_iac: ${{ needs.prepare.outputs.iac == 'true' }}
+      run_edge: ${{ needs.prepare.outputs.edge == 'true' }}
+
+  sonar-mr:
+    needs: [prepare, backend, frontend, agents]
+
+    if: >-
+      github.ref == 'refs/heads/dev' &&
+      needs.prepare.outputs.eligible == 'true' &&
+      needs.prepare.outputs.target_branch == 'dev'
+
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    continue-on-error: true
+
+    environment: sonar-analysis
+
+    steps:
+      - name: Checkout trusted configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          path: trusted
+          persist-credentials: false
+
+      - name: Checkout MR source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+          path: source
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download backend coverage
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: reports-backend
+          path: coverage/backend
+
+      - name: Download frontend coverage
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: reports-frontend
+          path: coverage/frontend
+
+      - name: Download agents coverage
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: reports-agents
+          path: coverage/agents
+
+      - name: Prepare trusted scanner configuration
+        shell: bash
+        run: |
+          SONAR_IMAGE=$(sed -n 's/^SONAR_IMAGE=//p' trusted/.github/ci.env)
+
+          [[ "$SONAR_IMAGE" =~ ^sonarsource/sonar-scanner-cli:[a-zA-Z0-9_.-]+@sha256:[a-f0-9]{64}$ ]]
+
+          echo "SONAR_IMAGE=$SONAR_IMAGE" >> "$GITHUB_ENV"
+
+          if find source coverage -type l -print -quit | grep -q .; then
+            echo "Unexpected symbolic link"
+            exit 1
+          fi
+
+          test -s coverage/backend/coverage.xml
+          test -s coverage/frontend/lcov.info
+          test -s coverage/agents/coverage.xml
+
+          mkdir -p sonar-runtime/home sonar-runtime/work
+          mkdir -p sonar-coverage
+
+          sed 's|/var/www/html/|backend/|g' \
+            coverage/backend/coverage.xml \
+            > sonar-coverage/backend.xml
+
+          sed 's|^SF:src/|SF:frontend/src/|' \
+            coverage/frontend/lcov.info \
+            > sonar-coverage/frontend.info
+
+          sed 's|<source>/app/app</source>|<source>agents/app</source>|g' \
+            coverage/agents/coverage.xml \
+            > sonar-coverage/agents.xml
+
+      - name: SonarQube Cloud MR analysis
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          MR_IID: ${{ inputs.mr_iid }}
+          SOURCE_BRANCH: ${{ needs.prepare.outputs.source_branch }}
+        shell: bash
+        run: |
+          test -n "$SONAR_TOKEN"
+
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            --cap-drop ALL \
+            --security-opt no-new-privileges \
+            --entrypoint sonar-scanner \
+            -e SONAR_TOKEN \
+            -e SONAR_HOST_URL=https://sonarcloud.io \
+            -e HOME=/tmp \
+            -e SONAR_USER_HOME=/tmp/sonar-runtime/home \
+            -v "$GITHUB_WORKSPACE/source:/workspace:ro" \
+            -v "$GITHUB_WORKSPACE/trusted/sonar-project.properties:/config/sonar-project.properties:ro" \
+            -v "$GITHUB_WORKSPACE/sonar-coverage:/coverage:ro" \
+            -v "$GITHUB_WORKSPACE/sonar-runtime:/tmp/sonar-runtime" \
+            -w /workspace \
+            "$SONAR_IMAGE" \
+            -Dproject.settings=/config/sonar-project.properties \
+            -Dsonar.working.directory=/tmp/sonar-runtime/work \
+            -Dsonar.pullrequest.key="$MR_IID" \
+            -Dsonar.pullrequest.branch="$SOURCE_BRANCH" \
+            -Dsonar.pullrequest.base=dev \
+            -Dsonar.php.coverage.reportPaths=/coverage/backend.xml \
+            -Dsonar.javascript.lcov.reportPaths=/coverage/frontend.info \
+            -Dsonar.python.coverage.reportPaths=/coverage/agents.xml \
+            -Dsonar.qualitygate.wait=true
+
+  report-status:
+    needs:
+      - prepare
+      - gitleaks
+      - backend
+      - frontend
+      - agents
+      - postgres
+      - infrastructure
+      - sonar-mr
+
+    if: >-
+      always() &&
+      github.ref == 'refs/heads/dev' &&
+      needs.prepare.outputs.eligible == 'true'
+
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: gitlab-integration
+
+    steps:
+      - name: Checkout trusted status script
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Report final GitLab status
+        env:
+          GITLAB_TOKEN: ${{ secrets.GITLAB_API_TOKEN }}
+          MR_IID: ${{ inputs.mr_iid }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.ref }}
+          RESULTS: ${{ toJSON(needs) }}
+        shell: bash
+        run: |
+          if jq -e 'any(.[]; .result == "failure")' \
+            <<< "$RESULTS" >/dev/null; then
+            STATE=failed
+
+          elif jq -e 'any(.[]; .result == "cancelled")' \
+            <<< "$RESULTS" >/dev/null; then
+            STATE=canceled
+
+          elif jq -e 'all(.[]; .result == "success" or .result == "skipped")' \
+            <<< "$RESULTS" >/dev/null; then
+            STATE=success
+
+          else
+            STATE=failed
+          fi
+
+          sh .github/scripts/gitlab-status.sh \
+            "$MR_IID" "$SOURCE_SHA" "$STATE"
