@@ -16,6 +16,7 @@ import { DEFAULT_AUDIT_PAGE_SIZE } from '../constants/audit.constants';
 import type {
   AuditFilters as AuditFilterValues,
   AuditListParams,
+  AuditLogView,
   AuditListResponse,
   AuditLog,
   AuditIntegrityResponse,
@@ -43,6 +44,7 @@ function getErrorMessage(error: unknown): string {
 }
 
 export default function AuditLogsPage() {
+  const [view, setView] = useState<AuditLogView>('application');
   const [query, setQuery] = useState<AuditListParams>({
     per_page: DEFAULT_AUDIT_PAGE_SIZE,
   });
@@ -78,7 +80,10 @@ export default function AuditLogsPage() {
       setList(null);
 
       try {
-        const response = await auditService.list(query, controller.signal);
+        const response =
+          view === 'application'
+            ? await auditService.list(query, controller.signal)
+            : await auditService.listAccessLogs(query, controller.signal);
 
         if (!controller.signal.aborted) {
           setList(response);
@@ -102,7 +107,7 @@ export default function AuditLogsPage() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [query, refreshKey]);
+  }, [query, refreshKey, view]);
 
   useEffect(() => {
     return () => {
@@ -110,6 +115,16 @@ export default function AuditLogsPage() {
       integrityRequest.current?.abort();
     };
   }, []);
+
+  function changeView(nextView: AuditLogView) {
+    if (nextView === view) return;
+    closeDetails();
+    setList(null);
+    setListError(null);
+    setIsLoading(true);
+    setQuery((previous) => ({ per_page: previous.per_page }));
+    setView(nextView);
+  }
 
   function applyFilters(filters: AuditFilterValues) {
     setQuery((previous) => ({
@@ -227,8 +242,29 @@ export default function AuditLogsPage() {
         onVerify={() => void verifyIntegrity()}
       />
 
+      <div className="audit-view-tabs" role="group" aria-label="Audit log view">
+        <button
+          type="button"
+          className={`audit-view-tab ${view === 'application' ? 'audit-view-tab--active' : ''}`}
+          aria-pressed={view === 'application'}
+          onClick={() => changeView('application')}
+        >
+          Application logs
+        </button>
+        <button
+          type="button"
+          className={`audit-view-tab ${view === 'access' ? 'audit-view-tab--active' : ''}`}
+          aria-pressed={view === 'access'}
+          onClick={() => changeView('access')}
+        >
+          Access logs
+        </button>
+      </div>
+
       <AuditTable
-        filters={<AuditFilters onApply={applyFilters} isLoading={isLoading} />}
+        filters={
+          <AuditFilters key={view} view={view} onApply={applyFilters} isLoading={isLoading} />
+        }
         logs={list?.data ?? []}
         pagination={list?.meta ?? null}
         pageSize={query.per_page ?? DEFAULT_AUDIT_PAGE_SIZE}

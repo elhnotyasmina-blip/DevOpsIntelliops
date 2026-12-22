@@ -95,7 +95,17 @@ export default function AuditTable({
                     <div className="audit-cell-stack">
                       <strong>{getAuditActorName(log.actor)}</strong>
 
+                      {log.actor.email && log.actor.email !== getAuditActorName(log.actor) && (
+                        <span className="audit-muted">{log.actor.email}</span>
+                      )}
+
                       <span className="audit-muted">{formatAuditLabel(log.actor.type)}</span>
+
+                      {log.actor.role && (
+                        <span className="audit-actor-role" title="Current user role">
+                          {log.actor.role}
+                        </span>
+                      )}
                     </div>
                   </td>
 

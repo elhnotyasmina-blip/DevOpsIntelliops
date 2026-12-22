@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
+import { Search, SlidersHorizontal, X } from 'lucide-react';
 
 import Button from '../../../components/ui/Button';
 import Input from '../../../components/ui/Input';
@@ -8,17 +8,19 @@ import Input from '../../../components/ui/Input';
 import {
   AUDIT_ACTION_GROUPS,
   AUDIT_ACTOR_TYPES,
+  AUDIT_ACTOR_ROLES,
   AUDIT_SUBJECT_TYPES,
   formatAuditLabel,
 } from '../constants/audit.constants';
 
-import type { AuditFilters as AuditFilterValues } from '../types/audit.types';
+import type { AuditFilters as AuditFilterValues, AuditLogView } from '../types/audit.types';
 
 type Period = 'all' | '24h' | '7d' | '30d' | 'custom';
 
 interface AuditFiltersProps {
   onApply: (filters: AuditFilterValues) => void;
   isLoading: boolean;
+  view: AuditLogView;
 }
 
 const PERIOD_DURATION: Record<string, number> = {
@@ -62,7 +64,8 @@ function buildFilters(values: AuditFilterValues, period: Period): AuditFilterVal
   return cleaned;
 }
 
-export default function AuditFilters({ onApply, isLoading }: AuditFiltersProps) {
+export default function AuditFilters({ onApply, isLoading, view }: AuditFiltersProps) {
+  const [searchDraft, setSearchDraft] = useState('');
   const [filters, setFilters] = useState<AuditFilterValues>({});
   const [draft, setDraft] = useState<AuditFilterValues>({});
   const [period, setPeriod] = useState<Period>('all');
@@ -72,6 +75,10 @@ export default function AuditFilters({ onApply, isLoading }: AuditFiltersProps) 
   const advancedCount =
     [filters.actor_id, filters.subject_type, filters.subject_id, filters.trace_id].filter(Boolean)
       .length + Number(period === 'custom');
+
+  const hasAppliedFilters =
+    period !== 'all' || Object.values(filters).some((value) => Boolean(value?.trim()));
+  const canClear = hasAppliedFilters || searchDraft.length > 0;
 
   function apply(values: AuditFilterValues, selectedPeriod: Period) {
     try {
@@ -90,8 +97,16 @@ export default function AuditFilters({ onApply, isLoading }: AuditFiltersProps) 
     }
   }
 
-  function updateQuickFilter(key: 'action' | 'actor_type', value: string) {
+  function updateQuickFilter(key: 'action' | 'actor_type' | 'actor_role', value: string) {
     apply({ ...filters, [key]: value }, period);
+  }
+
+  function handleSearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const search = searchDraft.trim();
+    if (search !== (filters.search ?? '')) {
+      apply({ ...filters, search }, period);
+    }
   }
 
   function openAdvanced() {
@@ -141,6 +156,8 @@ export default function AuditFilters({ onApply, isLoading }: AuditFiltersProps) 
           ...draft,
           action: filters.action,
           actor_type: filters.actor_type,
+          actor_role: filters.actor_role,
+          search: filters.search,
         },
         nextPeriod,
       )
@@ -150,12 +167,13 @@ export default function AuditFilters({ onApply, isLoading }: AuditFiltersProps) 
   }
 
   function handleReset() {
+    setSearchDraft('');
     setFilters({});
     setDraft({});
     setPeriod('all');
     setAdvanced(false);
     setError('');
-    onApply({});
+    if (hasAppliedFilters) onApply({});
   }
 
   return (
@@ -170,27 +188,52 @@ export default function AuditFilters({ onApply, isLoading }: AuditFiltersProps) 
         }
       }}
     >
-      <div className="audit-filter-toolbar">
-        <div className="audit-field">
-          <select
-            aria-label="Filter by action"
-            value={filters.action ?? ''}
+      <form
+        className="audit-search-form"
+        role="search"
+        aria-label="Search audit records"
+        onSubmit={handleSearch}
+      >
+        <div className="audit-field audit-search-field">
+          <Search size={18} aria-hidden="true" />
+          <input
+            type="search"
+            aria-label="Search by actor name or email"
+            placeholder="Search by name or email..."
+            maxLength={255}
+            value={searchDraft}
             disabled={isLoading}
-            onChange={(event) => updateQuickFilter('action', event.target.value)}
-          >
-            <option value="">All actions</option>
-
-            {AUDIT_ACTION_GROUPS.map((group) => (
-              <optgroup key={group.label} label={group.label}>
-                {group.actions.map((action) => (
-                  <option key={action} value={action}>
-                    {formatAuditLabel(action)}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
+            onChange={(event) => setSearchDraft(event.target.value)}
+          />
         </div>
+        <Button type="submit" size="sm" disabled={isLoading}>
+          Search
+        </Button>
+      </form>
+
+      <div className="audit-filter-toolbar">
+        {view === 'application' && (
+          <div className="audit-field">
+            <select
+              aria-label="Filter by action"
+              value={filters.action ?? ''}
+              disabled={isLoading}
+              onChange={(event) => updateQuickFilter('action', event.target.value)}
+            >
+              <option value="">All actions</option>
+
+              {AUDIT_ACTION_GROUPS.map((group) => (
+                <optgroup key={group.label} label={group.label}>
+                  {group.actions.map((action) => (
+                    <option key={action} value={action}>
+                      {formatAuditLabel(action)}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </div>
+        )}
 
         <div className="audit-field">
           <select
@@ -204,6 +247,22 @@ export default function AuditFilters({ onApply, isLoading }: AuditFiltersProps) 
             {AUDIT_ACTOR_TYPES.map((type) => (
               <option key={type} value={type}>
                 {formatAuditLabel(type)}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="audit-field">
+          <select
+            aria-label="Filter by actor role"
+            value={filters.actor_role ?? ''}
+            disabled={isLoading}
+            onChange={(event) => updateQuickFilter('actor_role', event.target.value)}
+          >
+            <option value="">All roles</option>
+            {AUDIT_ACTOR_ROLES.map((role) => (
+              <option key={role} value={role}>
+                {role}
               </option>
             ))}
           </select>
@@ -238,15 +297,9 @@ export default function AuditFilters({ onApply, isLoading }: AuditFiltersProps) 
           {advancedCount > 0 && <span className="audit-filter-count">{advancedCount}</span>}
         </Button>
 
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={isLoading}
-          aria-label="Reset all filters"
-          title="Reset all filters"
-          onClick={handleReset}
-        >
-          <RotateCcw size={18} aria-hidden="true" />
+        <Button variant="ghost" size="sm" disabled={isLoading || !canClear} onClick={handleReset}>
+          <X size={16} aria-hidden="true" />
+          Clear filters
         </Button>
       </div>
 

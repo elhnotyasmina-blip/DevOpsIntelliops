@@ -1,7 +1,15 @@
+import type { User } from '../../auth/types/auth.types';
+
+export type AuditActorRole = NonNullable<User['role']>;
+
+export type AuditLogView = 'application' | 'access';
+
 export interface AuditActor {
   type: string;
   id: string | null;
   name: string | null;
+  email: string | null;
+  role: AuditActorRole | null;
 }
 
 export interface AuditSubject {
@@ -25,6 +33,8 @@ export interface AuditFilters {
   action?: string;
   actor_type?: string;
   actor_id?: string;
+  actor_role?: string;
+  search?: string;
   subject_type?: string;
   subject_id?: string;
   trace_id?: string;

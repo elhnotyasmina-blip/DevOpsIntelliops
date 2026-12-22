@@ -1,4 +1,16 @@
+import type { AuditActorRole } from '../types/audit.types';
+
 export const AUDIT_ACTOR_TYPES = ['USER', 'AGENT', 'SYSTEM'] as const;
+
+export const AUDIT_ACTOR_ROLES = [
+  'ADMIN',
+  'BACKEND',
+  'FRONTEND',
+  'DEVOPS',
+  'SECURITY',
+  'SYSADMIN',
+  'AI',
+] as const satisfies readonly AuditActorRole[];
 
 export const AUDIT_SUBJECT_TYPES = [
   'USER',
@@ -40,7 +52,15 @@ export const AUDIT_ACTION_GROUPS = [
   },
   {
     label: 'Sources & Integrations',
-    actions: ['SOURCE_CREATED', 'SOURCE_UPDATED', 'SOURCE_DELETED'],
+    actions: [
+      'SOURCE_CREATED',
+      'SOURCE_UPDATED',
+      'SOURCE_DELETED',
+    ],
+  },
+  {
+    label: 'Incident Management',
+    actions: ['INCIDENT_STATUS_CHANGED'],
   },
   {
     label: 'Human Approvals',
@@ -56,8 +76,8 @@ export const AUDIT_ACTION_GROUPS = [
     ],
   },
   {
-    label: 'Audit & System',
-    actions: ['AUDIT_VIEWED', 'HTTP_REQUEST'],
+    label: 'System',
+    actions: ['HTTP_REQUEST'],
   },
   {
     label: 'Legacy Notification Rules',

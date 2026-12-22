@@ -75,24 +75,40 @@ export default function AuditDetailsModal({
 
       {log && !isLoading && !error && (
         <>
-          <section className="audit-dialog-section">
-            <h3>Performed by</h3>
-
-            <div className="audit-actor-card">
-              <div className="audit-actor-avatar" aria-hidden="true">
-                {getAuditActorName(log.actor).charAt(0).toUpperCase()}
-              </div>
-
-              <div className="audit-cell-stack">
-                <strong>{getAuditActorName(log.actor)}</strong>
-
-                <span className="audit-muted">{formatAuditLabel(log.actor.type)}</span>
+          <section className="audit-dialog-section audit-identity-grid" aria-label="Event context">
+            <div className="audit-identity-item">
+              <h3>Performed by</h3>
+              <div className="audit-actor-card">
+                <div className="audit-actor-avatar" aria-hidden="true">
+                  {getAuditActorName(log.actor).charAt(0).toUpperCase()}
+                </div>
+                <div className="audit-cell-stack">
+                  <strong>{getAuditActorName(log.actor)}</strong>
+                  {log.actor.email && log.actor.email !== getAuditActorName(log.actor) && (
+                    <span className="audit-muted">{log.actor.email}</span>
+                  )}
+                </div>
               </div>
             </div>
-
-            <p className="audit-muted">
-              <time dateTime={log.occurred_at}>{new Date(log.occurred_at).toLocaleString()}</time>
-            </p>
+            <div className="audit-identity-item">
+              <h3>Date &amp; time</h3>
+              <time className="audit-cell-stack" dateTime={log.occurred_at}>
+                <strong>{new Date(log.occurred_at).toLocaleDateString()}</strong>
+                <span className="audit-muted">
+                  {new Date(log.occurred_at).toLocaleTimeString()}
+                </span>
+              </time>
+            </div>
+            {log.actor.role && (
+              <div className="audit-identity-item">
+                <h3>Current actor role</h3>
+                <span className="audit-actor-role audit-role-badge">{log.actor.role}</span>
+              </div>
+            )}
+            <div className="audit-identity-item">
+              <h3>Actor type</h3>
+              <span>{formatAuditLabel(log.actor.type)}</span>
+            </div>
           </section>
 
           <section className="audit-dialog-section">
