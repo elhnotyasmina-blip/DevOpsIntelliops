@@ -11,7 +11,7 @@ from app.agents.analysis.analyse_llm import construire_analyse_llm
 from app.agents.analysis.correlation import Incident
 from app.agents.analysis.llm.service import ECHEC_FOURNISSEUR, ResultatLLM
 from app.agents.analysis.llm.verification import DiagnosticVerifie
-from app.agents.analysis.rag.recherche import Passage, ResultatRecherche, StatutRecherche
+from app.agents.analysis.rag.recherche import Passage, ResultatRecherche, SearchStatus
 from app.catalogue.models import IncidentType
 from app.contracts.analyse import (
     Analyse,
@@ -224,7 +224,7 @@ def test_sans_diagnostic_pas_de_suggestion(evenement: Event, incident: Incident)
 # ---------------------------------------------------------------- sources du RAG
 
 RECHERCHE = ResultatRecherche(
-    StatutRecherche.PASSAGES_TROUVES,
+    SearchStatus.FOUND,
     (
         Passage("conteneur_oom", 1, "Causes and triggers", "texte", score=0.823456),
         Passage("conteneur_oom", 1, "Remediations", "texte", score=0.74),
@@ -268,8 +268,8 @@ def test_echec_du_llm_aucune_source(evenement: Event, incident: Incident) -> Non
 
 # ---------------------------------------------------------------- statut de la documentation
 
-LACUNE = ResultatRecherche(StatutRecherche.AUCUN_PASSAGE_PERTINENT)
-PANNE = ResultatRecherche(StatutRecherche.DOCUMENTATION_INDISPONIBLE)
+LACUNE = ResultatRecherche(SearchStatus.NONE_RELEVANT)
+PANNE = ResultatRecherche(SearchStatus.UNAVAILABLE)
 
 
 @pytest.mark.parametrize(

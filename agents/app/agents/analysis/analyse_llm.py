@@ -30,7 +30,7 @@ from .correlation import Incident
 from .llm.prompt import identifiant_passage
 from .llm.service import ResultatLLM
 from .llm.verification import PLAFOND_INCOMPLETE
-from .rag.recherche import StatutRecherche
+from .rag.recherche import SearchStatus
 
 LIBELLES_STATUT: dict[AnalysisStatus, str] = {
     AnalysisStatus.COMPLETE: "Analyse par le LLM terminée.",
@@ -84,7 +84,7 @@ def statut_documentation(resultat: ResultatLLM, sources: tuple[RagSource, ...]) 
     recherche = resultat.recherche
     if recherche is None:  # le service ne cherche pas : RAG désactivé par la configuration
         return RagStatus.DISABLED
-    if recherche.statut is StatutRecherche.DOCUMENTATION_INDISPONIBLE:
+    if recherche.statut is SearchStatus.UNAVAILABLE:
         return RagStatus.UNAVAILABLE
     if not resultat.passages_fournis:  # ni la recherche automatique ni l'outil n'ont trouvé
         return RagStatus.NONE_RELEVANT

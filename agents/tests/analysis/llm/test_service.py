@@ -19,7 +19,7 @@ from app.agents.analysis.llm.outils import LecteurSimule
 from app.agents.analysis.llm.service import ECHEC_FOURNISSEUR, LLMService
 from app.agents.analysis.rag.fiches import lire_fiche
 from app.agents.analysis.rag.index import publier_index
-from app.agents.analysis.rag.recherche import StatutRecherche
+from app.agents.analysis.rag.recherche import SearchStatus
 from app.catalogue.models import IncidentType
 from app.contracts.analyse import Criticality
 from app.contracts.event import Environment, Event
@@ -187,7 +187,7 @@ def test_la_recherche_est_faite_avant_le_llm_et_gardee(
     )
 
     assert resultat.recherche is not None
-    assert resultat.recherche.statut is StatutRecherche.PASSAGES_TROUVES
+    assert resultat.recherche.statut is SearchStatus.FOUND
     assert len(resultat.recherche.passages) == 5  # seuil 0 : toutes les sections
     assert resultat.diagnostic is not None
     assert resultat.diagnostic.preuves == ("Job unit-tests failed with exit code 1",)
@@ -229,7 +229,7 @@ def test_documentation_indisponible_l_analyse_continue(
     )
 
     assert resultat.recherche is not None
-    assert resultat.recherche.statut is StatutRecherche.DOCUMENTATION_INDISPONIBLE
+    assert resultat.recherche.statut is SearchStatus.UNAVAILABLE
     assert resultat.diagnostic is not None
 
 
@@ -250,17 +250,17 @@ def test_rag_demande_mais_pas_charge_est_une_panne(
     catalogue_actions: CatalogueActions, evenement: Event, incident: Incident
 ) -> None:
     """Modèle ou client impossible à charger au démarrage : chaque analyse le signale."""
-    labels = {"type_incident": "BACKEND", "statut": "documentation_indisponible"}
-    avant = REGISTRY.get_sample_value("intelliops_rag_recherches_total", labels) or 0.0
+    labels = {"incident_type": "BACKEND", "status": "UNAVAILABLE"}
+    avant = REGISTRY.get_sample_value("intelliops_agent_rag_searches_total", labels) or 0.0
     modele = faux_modele(conclusion(preuves=["Job unit-tests failed with exit code 1"]))
     llm = service(modele, catalogue_actions, rag_actif=True)  # demandé, mais rien de chargé
 
     resultat = analyser(llm, evenement, incident, IncidentType.BACKEND)
 
     assert resultat.recherche is not None
-    assert resultat.recherche.statut is StatutRecherche.DOCUMENTATION_INDISPONIBLE
+    assert resultat.recherche.statut is SearchStatus.UNAVAILABLE
     assert resultat.diagnostic is not None
-    assert REGISTRY.get_sample_value("intelliops_rag_recherches_total", labels) == avant + 1
+    assert REGISTRY.get_sample_value("intelliops_agent_rag_searches_total", labels) == avant + 1
 
 
 @pytest.mark.filterwarnings("ignore:Payload indexes have no effect")
@@ -440,11 +440,11 @@ def test_la_recherche_automatique_est_comptee(
     catalogue_actions: CatalogueActions, evenement: Event, incident: Incident
 ) -> None:
     """Index absent : la recherche est comptée « indisponible » pour le type de l'incident."""
-    labels = {"type_incident": "BACKEND", "statut": "documentation_indisponible"}
-    avant = REGISTRY.get_sample_value("intelliops_rag_recherches_total", labels) or 0.0
+    labels = {"incident_type": "BACKEND", "status": "UNAVAILABLE"}
+    avant = REGISTRY.get_sample_value("intelliops_agent_rag_searches_total", labels) or 0.0
     vide = Documentation(QdrantClient(":memory:"), FauxEncodeur(), ALIAS, top_k=2, seuil=0.0)
     modele = faux_modele(conclusion(preuves=["Job unit-tests failed with exit code 1"]))
 
     analyser(service(modele, catalogue_actions, vide), evenement, incident, IncidentType.BACKEND)
 
-    assert REGISTRY.get_sample_value("intelliops_rag_recherches_total", labels) == avant + 1
+    assert REGISTRY.get_sample_value("intelliops_agent_rag_searches_total", labels) == avant + 1

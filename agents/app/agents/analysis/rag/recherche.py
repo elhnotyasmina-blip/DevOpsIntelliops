@@ -26,10 +26,10 @@ CANDIDATS_PAR_PASSAGE = 5
 """Chaque recherche (dense, mots) propose top_k × 5 candidats à la fusion."""
 
 
-class StatutRecherche(StrEnum):
-    PASSAGES_TROUVES = "passages_trouves"
-    AUCUN_PASSAGE_PERTINENT = "aucun_passage_pertinent"  # lacune documentaire : fiche à écrire
-    DOCUMENTATION_INDISPONIBLE = "documentation_indisponible"  # panne : Qdrant, alias, modèle
+class SearchStatus(StrEnum):
+    FOUND = "FOUND"
+    NONE_RELEVANT = "NONE_RELEVANT"  # lacune documentaire : fiche à écrire
+    UNAVAILABLE = "UNAVAILABLE"  # panne : Qdrant, alias, modèle
 
 
 @dataclass(frozen=True)
@@ -45,7 +45,7 @@ class Passage:
 
 @dataclass(frozen=True)
 class ResultatRecherche:
-    statut: StatutRecherche
+    statut: SearchStatus
     passages: tuple[Passage, ...] = ()
 
 
@@ -77,12 +77,12 @@ def rechercher(
         points = _chercher(client, encodeur, alias, question, type_incident, top_k)
     except Exception as erreur:  # le message peut contenir l'URL ou la clé : le type seulement
         logger.warning("documentation indisponible (%s)", type(erreur).__name__)
-        return ResultatRecherche(StatutRecherche.DOCUMENTATION_INDISPONIBLE)
+        return ResultatRecherche(SearchStatus.UNAVAILABLE)
 
     passages = tuple(p for p in points if p.score >= seuil)
     if not passages:
-        return ResultatRecherche(StatutRecherche.AUCUN_PASSAGE_PERTINENT)
-    return ResultatRecherche(StatutRecherche.PASSAGES_TROUVES, passages)
+        return ResultatRecherche(SearchStatus.NONE_RELEVANT)
+    return ResultatRecherche(SearchStatus.FOUND, passages)
 
 
 def _chercher(

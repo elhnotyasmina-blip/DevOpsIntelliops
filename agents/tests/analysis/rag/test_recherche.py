@@ -9,7 +9,7 @@ from qdrant_client import QdrantClient
 from app.actions.chargement import charger_actions
 from app.agents.analysis.rag.fiches import Fiche, lire_fiche
 from app.agents.analysis.rag.index import publier_index
-from app.agents.analysis.rag.recherche import StatutRecherche, cosinus, rechercher
+from app.agents.analysis.rag.recherche import SearchStatus, cosinus, rechercher
 from app.catalogue.models import IncidentType
 
 from .faux_encodeur import FauxEncodeur
@@ -57,7 +57,7 @@ def test_le_passage_identique_a_la_question_arrive_en_tete(
 
     resultat = chercher(client, morceau.texte)
 
-    assert resultat.statut is StatutRecherche.PASSAGES_TROUVES
+    assert resultat.statut is SearchStatus.FOUND
     premier = resultat.passages[0]
     assert (premier.fiche_id, premier.section, premier.version) == (
         "conteneur_oom",
@@ -94,7 +94,7 @@ def test_le_seuil_ecarte_les_passages_trop_loin(client: QdrantClient, fiches: li
 def test_aucun_passage_pertinent(client: QdrantClient) -> None:
     resultat = chercher(client, "certificate has expired for host api.example", seuil=0.999)
 
-    assert resultat.statut is StatutRecherche.AUCUN_PASSAGE_PERTINENT
+    assert resultat.statut is SearchStatus.NONE_RELEVANT
     assert resultat.passages == ()
 
 
@@ -102,7 +102,7 @@ def test_type_sans_fiche_aucun_passage_pertinent(client: QdrantClient) -> None:
     """Pas de fiche pour ce type : c'est un manque de contenu, pas une panne."""
     resultat = chercher(client, "model drift detected", type_incident=IncidentType.AI)
 
-    assert resultat.statut is StatutRecherche.AUCUN_PASSAGE_PERTINENT
+    assert resultat.statut is SearchStatus.NONE_RELEVANT
 
 
 def test_scores_entre_0_et_1_dans_l_ordre_de_la_fusion(
@@ -118,7 +118,7 @@ def test_alias_absent_documentation_indisponible() -> None:
     """Indexation jamais lancée : l'analyse doit continuer sans RAG."""
     resultat = chercher(QdrantClient(":memory:"), "OOMKilled")
 
-    assert resultat.statut is StatutRecherche.DOCUMENTATION_INDISPONIBLE
+    assert resultat.statut is SearchStatus.UNAVAILABLE
     assert resultat.passages == ()
 
 
@@ -136,7 +136,7 @@ def test_qdrant_en_panne_sans_detail_dans_les_journaux(caplog: pytest.LogCapture
 
     resultat = chercher(ClientEnPanne(f"http://qdrant?api-key={secret}"), "OOMKilled")
 
-    assert resultat.statut is StatutRecherche.DOCUMENTATION_INDISPONIBLE
+    assert resultat.statut is SearchStatus.UNAVAILABLE
     assert "ConnectionError" in caplog.text
     assert secret not in caplog.text
 
@@ -157,7 +157,7 @@ def test_encodeur_en_panne_documentation_indisponible(client: QdrantClient) -> N
         seuil=0.0,
     )
 
-    assert resultat.statut is StatutRecherche.DOCUMENTATION_INDISPONIBLE
+    assert resultat.statut is SearchStatus.UNAVAILABLE
 
 
 @pytest.mark.parametrize(

@@ -100,5 +100,5 @@ La démo LLM utilise le fournisseur configuré et, si le RAG est actif, Qdrant (
 
 ## Suivi
 
-- Compteur Prometheus `intelliops_rag_recherches_total{type_incident, statut}` : recherches automatiques par type d'incident et par résultat.
+- Compteur Prometheus `intelliops_agent_rag_searches_total{incident_type, status}` : recherches automatiques par type d'incident et par résultat (`FOUND`, `NONE_RELEVANT` = lacune documentaire, `UNAVAILABLE` = panne).
 - Journal `lacune documentaire` (incident, type, composant, source ; jamais le message) : un type d'incident pour lequel aucune fiche n'est pertinente.

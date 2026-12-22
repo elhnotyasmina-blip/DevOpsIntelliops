@@ -18,20 +18,20 @@ from prometheus_client import Counter
 from app.catalogue.models import IncidentType
 from app.contracts.event import Event
 
-from ..rag.recherche import ResultatRecherche, StatutRecherche
+from ..rag.recherche import ResultatRecherche, SearchStatus
 
 journal = logging.getLogger(__name__)
 
 RECHERCHES = Counter(
-    "intelliops_rag_recherches",
+    "intelliops_agent_rag_searches",
     "Recherches documentaires automatiques, par type d'incident et par statut.",
-    ["type_incident", "statut"],
+    ["incident_type", "status"],
 )
 # Toutes les combinaisons existent dès le démarrage, à 0 : un tableau de bord voit « 0 lacune »
 # au lieu de « aucune donnée ».
 for _type in IncidentType:
-    for _statut in StatutRecherche:
-        RECHERCHES.labels(type_incident=_type.value, statut=_statut.value)
+    for _statut in SearchStatus:
+        RECHERCHES.labels(incident_type=_type.value, status=_statut.value)
 
 
 def noter_recherche(
@@ -41,8 +41,8 @@ def noter_recherche(
     incident_id: UUID,
 ) -> None:
     """Compte la recherche ; une lacune documentaire laisse aussi une ligne de journal."""
-    RECHERCHES.labels(type_incident=type_incident.value, statut=recherche.statut.value).inc()
-    if recherche.statut is StatutRecherche.AUCUN_PASSAGE_PERTINENT:
+    RECHERCHES.labels(incident_type=type_incident.value, status=recherche.statut.value).inc()
+    if recherche.statut is SearchStatus.NONE_RELEVANT:
         journal.info(
             "lacune documentaire : incident %s, type %s, composant %s, source %s",
             incident_id,

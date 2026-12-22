@@ -22,7 +22,7 @@ from ..rag.recherche import (
     ClientRecherche,
     Passage,
     ResultatRecherche,
-    StatutRecherche,
+    SearchStatus,
     rechercher,
 )
 from .dossier import Dossier
@@ -91,11 +91,11 @@ class Documentation:
             top_k=self.top_k + len(deja_fournis),
             seuil=self.seuil,
         )
-        if not deja_fournis or resultat.statut is not StatutRecherche.PASSAGES_TROUVES:
+        if not deja_fournis or resultat.statut is not SearchStatus.FOUND:
             return resultat
         nouveaux = tuple(p for p in resultat.passages if _cle(p) not in deja_fournis)
         if not nouveaux:
-            return ResultatRecherche(StatutRecherche.AUCUN_PASSAGE_PERTINENT)
+            return ResultatRecherche(SearchStatus.NONE_RELEVANT)
         return replace(resultat, passages=nouveaux[: self.top_k])
 
 
@@ -151,7 +151,7 @@ class RechercheEnCours:
             self.type_incident,
             {_cle(passage) for passage in self.passages},
         )
-        if resultat.statut is StatutRecherche.DOCUMENTATION_INDISPONIBLE:
+        if resultat.statut is SearchStatus.UNAVAILABLE:
             return DOCUMENTATION_INDISPONIBLE
         nouveaux = list(resultat.passages)
         if not nouveaux:

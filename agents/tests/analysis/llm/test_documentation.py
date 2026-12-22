@@ -29,7 +29,7 @@ from app.agents.analysis.llm.dossier import Dossier, construire_dossier
 from app.agents.analysis.rag.encodeurs import ModeleNonSupporte
 from app.agents.analysis.rag.fiches import lire_fiche
 from app.agents.analysis.rag.index import publier_index
-from app.agents.analysis.rag.recherche import StatutRecherche
+from app.agents.analysis.rag.recherche import SearchStatus
 from app.catalogue.models import IncidentType
 from app.config import Settings
 from app.contracts.analyse import Criticality
@@ -179,11 +179,11 @@ def test_chercher_depuis_le_dossier(dossier: Dossier) -> None:
 
     resultat = documentation.chercher(dossier)
 
-    assert resultat.statut is StatutRecherche.PASSAGES_TROUVES
+    assert resultat.statut is SearchStatus.FOUND
     assert len(resultat.passages) == 2
     assert encodeur.questions == [question_recherche(dossier)]
     autre_type = documentation.chercher(replace(dossier, type_incident=IncidentType.PIPELINE))
-    assert autre_type.statut is StatutRecherche.AUCUN_PASSAGE_PERTINENT
+    assert autre_type.statut is SearchStatus.NONE_RELEVANT
 
 
 # ---------------------------------------------------------------- outil de recherche

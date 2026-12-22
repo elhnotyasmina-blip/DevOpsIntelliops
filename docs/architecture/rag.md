@@ -89,4 +89,4 @@ Dans les deux cas :
 | `DISABLED` | RAG désactivé par la configuration | — |
 | `NOT_CONSULTED` | analyse par règle, sans LLM | — |
 
-Le compteur `intelliops_rag_recherches_total{type_incident, statut}` et le journal `lacune documentaire` montrent les types d'incident qui manquent de fiches.
+Le compteur `intelliops_agent_rag_searches_total{incident_type, status}` (valeur `NONE_RELEVANT`) et le journal `lacune documentaire` montrent les types d'incident qui manquent de fiches.

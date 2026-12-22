@@ -7,22 +7,22 @@ import pytest
 from prometheus_client import REGISTRY
 
 from app.agents.analysis.llm.suivi import noter_recherche
-from app.agents.analysis.rag.recherche import Passage, ResultatRecherche, StatutRecherche
+from app.agents.analysis.rag.recherche import Passage, ResultatRecherche, SearchStatus
 from app.catalogue.models import IncidentType
 from app.contracts.event import Event
 
 TROUVE = ResultatRecherche(
-    StatutRecherche.PASSAGES_TROUVES,
+    SearchStatus.FOUND,
     (Passage("conteneur_oom", 1, "Symptoms", "texte", 0.8),),
 )
-LACUNE = ResultatRecherche(StatutRecherche.AUCUN_PASSAGE_PERTINENT)
-PANNE = ResultatRecherche(StatutRecherche.DOCUMENTATION_INDISPONIBLE)
+LACUNE = ResultatRecherche(SearchStatus.NONE_RELEVANT)
+PANNE = ResultatRecherche(SearchStatus.UNAVAILABLE)
 
 
-def compteur(type_incident: IncidentType, statut: StatutRecherche) -> float:
+def compteur(type_incident: IncidentType, statut: SearchStatus) -> float:
     valeur = REGISTRY.get_sample_value(
-        "intelliops_rag_recherches_total",
-        {"type_incident": type_incident.value, "statut": statut.value},
+        "intelliops_agent_rag_searches_total",
+        {"incident_type": type_incident.value, "status": statut.value},
     )
     assert valeur is not None
     return valeur
@@ -31,8 +31,13 @@ def compteur(type_incident: IncidentType, statut: StatutRecherche) -> float:
 def test_toutes_les_combinaisons_existent_des_le_depart() -> None:
     """Un tableau de bord voit 0 au lieu de « aucune donnée »."""
     for type_incident in IncidentType:
-        for statut in StatutRecherche:
+        for statut in SearchStatus:
             assert compteur(type_incident, statut) >= 0
+
+
+def test_valeurs_publiees() -> None:
+    """Valeurs lues par les tableaux de bord et les alertes : un changement = prévenir l'équipe."""
+    assert [statut.value for statut in SearchStatus] == ["FOUND", "NONE_RELEVANT", "UNAVAILABLE"]
 
 
 @pytest.mark.parametrize("recherche", [TROUVE, LACUNE, PANNE])

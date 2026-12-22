@@ -17,7 +17,7 @@ from app.contracts.analyse import Criticality, CriticalityReason
 from app.contracts.event import Event
 
 from ..correlation import Incident
-from ..rag.recherche import Passage, ResultatRecherche, StatutRecherche
+from ..rag.recherche import Passage, ResultatRecherche, SearchStatus
 from .boucle import boucle_outils
 from .conclusion import conclure
 from .documentation import Documentation, RechercheEnCours, creer_documentation, outil_recherche
@@ -147,7 +147,7 @@ class LLMService:
         if self.documentation is not None:
             return self.documentation.chercher(dossier)
         if self.rag_actif:
-            return ResultatRecherche(StatutRecherche.DOCUMENTATION_INDISPONIBLE)
+            return ResultatRecherche(SearchStatus.UNAVAILABLE)
         return None
 
     def _recherche_en_cours(
@@ -161,7 +161,7 @@ class LLMService:
             self.documentation is None
             or not self.outil_recherche
             or recherche is None
-            or recherche.statut is StatutRecherche.DOCUMENTATION_INDISPONIBLE
+            or recherche.statut is SearchStatus.UNAVAILABLE
         ):
             return None
         return RechercheEnCours(
