@@ -332,16 +332,35 @@ describe('getAuditDetailFields', () => {
 
 describe('New audit metadata', () => {
   it('falls back to email when the user name is missing', () => {
-    expect(getAuditActorName({ ...makeAuditLog().actor, name: null })).toBe('admin@intelliops.local');
+    expect(getAuditActorName({ ...makeAuditLog().actor, name: null })).toBe(
+      'admin@intelliops.local',
+    );
   });
   it('summarizes an incident status transition', () => {
-    expect(getAuditSummary(makeAuditLog({ action: 'INCIDENT_STATUS_CHANGED', details: { previous_status: 'OPEN', new_status: 'RESOLVED' } }))).toBe('Incident status changed · Open → Resolved');
+    expect(
+      getAuditSummary(
+        makeAuditLog({
+          action: 'INCIDENT_STATUS_CHANGED',
+          details: { previous_status: 'OPEN', new_status: 'RESOLVED' },
+        }),
+      ),
+    ).toBe('Incident status changed · Open → Resolved');
   });
   it('handles a missing incident status', () => {
-    expect(getAuditSummary(makeAuditLog({ action: 'INCIDENT_STATUS_CHANGED', details: { previous_status: 'OPEN' } }))).toBe('Incident status changed');
+    expect(
+      getAuditSummary(
+        makeAuditLog({ action: 'INCIDENT_STATUS_CHANGED', details: { previous_status: 'OPEN' } }),
+      ),
+    ).toBe('Incident status changed');
   });
   it('labels incident transition details', () => {
-    expect(getAuditDetailFields(makeAuditLog({ details: { incident_type: 'SECURITY', previous_status: 'OPEN', new_status: 'RESOLVED' } }))).toEqual([
+    expect(
+      getAuditDetailFields(
+        makeAuditLog({
+          details: { incident_type: 'SECURITY', previous_status: 'OPEN', new_status: 'RESOLVED' },
+        }),
+      ),
+    ).toEqual([
       { label: 'Incident type', value: 'SECURITY' },
       { label: 'Previous status', value: 'OPEN' },
       { label: 'New status', value: 'RESOLVED' },

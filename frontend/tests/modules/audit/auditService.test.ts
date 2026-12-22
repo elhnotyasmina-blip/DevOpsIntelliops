@@ -236,26 +236,47 @@ describe('auditService.verifyIntegrity', () => {
 describe('New audit API contracts', () => {
   it.each(['Admin', 'admin@intelliops.local'])('sends search and role: %s', async (search) => {
     let query: Record<string, string> = {};
-    server.use(http.get('*/api/v1/audit/logs', ({ request }) => {
-      query = Object.fromEntries(new URL(request.url).searchParams);
-      return HttpResponse.json({ data: [record], meta: { per_page: 50, next_cursor: null, prev_cursor: null } });
-    }));
+    server.use(
+      http.get('*/api/v1/audit/logs', ({ request }) => {
+        query = Object.fromEntries(new URL(request.url).searchParams);
+        return HttpResponse.json({
+          data: [record],
+          meta: { per_page: 50, next_cursor: null, prev_cursor: null },
+        });
+      }),
+    );
     const result = await auditService.list({ search, actor_role: 'ADMIN', per_page: 50 });
     expect(query).toEqual({ search, actor_role: 'ADMIN', per_page: '50' });
     expect(result.data[0].actor).toEqual(record.actor);
   });
   it('uses the dedicated access logs endpoint with filters and cursor', async () => {
     let query: Record<string, string> = {};
-    const response = { data: [{ ...record, action: 'AUDIT_VIEWED' }], meta: { per_page: 10, next_cursor: null, prev_cursor: 'previous' } };
-    server.use(http.get('*/api/v1/audit/access-logs', ({ request }) => {
-      query = Object.fromEntries(new URL(request.url).searchParams);
-      return HttpResponse.json(response);
-    }));
-    expect(await auditService.listAccessLogs({ search: 'Admin', actor_role: 'ADMIN', cursor: 'next', per_page: 10 })).toEqual(response);
+    const response = {
+      data: [{ ...record, action: 'AUDIT_VIEWED' }],
+      meta: { per_page: 10, next_cursor: null, prev_cursor: 'previous' },
+    };
+    server.use(
+      http.get('*/api/v1/audit/access-logs', ({ request }) => {
+        query = Object.fromEntries(new URL(request.url).searchParams);
+        return HttpResponse.json(response);
+      }),
+    );
+    expect(
+      await auditService.listAccessLogs({
+        search: 'Admin',
+        actor_role: 'ADMIN',
+        cursor: 'next',
+        per_page: 10,
+      }),
+    ).toEqual(response);
     expect(query).toEqual({ search: 'Admin', actor_role: 'ADMIN', cursor: 'next', per_page: '10' });
   });
   it('propagates access logs authorization errors', async () => {
-    server.use(http.get('*/api/v1/audit/access-logs', () => HttpResponse.json({}, { status: 403 })));
-    await expect(auditService.listAccessLogs()).rejects.toMatchObject({ response: { status: 403 } });
+    server.use(
+      http.get('*/api/v1/audit/access-logs', () => HttpResponse.json({}, { status: 403 })),
+    );
+    await expect(auditService.listAccessLogs()).rejects.toMatchObject({
+      response: { status: 403 },
+    });
   });
 });

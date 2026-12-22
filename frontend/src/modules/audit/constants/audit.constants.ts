@@ -52,11 +52,7 @@ export const AUDIT_ACTION_GROUPS = [
   },
   {
     label: 'Sources & Integrations',
-    actions: [
-      'SOURCE_CREATED',
-      'SOURCE_UPDATED',
-      'SOURCE_DELETED',
-    ],
+    actions: ['SOURCE_CREATED', 'SOURCE_UPDATED', 'SOURCE_DELETED'],
   },
   {
     label: 'Incident Management',

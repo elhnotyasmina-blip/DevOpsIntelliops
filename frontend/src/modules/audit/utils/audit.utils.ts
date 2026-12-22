@@ -29,8 +29,7 @@ export function getAuditActorName(actor: AuditActor): string {
 
   switch (actor.type) {
     case 'USER':
-      return actor.email ||
-        (actor.id ? `User #${actor.id}` : 'Unauthenticated user');
+      return actor.email || (actor.id ? `User #${actor.id}` : 'Unauthenticated user');
 
     case 'AGENT':
       return actor.id ?? 'Unknown agent';
@@ -44,9 +43,7 @@ export function getAuditActorName(actor: AuditActor): string {
 }
 
 function getString(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim()
-    ? value
-    : undefined;
+  return typeof value === 'string' && value.trim() ? value : undefined;
 }
 
 function getSubjectLabel(log: AuditLog): string {
@@ -66,17 +63,13 @@ export function getAuditSummary(log: AuditLog): string {
 
   switch (action) {
     case 'USER_CREATED':
-      return email
-        ? `User invited: ${email}`
-        : 'New user invited';
+      return email ? `User invited: ${email}` : 'New user invited';
 
     case 'USER_LOGIN_SUCCEEDED':
       return 'Successful authentication';
 
     case 'USER_LOGIN_FAILED':
-      return email
-        ? `Failed login: ${email}`
-        : 'Authentication failed';
+      return email ? `Failed login: ${email}` : 'Authentication failed';
 
     case 'USER_LOGOUT':
       return 'Session ended';
@@ -88,17 +81,13 @@ export function getAuditSummary(log: AuditLog): string {
       return `Account updated · ${getSubjectLabel(log)}`;
 
     case 'SOURCE_CREATED':
-      return name
-        ? `Source added: ${name}`
-        : 'New source added';
+      return name ? `Source added: ${name}` : 'New source added';
 
     case 'SOURCE_UPDATED':
       return `Source configuration updated · ${getSubjectLabel(log)}`;
 
     case 'SOURCE_DELETED':
-      return name
-        ? `Source removed: ${name}`
-        : 'Source removed';
+      return name ? `Source removed: ${name}` : 'Source removed';
 
     case 'INCIDENT_STATUS_CHANGED': {
       const previousStatus = getString(details.previous_status);
@@ -139,15 +128,12 @@ export function getAuditSummary(log: AuditLog): string {
 
     case 'HTTP_REQUEST':
       return (
-        [details.method, details.path]
-          .filter((value) => typeof value === 'string')
-          .join(' ') || 'HTTP request recorded'
+        [details.method, details.path].filter((value) => typeof value === 'string').join(' ') ||
+        'HTTP request recorded'
       );
 
     default:
-      return getSubjectLabel(log) !== '—'
-        ? getSubjectLabel(log)
-        : formatAuditLabel(action);
+      return getSubjectLabel(log) !== '—' ? getSubjectLabel(log) : formatAuditLabel(action);
   }
 }
 
