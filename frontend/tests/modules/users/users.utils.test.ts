@@ -5,6 +5,7 @@ import {
   getErrorMessage,
   getFieldErrors,
   isInvitationExpired,
+  isValidEmail,
 } from '../../../src/modules/users/utils/users.utils';
 import { makeAxiosError } from '../../helpers/axios';
 
@@ -76,5 +77,57 @@ describe('formatDate', () => {
 
   it('shows a dash for an unreadable date instead of "Invalid Date"', () => {
     expect(formatDate('not a date')).toBe('—');
+  });
+});
+
+describe('isValidEmail', () => {
+  it.each([
+    'admin@intelliops.local',
+    'user@example.com',
+    'user+test@example.com',
+    'user@mail.example.com',
+    'USER@EXAMPLE.COM',
+    ' user@example.com ',
+  ])('accepts valid email: %s', (email) => {
+    expect(isValidEmail(email)).toBe(true);
+  });
+
+  it.each([
+    '',
+    '   ',
+    'userexample.com',
+    '@example.com',
+    'user@',
+    'user@example',
+    'user@@example.com',
+    'user@domain@example.com',
+    'user@.com',
+    'user@example.',
+    'user name@example.com',
+    'user@exam ple.com',
+    'user\tname@example.com',
+    'user\nname@example.com',
+  ])('rejects invalid email: %j', (email) => {
+    expect(isValidEmail(email)).toBe(false);
+  });
+
+  // Régression : entrées longues et malformées,
+  // susceptibles de provoquer un backtracking coûteux.
+  describe('long malformed inputs', () => {
+    it('rejects a long input without an at sign', () => {
+      expect(isValidEmail('a'.repeat(100_000))).toBe(false);
+    });
+
+    it('rejects a long domain without a dot', () => {
+      expect(isValidEmail(`user@${'a'.repeat(100_000)}`)).toBe(false);
+    });
+
+    it('rejects a long input with multiple at signs', () => {
+      expect(isValidEmail(`${'a@'.repeat(50_000)}example.com`)).toBe(false);
+    });
+
+    it('rejects a long domain ending with a dot', () => {
+      expect(isValidEmail(`user@${'a'.repeat(100_000)}.`)).toBe(false);
+    });
   });
 });

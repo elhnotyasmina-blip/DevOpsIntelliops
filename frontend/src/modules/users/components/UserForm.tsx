@@ -6,7 +6,7 @@ import Input from '../../../components/ui/Input';
 import { userService } from '../services/userService';
 import { ROLES } from '../types/user.types';
 import type { ManagedUser, Role } from '../types/user.types';
-import { getErrorMessage, getFieldErrors } from '../utils/users.utils';
+import { getErrorMessage, getFieldErrors, isValidEmail } from '../utils/users.utils';
 import { Modal } from './Modal';
 
 interface UserFormProps {
@@ -17,8 +17,6 @@ interface UserFormProps {
 }
 
 type FieldErrors = Partial<Record<'name' | 'email' | 'role', string>>;
-
-const EMAIL_REGEX = /^\S+@[^\s@]+\.[^\s@]+$/;
 
 function UserForm({ mode, user, onClose, onSaved }: UserFormProps) {
   const isInvite = mode === 'invite';
@@ -38,7 +36,7 @@ function UserForm({ mode, user, onClose, onSaved }: UserFormProps) {
     // Validation côté client (le backend revalide de toute façon)
     const errors: FieldErrors = {};
     if (!name.trim()) errors.name = 'Full name is required.';
-    if (!EMAIL_REGEX.test(email.trim())) errors.email = 'Enter a valid email address.';
+    if (!isValidEmail(email)) errors.email = 'Enter a valid email address.';
     if (isInvite && !role) errors.role = 'Select a role.';
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) return;

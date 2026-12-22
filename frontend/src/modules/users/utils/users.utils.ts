@@ -52,3 +52,24 @@ export function getFieldErrors(error: unknown): Record<string, string> {
   }
   return {};
 }
+
+/**
+ * Validation syntaxique simple d'une adresse email,
+ * sans expression régulière à backtracking coûteux.
+ */
+export function isValidEmail(email: string): boolean {
+  const value = email.trim();
+
+  if (/\s/.test(value)) return false;
+
+  const atIndex = value.indexOf('@');
+
+  if (atIndex <= 0 || atIndex !== value.lastIndexOf('@')) {
+    return false;
+  }
+
+  const domain = value.slice(atIndex + 1);
+  const dotIndex = domain.lastIndexOf('.');
+
+  return dotIndex > 0 && dotIndex < domain.length - 1;
+}

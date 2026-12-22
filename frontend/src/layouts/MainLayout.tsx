@@ -74,7 +74,7 @@ function MainLayout() {
   return (
     <div className={`main-layout ${isCollapsed ? 'main-layout--collapsed' : ''}`}>
       <Sidebar
-        role={null}
+        role={user.role ?? null}
         userName={user.name}
         userTitle={user.email}
         badges={badges}

@@ -21,12 +21,15 @@ export function Modal({ title, onClose, children, footer }: ModalProps) {
   }, [onClose]);
 
   return (
-    <div
-      className="users-overlay"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
+    <div className="users-overlay">
+      <button
+        type="button"
+        className="users-modal-backdrop"
+        aria-label="Close dialog"
+        tabIndex={-1}
+        onMouseDown={onClose}
+      />
+
       <div className="users-modal" role="dialog" aria-modal="true" aria-label={title}>
         <h2>{title}</h2>
         {children}
