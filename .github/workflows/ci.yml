@@ -41,6 +41,7 @@ jobs:
       agents: ${{ steps.plan.outputs.agents }}
       postgres: ${{ steps.plan.outputs.postgres }}
       edge: ${{ steps.plan.outputs.edge }}
+      zap: ${{ steps.plan.outputs.zap }}
       audit_backend: ${{ steps.plan.outputs.audit_backend }}
       audit_frontend: ${{ steps.plan.outputs.audit_frontend }}
       audit_agents: ${{ steps.plan.outputs.audit_agents }}
@@ -72,7 +73,7 @@ jobs:
 
           echo "ref=$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
-          KEYS="backend backend_test frontend agents postgres edge audit_backend audit_frontend audit_agents compose shell database api iac"
+          KEYS="backend backend_test frontend agents postgres edge zap audit_backend audit_frontend audit_agents compose shell database api iac"
 
           if [ "$SONAR_ONLY" = "true" ]; then
             for KEY in $KEYS; do
@@ -200,6 +201,7 @@ jobs:
       run_api: ${{ needs.prepare.outputs.api == 'true' }}
       run_iac: ${{ needs.prepare.outputs.iac == 'true' }}
       run_edge: ${{ needs.prepare.outputs.edge == 'true' }}
+      run_zap: ${{ needs.prepare.outputs.zap == 'true' }}
 
   gitleaks:
     needs: prepare

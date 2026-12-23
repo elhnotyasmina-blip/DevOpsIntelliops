@@ -29,6 +29,8 @@ emit postgres '^(infra/postgres/|scripts/test-sauvegarde\.sh$|ci/postgres\.yml$|
 
 emit edge '^(infra/edge/|scripts/test-edge\.sh$|scripts/test-edge/|scripts/edge-certificat\.sh$|frontend/docker/nginx\.conf$|docker-compose\.yml$|docker-compose\.prod\.yml$|ci/infra\.yml$|\.github/)'
 
+emit zap '^(frontend/|infra/edge/|infra/zap/|scripts/test-zap\.sh$|scripts/test-zap/|scripts/test-edge/|scripts/edge-certificat\.sh$|docker-compose\.yml$|docker-compose\.prod\.yml$|ci/infra\.yml$|\.github/)'
+
 emit audit_backend '^(backend/composer\.lock$|ci/backend\.yml$|\.github/)'
 
 emit audit_frontend '^(frontend/package-lock\.json$|ci/frontend\.yml$|\.github/)'

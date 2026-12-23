@@ -24,6 +24,10 @@ on:
       run_edge:
         required: true
         type: boolean
+      run_zap:
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -202,6 +206,32 @@ jobs:
 
       - name: HTTPS gateway tests
         run: sh scripts/test-edge.sh
+
+  # DAST: ZAP baseline on the real frontend behind the real HTTPS gateway (rules: infra/zap/regles.conf)
+  test-zap:
+    if: inputs.run_zap
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: OWASP ZAP baseline
+        run: sh scripts/test-zap.sh
+
+      - name: Upload ZAP reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: zap-reports
+          path: reports/zap/
+          retention-days: 7
+          if-no-files-found: warn
 
   lint-api:
     if: inputs.run_api

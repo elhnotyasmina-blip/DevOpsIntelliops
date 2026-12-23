@@ -34,6 +34,7 @@ jobs:
       agents: ${{ steps.plan.outputs.agents }}
       postgres: ${{ steps.plan.outputs.postgres }}
       edge: ${{ steps.plan.outputs.edge }}
+      zap: ${{ steps.plan.outputs.zap }}
       audit_backend: ${{ steps.plan.outputs.audit_backend }}
       audit_frontend: ${{ steps.plan.outputs.audit_frontend }}
       audit_agents: ${{ steps.plan.outputs.audit_agents }}
@@ -235,6 +236,7 @@ jobs:
       run_api: ${{ needs.prepare.outputs.api == 'true' }}
       run_iac: ${{ needs.prepare.outputs.iac == 'true' }}
       run_edge: ${{ needs.prepare.outputs.edge == 'true' }}
+      run_zap: ${{ needs.prepare.outputs.zap == 'true' }}
 
   sonar-mr:
     needs: [prepare, backend, frontend, agents]

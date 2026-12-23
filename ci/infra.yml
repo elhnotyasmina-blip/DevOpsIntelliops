@@ -147,6 +147,62 @@ test-edge:
       when: never
     - changes: *edge-changes
 
+# DAST : OWASP ZAP (baseline, sans attaque) sur le vrai frontend derriere le vrai portier HTTPS.
+# Regles : infra/zap/regles.conf (FAIL bloque). Aussi chaque semaine (pipeline programme).
+.zap:
+  stage: test
+  needs: []
+  image: $DOCKER_CLI_IMAGE
+  services:
+    - $DOCKER_DIND_IMAGE      # joignable sous le nom "docker"
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  timeout: 30 minutes
+  script:
+    - sh scripts/test-zap.sh
+  artifacts:
+    when: always
+    paths: [reports/zap/]
+    expire_in: 1 week
+
+test-zap:
+  extends: .zap
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: *feature-push
+      changes:
+        paths: &zap-changes
+          - frontend/**/*
+          - infra/edge/**/*
+          - infra/zap/**/*
+          - scripts/test-zap.sh
+          - scripts/test-zap/**/*
+          - scripts/test-edge/**/*
+          - scripts/edge-certificat.sh
+          - docker-compose.yml
+          - docker-compose.prod.yml
+          - ci/infra.yml
+        compare_to: refs/heads/dev
+    - if: *feature-push
+      when: never
+    - changes: *zap-changes
+
+# Sites deployes, chaque semaine : eteints tant que leur adresse n'est pas renseignee
+# (variables CI ZAP_STAGING_URL, ZAP_PROD_URL). Jamais de scan actif en production.
+zap-staging:
+  extends: .zap
+  variables:
+    ZAP_URL: $ZAP_STAGING_URL
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $ZAP_STAGING_URL
+
+zap-prod:
+  extends: .zap
+  variables:
+    ZAP_URL: $ZAP_PROD_URL
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $ZAP_PROD_URL
+
 # Entree des webhooks : nginx et agent 1 reels. Une erreur ici ouvrirait les agents a Internet.
 # Image des agents : reprend le cache de test-agents (lecture seule), sans tout reconstruire.
 test-webhooks:

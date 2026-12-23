@@ -1,0 +1,19 @@
+# Banc de ZAP (scripts/test-zap.sh), ajoute apres scripts/test-edge/compose.yml : meme portier HTTPS,
+# mais le VRAI frontend (image de production) a la place du nginx de test. Projet, reseau et volumes
+# a part : test-edge et test-zap peuvent tourner sur le meme Docker sans se gener.
+services:
+  frontend:
+    image: ${ZAP_FRONTEND_IMAGE:?image du frontend}
+    build: !reset null
+    pull_policy: never
+    volumes: !reset []
+
+networks:
+  edge:
+    name: intelliops-test-zap
+
+volumes:
+  test-config: { external: true, name: intelliops-test-zap-config }
+  test-secrets: { external: true, name: intelliops-test-zap-secrets }
+  test-frontend: { external: true, name: intelliops-test-zap-frontend }
+  test-echo: { external: true, name: intelliops-test-zap-echo }
