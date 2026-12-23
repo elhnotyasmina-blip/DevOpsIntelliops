@@ -145,6 +145,25 @@ fin, dans une merge request relue. Ne jamais remettre un job en non bloquant.
 | Composer | `backend/composer.json`, `config.audit.ignore` (la raison et la date dans le texte) |
 | pip-audit | `agents/audit-exceptions.txt` (`ID DATE_DE_FIN RAISON` : elle s'arrete seule) |
 
+### Scan DAST (OWASP ZAP)
+
+`make test-zap` lance le vrai frontend derriere le vrai portier HTTPS (Traefik), puis
+OWASP ZAP en mode *baseline* : il lit les pages et les en-tetes, sans attaque.
+Rapports dans `reports/zap/` (HTML, JSON, Markdown).
+
+| Quand | Ou |
+|---|---|
+| Modification du frontend, du portier ou de ZAP | Job `test-zap` (GitLab et GitHub) |
+| Chaque semaine | `test-zap`, plus `zap-staging` / `zap-prod` si `ZAP_STAGING_URL` / `ZAP_PROD_URL` sont definies (HTTPS obligatoire) |
+
+Les regles sont dans `infra/zap/regles.conf`, une par ligne, separees par des tabulations :
+`ID<TAB>FAIL|WARN|IGNORE<TAB>(raison)`. `FAIL` bloque le pipeline, `WARN` est affiche dans
+le rapport, `IGNORE` est masque. Toute regle `IGNORE` doit avoir une raison.
+
+Un job ZAP rouge : ouvrir `zap.html` de l'artefact, corriger l'en-tete en cause
+(souvent `frontend/docker/nginx.conf`), puis relancer `make test-zap`. Une politique CSP
+modifiee doit etre verifiee dans un vrai navigateur (console sans erreur).
+
 ## Documentation et contrat API
 
 Le projet IntelliOps adopte une approche **Contract-first** avec OpenAPI 3.1 et Swagger UI.
