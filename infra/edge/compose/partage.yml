@@ -9,6 +9,7 @@ x-hors-vm: &hors-vm
 
 services:
   agents-api: *hors-vm
+  agents-index: *hors-vm
   agents-worker: *hors-vm
   alertmanager: *hors-vm
   backend: *hors-vm
