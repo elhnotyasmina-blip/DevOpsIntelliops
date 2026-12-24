@@ -148,6 +148,9 @@ def test_le_modele_par_defaut_est_supporte() -> None:
     prefixes(MODELE_PAR_DEFAUT)  # lève ModeleNonSupporte sinon
 
 
+# Le Dockerfile est exclu de l'image (.dockerignore) : ce test tourne sur le poste et dans le
+# conteneur de développement (code monté), pas dans l'image de test de la CI.
+@pytest.mark.skipif(not DOCKERFILE.exists(), reason="Dockerfile absent (exclu de l'image)")
 def test_le_dockerfile_precharge_les_memes_modeles() -> None:
     """Hors ligne en production : un modèle non préchargé ferait échouer l'indexation."""
     contenu = DOCKERFILE.read_text(encoding="utf-8")
