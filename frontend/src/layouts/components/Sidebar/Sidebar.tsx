@@ -49,9 +49,12 @@ function Sidebar({
 
   return (
     <>
-      <div
+      <button
+        type="button"
         className={`sidebar-overlay ${isOpen ? 'sidebar-overlay--visible' : ''}`}
         onClick={onClose}
+        aria-label="Close sidebar"
+        disabled={!isOpen}
       />
 
       <aside

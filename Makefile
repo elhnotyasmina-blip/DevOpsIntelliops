@@ -92,6 +92,9 @@ test-monitoring: ## Regles d'alerte, configuration Prometheus / Alertmanager, ta
 test-edge: ## Portier HTTPS (Traefik reel) : redirection, HSTS, TLS, vraie adresse, staging reserve
 	sh scripts/test-edge.sh
 
+test-zap: ## DAST : OWASP ZAP (baseline) sur le vrai frontend derriere le portier HTTPS
+	sh scripts/test-zap.sh
+
 test-sauvegarde: ## Sauvegardes PostgreSQL (pgBackRest reel) : restauration, derniere minute, sinistre, sabotages
 	sh scripts/test-sauvegarde.sh
 
@@ -134,4 +137,4 @@ clean: ## Supprime conteneurs ET volumes (donnees perdues)
 	$(COMPOSE) down -v
 
 .PHONY: help init key build up up-llm down ps logs db-init migrate audit-verify backend-shell backend-install \
-	agents-lock webhook-secret webhooks webhooks-dev-secrets webhooks-check webhooks-stop test-webhooks test-edge test-sauvegarde prod-webhooks prod-webhooks-stop test test-backend test-frontend test-agents test-db test-monitoring scan prod prod-migrate prod-down clean
+	agents-lock webhook-secret webhooks webhooks-dev-secrets webhooks-check webhooks-stop test-webhooks test-edge test-zap test-sauvegarde prod-webhooks prod-webhooks-stop test test-backend test-frontend test-agents test-db test-monitoring scan prod prod-migrate prod-down clean

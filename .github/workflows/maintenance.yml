@@ -155,3 +155,57 @@ jobs:
       run_api: false
       run_iac: true
       run_edge: false
+      run_zap: true
+
+  # ZAP baseline (passive, no attack) on deployed sites: off until their address is set
+  # (repository variables ZAP_STAGING_URL, ZAP_PROD_URL). Never an active scan in production.
+  zap-deployed:
+    if: >-
+      github.ref == 'refs/heads/dev' &&
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_dispatch' &&
+        github.workflow_ref == format('{0}/.github/workflows/maintenance.yml@{1}', github.repository, github.ref)))
+    name: Weekly ZAP - ${{ matrix.site }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    strategy:
+      fail-fast: false
+      matrix:
+        site: [staging, prod]
+
+    steps:
+      - name: Site address
+        id: site
+        env:
+          STAGING_URL: ${{ vars.ZAP_STAGING_URL }}
+          PROD_URL: ${{ vars.ZAP_PROD_URL }}
+          SITE: ${{ matrix.site }}
+        run: |
+          if [ "$SITE" = staging ]; then URL=$STAGING_URL; else URL=$PROD_URL; fi
+          if [ -z "$URL" ]; then
+            echo "No address for $SITE: scan skipped"
+          fi
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout source
+        if: steps.site.outputs.url != ''
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: OWASP ZAP baseline
+        if: steps.site.outputs.url != ''
+        env:
+          ZAP_URL: ${{ steps.site.outputs.url }}
+        run: sh scripts/test-zap.sh
+
+      - name: Upload ZAP reports
+        if: always() && steps.site.outputs.url != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: zap-${{ matrix.site }}
+          path: reports/zap/
+          retention-days: 7
+          if-no-files-found: warn

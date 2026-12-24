@@ -18,7 +18,7 @@ import ActivateAccountPage from '../modules/auth/pages/ActivateAccountPage';
 //import RunbooksPage from '../modules/runbooks/pages/RunbooksPage';
 //import NotificationsPage from '../modules/notifications/pages/NotificationsPage';
 //import IntegrationsPage from '../modules/integrations/pages/IntegrationsPage';
-//import AuditLogsPage from '../modules/audit/pages/AuditLogsPage';
+import AuditLogsPage from '../modules/audit/pages/AuditLogsPage';
 //import SettingsPage from '../modules/settings/pages/SettingsPage';
 //import ProfilePage from '../modules/profile/pages/ProfilePage';
 
@@ -43,6 +43,7 @@ function AppRouter() {
           <Route path="approvals" element={<ApprovalsPage />} />
           <Route element={<AdminRoute />}>
             <Route path="users" element={<UsersPage />} />
+            <Route path="audit" element={<AuditLogsPage />} />
           </Route>
           {/* URL inconnue sous /app */}
           <Route path="*" element={<Navigate to="/app/dashboard" replace />} />

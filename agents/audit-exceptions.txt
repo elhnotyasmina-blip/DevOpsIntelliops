@@ -1,0 +1,5 @@
+# Exceptions de pip-audit (lues par audit-agents, GitLab CI et GitHub Actions).
+# Une ligne par faille sans version corrigee : ID DATE_DE_FIN RAISON
+# Apres la date de fin, l'audit echoue de nouveau : mettre a jour le paquet ou renouveler l'exception
+# dans une merge request relue. Voir README.md, "Une faille bloque le pipeline : que faire ?".
+CVE-2026-137940 2027-01-31 Pillow ImageMath, sans version corrigee. Pillow n'arrive qu'avec FastEmbed, qui ne traite que du texte ici

@@ -29,11 +29,13 @@ emit postgres '^(infra/postgres/|scripts/test-sauvegarde\.sh$|ci/postgres\.yml$|
 
 emit edge '^(infra/edge/|scripts/test-edge\.sh$|scripts/test-edge/|scripts/edge-certificat\.sh$|frontend/docker/nginx\.conf$|docker-compose\.yml$|docker-compose\.prod\.yml$|ci/infra\.yml$|\.github/)'
 
+emit zap '^(frontend/|infra/edge/|infra/zap/|scripts/test-zap\.sh$|scripts/test-zap/|scripts/test-edge/|scripts/edge-certificat\.sh$|docker-compose\.yml$|docker-compose\.prod\.yml$|ci/infra\.yml$|\.github/)'
+
 emit audit_backend '^(backend/composer\.lock$|ci/backend\.yml$|\.github/)'
 
 emit audit_frontend '^(frontend/package-lock\.json$|ci/frontend\.yml$|\.github/)'
 
-emit audit_agents '^(agents/requirements\.lock$|ci/agents\.yml$|\.github/)'
+emit audit_agents '^(agents/requirements\.lock$|agents/audit-exceptions\.txt$|ci/agents\.yml$|\.github/)'
 
 emit compose '^(docker-compose[^/]*\.yml$|\.env\.example$|ci/infra\.yml$|\.github/|infra/webhooks/|scripts/(test-webhooks\.sh|send_webhook\.py|check_webhooks\.py)$|scripts/samples/webhooks/|agents/app/(security|api)/|monitoring/compose/)'
 
