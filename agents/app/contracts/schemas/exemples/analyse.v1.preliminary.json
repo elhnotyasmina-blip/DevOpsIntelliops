@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "incident_id": "6a1f0c2e-5b7d-4e8a-9c3f-1d2e3f4a5b6c",
   "version": 1,
   "created_at": "2026-11-20T10:15:05Z",
@@ -16,11 +16,14 @@
     "last_seen": "2026-11-20T10:15:00Z"
   },
   "criticality": "HIGH",
-  "source_severity": "MEDIUM",
-  "criticality_reasons": [{"factor": "critical_component", "effect": 1}],
+  "source_severity": "LOW",
+  "criticality_reasons": [
+    {"factor": "production", "effect": 1},
+    {"factor": "composant_critique", "effect": 1}
+  ],
   "analysis_status": "PRELIMINARY",
   "method": "RULE",
-  "confidence": null,
+  "confidence": 0.6,
   "changes_from_previous": null,
   "summary": "Le job unit-tests du pipeline backend a échoué (exit code 1).",
   "probable_cause": "Un test unitaire échoue.",
@@ -32,5 +35,6 @@
     "justification": "Lire les logs du job pour trouver le test en échec.",
     "risk": "LOW",
     "requires_approval": false
-  }
+  },
+  "rag_status": "NOT_CONSULTED"
 }

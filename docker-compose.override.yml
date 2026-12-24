@@ -94,6 +94,16 @@ services:
       target: development
     volumes: *agents-dev-volumes
 
+  agents-index:
+    build:
+      target: development
+    environment:
+      FASTEMBED_CACHE_PATH: /models   # modeles gardes entre deux demarrages
+    volumes:
+      - ./agents/app:/app/app
+      - ./agents/knowledge:/app/knowledge
+      - agents_models:/models
+
   postgres:
     ports: ["127.0.0.1:${POSTGRES_PORT:-5432}:5432"]
     environment:
@@ -186,6 +196,7 @@ services:
 volumes:
   backend_vendor:
   frontend_node_modules:
+  agents_models:
 
 secrets:
   # Dev seulement : valeur connue de tous, comme les autres secrets "dev-only-*"

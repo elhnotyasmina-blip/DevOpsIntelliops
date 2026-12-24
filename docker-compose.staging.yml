@@ -90,6 +90,9 @@ services:
   agents-worker:
     depends_on: *apres-verif
     environment: *smtp-staging
+  # N'envoie aucun email, mais recoit la configuration commune des agents : jamais le vrai serveur
+  agents-index:
+    environment: *smtp-staging
 
   # Boite de test : garde les 500 derniers emails, en memoire, sans jamais les relayer.
   # Lecture : http://127.0.0.1:8025 sur la VM (tunnel SSH ou VPN), avec le mot de passe de

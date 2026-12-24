@@ -6,6 +6,9 @@
 # Conventions communes aux Dockerfiles du projet : voir README.md (racine)
 # =============================================================================
 
+# Modele d'embeddings du RAG (sens). Meme valeur que rag_embedding_model (app/config.py).
+ARG RAG_EMBEDDING_MODEL=Qwen/Qwen3-Embedding-0.6B-Q
+
 # ============================================================ base (commun)
 FROM python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS base
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -45,12 +48,13 @@ CMD ["sh", "-c", "ruff check app tests && mypy app && pytest --cov-report=xml:/r
 # ============================================================ build (interne)
 # Prepare tout ce que la production recopie : rien d'autre n'en sortira.
 FROM dependencies AS build
-# Modele d'embeddings du RAG telecharge ici, une fois pour toutes
-# (en production : systeme de fichiers en lecture seule, pas d'acces internet requis).
+# Modeles du RAG telecharges ici, une fois pour toutes
+# (en production : systeme de fichiers en lecture seule, pas d'acces internet requis) :
+# le modele de sens (RAG_EMBEDDING_MODEL) ET celui des mots exacts (Qdrant/bm25).
 # Changer de modele = reconstruire l'image avec --build-arg RAG_EMBEDDING_MODEL=...
-ARG RAG_EMBEDDING_MODEL=BAAI/bge-small-en-v1.5
+ARG RAG_EMBEDDING_MODEL
 ENV FASTEMBED_CACHE_PATH=/opt/models
-RUN python -c "import sys; from fastembed import TextEmbedding; TextEmbedding(model_name=sys.argv[1])" "$RAG_EMBEDDING_MODEL"
+RUN python -c "import sys; from fastembed import SparseTextEmbedding, TextEmbedding; TextEmbedding(model_name=sys.argv[1]); SparseTextEmbedding(model_name='Qdrant/bm25')" "$RAG_EMBEDDING_MODEL"
 COPY app ./app
 COPY knowledge ./knowledge
 # Bytecode precompile (le conteneur de prod ne peut pas l'ecrire) ;
@@ -75,9 +79,12 @@ COPY --from=build /opt/venv /opt/venv
 COPY --from=build /opt/models /opt/models
 COPY --from=build /app/app ./app
 COPY --from=build /app/knowledge ./knowledge
-# Le modele est deja dans l'image : interdiction de le retelecharger
+# Les modeles sont deja dans l'image : interdiction de les retelecharger.
+# RAG_EMBEDDING_MODEL par defaut = celui de l'image (une autre valeur echouerait hors ligne).
+ARG RAG_EMBEDDING_MODEL
 ENV FASTEMBED_CACHE_PATH=/opt/models \
-    HF_HUB_OFFLINE=1
+    HF_HUB_OFFLINE=1 \
+    RAG_EMBEDDING_MODEL=${RAG_EMBEDDING_MODEL}
 USER app
 HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \
     CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health').status==200 else 1)"

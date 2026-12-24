@@ -16,6 +16,7 @@ services:
   backend-scheduler: *hors-vm
   agents-api: *hors-vm
   agents-worker: *hors-vm
+  agents-index: *hors-vm
   keycloak: *hors-vm
   keycloak-db: *hors-vm
   postgres: *hors-vm

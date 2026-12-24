@@ -32,4 +32,5 @@ class EtatAgent2(TypedDict):
     type_incident: NotRequired[IncidentType]  # type d'incident
     classification: NotRequired[ResultatClassification | None]  # classification (None : inconnu)
     route: NotRequired[Route]  # classification (routage)
-    analyse: NotRequired[Analyse]  # analyse
+    analyse: NotRequired[Analyse]  # analyse par la règle (v1)
+    analyse_llm: NotRequired[Analyse]  # analyse par le LLM (v1, ou v2 après une préliminaire)

@@ -1,9 +1,10 @@
 """Fixtures partagées par les tests du sous-graphe de l'Agent 2."""
 
-from datetime import date
+from datetime import UTC, datetime
 
 import pytest
 
+from app.actions.chargement import charger_actions
 from app.agents.analysis.classification.chargement import charger_classification
 from app.agents.analysis.contexte import ContexteAgent2
 from app.agents.analysis.correlation import DepotIncidentsMemoire
@@ -52,14 +53,15 @@ def voisins(catalogue: Catalogue) -> dict[str, set[str]]:
 
 @pytest.fixture
 def contexte(catalogue: Catalogue, voisins: dict[str, set[str]]) -> ContexteAgent2:
-    """Les vraies règles et le vrai catalogue, des mémoires vides, une date fixe."""
+    """Les vraies règles et le vrai catalogue, des mémoires vides, une horloge fixe."""
     return ContexteAgent2(
         regles=charger_regles(),
         deja_vus=DepotIdempotenceMemoire(),
-        aujourd_hui=date(2026, 12, 2),
         incidents=DepotIncidentsMemoire(),
         voisins=voisins,
         critiques=frozenset(c.id for c in catalogue.components if c.critical),
         composants={c.id: c for c in catalogue.components},
         classification=charger_classification(),
+        actions=charger_actions(),
+        horloge=lambda: datetime(2026, 12, 2, 9, 0, tzinfo=UTC),
     )

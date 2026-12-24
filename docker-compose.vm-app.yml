@@ -42,6 +42,9 @@ services:
     depends_on:
       postgres: !reset null
       qdrant: !reset null
+  agents-index:
+    depends_on:
+      qdrant: !reset null
 
   # Keycloak et sa base : provisoire sur vm-app, a confirmer par l'equipe.
   # frontend : seul port public (en attendant Traefik et le TLS), defini dans docker-compose.prod.yml.

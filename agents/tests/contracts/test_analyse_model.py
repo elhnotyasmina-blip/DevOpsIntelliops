@@ -19,6 +19,7 @@ DEUX_EVENEMENTS = [
     "3f6c2b1e-8d4a-4c3b-9f1e-2a7d5c9b0e14",
     "7b2e4d6f-1a3c-4e5b-8d7f-9c0a1b2c3d4e",
 ]
+SOURCE_RAG = {"document": "conteneur_oom", "document_version": 1, "section": "Checks", "score": 0.8}
 
 
 def test_analyse_preliminaire_valide(analyse_valide: dict[str, Any]) -> None:
@@ -40,6 +41,7 @@ def test_analyse_finale_llm_valide(analyse_valide: dict[str, Any]) -> None:
             "llm_meta": LLM_META,
             "recommended_action": ACTION_SENSIBLE,
             "human_review_required": False,
+            "rag_status": "NOT_USED",
             "changes_from_previous": ["ACTION", "APPROVAL"],
         }
     )
@@ -57,6 +59,7 @@ def test_analyse_degradee_garde_la_trace_du_llm(analyse_valide: dict[str, Any]) 
             "human_review_required": True,
             "llm_meta": LLM_META | {"attempts": 2, "failure_cause": "timeout"},
             "changes_from_previous": [],
+            "rag_status": "UNAVAILABLE",
         }
     )
 
@@ -147,6 +150,13 @@ def test_champ_inconnu_refuse(analyse_valide: dict[str, Any]) -> None:
         ({"version": 2, "analysis_status": "COMPLETE"}, "changes_from_previous est obligatoire"),
         # Événements
         ({"event_ids": DEUX_EVENEMENTS}, "plus d'event_ids que d'événements"),
+        # Documentation (RAG)
+        ({"rag_status": "USED"}, "USED si et seulement si rag_sources"),
+        (
+            {"rag_sources": [SOURCE_RAG]},
+            "USED si et seulement si rag_sources",
+        ),
+        ({"rag_status": "NONE_RELEVANT"}, "NOT_CONSULTED si et seulement si aucun LLM"),
     ],
 )
 def test_analyse_incoherente_refusee(

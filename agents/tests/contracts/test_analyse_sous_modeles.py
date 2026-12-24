@@ -84,10 +84,37 @@ def test_action_risquee_avec_approbation_valide() -> None:
     assert RecommendedAction.model_validate(donnees).requires_approval is True
 
 
-@pytest.mark.parametrize("score", [-0.1, 1.1])
-def test_score_rag_entre_0_et_1(score: float) -> None:
+SOURCE_RAG = {
+    "document": "conteneur_oom",
+    "document_version": 2,
+    "section": "Checks",
+    "score": 0.64,
+}
+
+
+def test_source_rag_valide() -> None:
+    source = RagSource.model_validate(SOURCE_RAG)
+    assert (source.document, source.document_version, source.section) == (
+        "conteneur_oom",
+        2,
+        "Checks",
+    )
+
+
+@pytest.mark.parametrize(
+    "champ, valeur",
+    [
+        ("score", -0.1),
+        ("score", 1.1),
+        ("document", "runbooks/pipeline.md"),  # un identifiant de fiche, pas un chemin
+        ("document", "conteneur_oom v2 · Checks"),  # plus de libellé collé
+        ("document_version", 0),
+        ("section", " "),
+    ],
+)
+def test_source_rag_invalide(champ: str, valeur: object) -> None:
     with pytest.raises(ValidationError):
-        RagSource.model_validate({"document": "runbooks/pipeline.md", "score": score})
+        RagSource.model_validate(SOURCE_RAG | {champ: valeur})
 
 
 def test_llm_au_moins_une_tentative() -> None:

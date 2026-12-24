@@ -51,3 +51,21 @@ actions:
     effect: WRITE
     risk: HIGH
     incident_types: [BACKEND, FRONTEND, INFRASTRUCTURE, AI]
+
+  # Conteneur en boucle (manque de mémoire) : remédiations de la documentation officielle
+  # Docker (Resource constraints, docker container update) et Kubernetes (Assign Memory Resources)
+  - id: get_container_state
+    description: >-
+      Lire l'état d'un conteneur : tué par manque de mémoire (OOMKilled), dernier code de
+      sortie, nombre de redémarrages et limite mémoire configurée.
+    effect: READ
+    risk: LOW
+    incident_types: [BACKEND, FRONTEND, INFRASTRUCTURE, AI]
+
+  - id: update_memory_limit
+    description: >-
+      Augmenter la limite mémoire d'un conteneur (conteneur tué par manque de mémoire alors que
+      l'application se comporte normalement, sans fuite mémoire).
+    effect: WRITE
+    risk: HIGH
+    incident_types: [BACKEND, FRONTEND, INFRASTRUCTURE, AI]

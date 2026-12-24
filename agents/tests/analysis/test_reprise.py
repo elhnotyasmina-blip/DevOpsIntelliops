@@ -15,7 +15,7 @@ from app.agents.analysis.filtrage.moteur import ResultatFiltrage
 from app.agents.analysis.graphe import construire_graphe
 from app.agents.analysis.serialisation import creer_serialiseur
 from app.catalogue.models import IncidentType
-from app.contracts.analyse import Criticality, CriticalityReason
+from app.contracts.analyse import Analyse, AnalysisStatus, Criticality, CriticalityReason
 from app.contracts.event import Event
 
 
@@ -48,6 +48,8 @@ def test_etat_relu_avec_ses_types(evenement: Event, contexte: ContexteAgent2) ->
     assert etat["type_incident"] is IncidentType.PIPELINE
     assert isinstance(etat["classification"], ResultatClassification)
     assert etat["route"] is Route.REGLE
+    assert isinstance(etat["analyse"], Analyse)
+    assert etat["analyse"].analysis_status is AnalysisStatus.COMPLETE
 
 
 def test_reprise_apres_panne_sans_rejouer_l_idempotence(

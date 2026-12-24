@@ -212,6 +212,14 @@ services:
       resources:
         limits: { cpus: "1.0", memory: 1g }
 
+  # Indexation du RAG au demarrage, puis s'arrete : pas de *hardening (son restart relancerait
+  # l'indexation en boucle). Limite memoire et read_only : apres mesure avec le vrai modele.
+  agents-index:
+    <<: *dossier
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      <<: *agents-prod-env
+
   # Image d'IntelliOps : l'officielle + pgBackRest (infra/postgres/Dockerfile)
   postgres:
     <<: *dossier

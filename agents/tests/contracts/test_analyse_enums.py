@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.contracts.analyse import AnalysisStatus, Change, Criticality, Method
+from app.contracts.analyse import AnalysisStatus, Change, Criticality, Method, RagStatus
 
 
 def test_criticites_autorisees() -> None:
@@ -37,3 +37,15 @@ def test_changements_autorises() -> None:
 def test_info_n_est_pas_une_criticite() -> None:
     with pytest.raises(ValueError):
         Criticality("INFO")
+
+
+def test_statuts_documentation_autorises() -> None:
+    """Valeurs transmises au backend : des codes, jamais des phrases."""
+    assert {s.value for s in RagStatus} == {
+        "USED",
+        "NOT_USED",
+        "NONE_RELEVANT",
+        "UNAVAILABLE",
+        "DISABLED",
+        "NOT_CONSULTED",
+    }
