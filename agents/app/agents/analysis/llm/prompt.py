@@ -73,7 +73,7 @@ def message_utilisateur(dossier: Dossier) -> HumanMessage:
         f"criticité : {dossier.criticite} (raisons : {raisons})",
         f"environnement : {dossier.environnement}",
         f"source : {dossier.source}",
-        f"composant : {dossier.composant}",
+        f"composant : {escape(dossier.composant, quote=False)}",
         f"occurrences : {dossier.occurrences}, du {dossier.premier_evenement.isoformat()}"
         f" au {dossier.dernier_evenement.isoformat()}",
         f"message : {escape(dossier.message, quote=False)}",
