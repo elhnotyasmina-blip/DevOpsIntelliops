@@ -2,6 +2,7 @@
 
 - **Statut** : accepté ; à transmettre au backend et à l'Agent 3 (voir plus bas)
 - **Date** : 30 novembre 2026
+- **Mise à jour** : 21 décembre 2026 (contrat 1.1 : `rag_status`, `unverified_suggestion`)
 - **Auteure** : Aya El Jebari (Agent 2)
 - **Code** : `agents/app/contracts/analyse.py`, `validation.py`,
   `schemas/analyse.v1.json`, `schemas/exemples/` ; `agents/app/actions/`
@@ -31,8 +32,8 @@ nouvelle version la suit. Le destinataire garde la version la plus grande.
 | Incident | `title` ; `type` (6 types) ; `environment` ; `components` (1 à 10) ; `event_ids` (10 derniers au plus) ; `stats` (`events_count`, `first_seen`, `last_seen`) |
 | Criticité | `criticality` (LOW à CRITICAL) ; `source_severity` ; `criticality_reasons` (`factor`, `effect` de -3 à 3) |
 | Analyse | `analysis_status` (`PRELIMINARY`, `COMPLETE`, `DEGRADED`, `INCOMPLETE`) ; `method` (`RULE`, `LLM`) ; `summary` ; `probable_cause` ; `evidence` ; `confidence` (0 à 1) ; `human_review_required` |
-| Action | `recommended_action` (facultative) : `action_id`, `target`, `justification`, `risk`, `requires_approval` |
-| IA | `rag_sources` (`document`, `score`) ; `llm_meta` (`provider`, `model`, `attempts`, `failure_cause`) |
+| Action | `recommended_action` (facultative) : `action_id`, `target`, `justification`, `risk`, `requires_approval` ; `unverified_suggestion` (facultative : idée du LLM hors catalogue, texte à lire, jamais une action) |
+| IA | `rag_sources` (`document`, `document_version`, `section`, `score` ; seulement les passages cités) ; `rag_status` (`USED`, `NOT_USED`, `NONE_RELEVANT`, `UNAVAILABLE`, `DISABLED`, `NOT_CONSULTED`) ; `llm_meta` (`provider`, `model`, `attempts`, `failure_cause`) |
 | Mise à jour | `changes_from_previous` (`CRITICALITY`, `ACTION`, `APPROVAL`) |
 
 ### Versions

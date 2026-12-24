@@ -184,47 +184,150 @@ Un agent n'envoie donc jamais un statut de traitement. S'il en envoie un, la val
 >
 > **Côté backend** : à ce jour, tous les champs nécessaires ne sont pas encore décidés. Le backend les ajoutera donc plus tard (colonnes, statuts, validation), **après votre décision**, une fois que vous les aurez ajoutés dans votre contrat (`agents/app/contracts/`), **en parallèle** avec le développement des API nécessaires.
 
-### Message A : incident et analyse (agent 2 → backend)
+### Message A : analyse d'un incident (agent 2 → backend)
 
 `POST /api/v1/internal/incidents`
 
+> **Décidé par l'équipe IA** (contrat 1.1, 21 décembre 2026). La référence est le contrat du code : `agents/app/contracts/analyse.py`, son schéma JSON `agents/app/contracts/schemas/analyse.v1.json` et ses exemples dans `agents/app/contracts/schemas/exemples/`. **En cas d'écart avec cette section, le schéma fait foi.** Les raisons des choix sont dans l'ADR 0004.
+
+Le message est **une analyse complète** d'un incident, jamais un simple changement. Une analyse envoyée n'est jamais modifiée : quand l'agent 2 en sait plus, il envoie une **nouvelle version** du même incident.
+
 ```json
 {
-  "schema_version": "1.0",
-  "id": "uuid de l'analyse",
-  "trace_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
-  "incident": {
-    "id": "uuid de l'incident, créé par l'agent 2",
-    "title": "Le backend redémarre en boucle",
-    "type": "BACKEND",
-    "severity": "HIGH",
-    "component": "backend",
-    "environment": "PRODUCTION",
-    "event_ids": ["uuid de l'événement 1", "uuid de l'événement 2"]
+  "schema_version": "1.1",
+  "incident_id": "17a708cb-0f5c-4137-8834-938cda794484",
+  "version": 2,
+  "created_at": "2026-12-21T01:18:20Z",
+  "trace_id": "trace-backend-down-0940",
+  "config_version": 1,
+  "title": "Service indisponible sur backend (PRODUCTION)",
+  "type": "BACKEND",
+  "environment": "PRODUCTION",
+  "components": ["backend"],
+  "event_ids": ["8a1d4c2e-5b7f-4e9a-8c3d-1f2e3a4b5c6d"],
+  "stats": {
+    "events_count": 1,
+    "first_seen": "2026-12-16T09:40:00Z",
+    "last_seen": "2026-12-16T09:40:00Z"
   },
-  "analysis": {
-    "method": "LLM",
-    "needs_review": false,
-    "summary": "Le conteneur backend est arrêté par manque de mémoire, 14 fois en 20 minutes.",
-    "probable_cause": "Limite mémoire du conteneur trop basse.",
-    "recommendation": "Vérifier la consommation, puis augmenter la limite mémoire.",
-    "confidence": 0.82,
-    "llm_model": "llama3.1:8b",
-    "rag_sources": [{ "document": "runbook-oom.md", "chunk_id": "c3", "score": 0.81 }]
-  }
+  "criticality": "CRITICAL",
+  "source_severity": "HIGH",
+  "criticality_reasons": [
+    { "factor": "production", "effect": 1 },
+    { "factor": "composant_critique", "effect": 1 },
+    { "factor": "plafond", "effect": -1 }
+  ],
+  "analysis_status": "COMPLETE",
+  "method": "LLM",
+  "summary": "1 événement depuis le 2026-12-16 09:40 UTC, criticité CRITICAL. Analyse par le LLM terminée.",
+  "probable_cause": "Mémoire épuisée dans le backend : le processus php-fpm a été tué, d'où le 502 du health check.",
+  "evidence": [
+    "Allowed memory size of 134217728 bytes exhausted (tried to allocate 20480 bytes)",
+    "php-fpm: child 41 exited on signal 9 (SIGKILL)",
+    "nginx: \"GET /api/health\" 502"
+  ],
+  "confidence": 0.95,
+  "human_review_required": false,
+  "recommended_action": {
+    "action_id": "get_container_state",
+    "target": "backend",
+    "justification": "Vérifier OOMKilled, le code de sortie et la limite mémoire avant d'ajuster la configuration.",
+    "risk": "LOW",
+    "requires_approval": false
+  },
+  "rag_sources": [
+    { "document": "conteneur_oom", "document_version": 2, "section": "Remediations", "score": 0.66 },
+    { "document": "conteneur_oom", "document_version": 2, "section": "Checks", "score": 0.64 }
+  ],
+  "rag_status": "USED",
+  "llm_meta": { "provider": "openai", "model": "openai/gpt-oss-120b", "attempts": 1 },
+  "changes_from_previous": ["ACTION"]
 }
 ```
 
-- `id` (en haut) identifie **cette analyse** ; `incident.id` identifie **l'incident**, qui peut recevoir plusieurs analyses.
-- **Nouvel événement lié à un incident existant** : l'agent 2 renvoie le **même** `incident.id` avec les nouveaux `event_ids`. Le backend les ajoute à l'incident existant au lieu d'en créer un autre.
-- `event_ids` : les `id` (UUID) des Événements regroupés, au moins un.
-- `type` : `BACKEND`, `FRONTEND`, `PIPELINE`, `VULNERABILITY`, `INFRASTRUCTURE`, `AI`. Il désigne l'équipe prévenue (voir section 8 pour le composant `UNKNOWN`).
-- `severity` : au moins `LOW`. **`INFO` est refusé** : un incident retenu par les règles ou le LLM est un vrai problème.
-- `method` : `RULE` (règle déterministe), `LLM` (LLM avec RAG) ou **`FALLBACK`** (le LLM a échoué ou n'était pas assez sûr : l'agent 2 s'est replié sur les règles).
-- `needs_review` : `true` si un humain doit vérifier l'analyse (toujours le cas avec `FALLBACK`).
-- `confidence` et `llm_model` : obligatoires si `method` = `LLM`. `confidence` est entre `0` et `1`.
-- `rag_sources` : uniquement des documents **réellement retrouvés** par le RAG.
-- Ce que fait le backend : il crée ou complète l'incident, enregistre l'analyse et fait passer les événements regroupés à `ANALYZED`.
+#### Identité et versions
+
+- `incident_id` : UUID créé par l'agent 2. C'est lui qui regroupe les événements et décide qu'un incident existe.
+- `version` : 1, 2… Le couple (`incident_id`, `version`) identifie une analyse.
+- La version 1 est **soit `PRELIMINARY`** (premier avis par règles, envoyé tout de suite pour un incident HIGH ou CRITICAL, en attendant le LLM), **soit déjà finale**. Une version 2 ne suit qu'une version `PRELIMINARY`.
+- `changes_from_previous` : absent en version 1 ; à partir de la version 2, liste de ce qui a changé (vide si rien) : `CRITICALITY`, `ACTION`, `APPROVAL`.
+- `schema_version` : `"1.1"`. `config_version` : version de la configuration (règles, catalogues) utilisée pour l'analyse. `trace_id` : recopié de l'événement.
+
+#### Incident
+
+- `title` (200 caractères au plus), `type` (les 6 types), `environment`.
+- `components` : 1 à 10, chacun un `id` du catalogue ou `UNKNOWN` (section 8).
+- `event_ids` : 1 à 10, les événements les plus récents de l'incident.
+- `stats` : `events_count`, `first_seen`, `last_seen`.
+- **Nouvel événement lié à un incident existant** : l'agent 2 envoie une nouvelle version avec le **même** `incident_id`, des `event_ids` et des `stats` à jour. Le backend ajoute les nouveaux événements à l'incident existant au lieu d'en créer un autre.
+
+#### Criticité
+
+- `criticality` : `LOW`, `MEDIUM`, `HIGH` ou `CRITICAL`. `INFO` n'existe pas ici : un incident retenu est un vrai problème.
+- `source_severity` : la gravité d'origine de l'événement.
+- `criticality_reasons` : explique le calcul. Chaque raison a un `factor` (code) et un `effect` (de −3 à +3). On part de `source_severity`, on ajoute les effets, on obtient `criticality`. Codes actuels :
+
+| `factor` | Signification |
+|---|---|
+| `production` | l'incident touche la production |
+| `composant_critique` | si ce composant tombe, le service s'arrête pour les utilisateurs |
+| `persistance` | le même problème s'est répété plus de 10 fois |
+| `kev` | vulnérabilité activement exploitée (liste KEV) |
+| `plafond` | ramène le total à `CRITICAL`, le maximum |
+| `maintien_incident` | la criticité d'un incident ouvert ne redescend pas |
+
+- La criticité d'une version n'est jamais inférieure à celle de la précédente : seul un humain peut la baisser.
+
+#### Analyse
+
+- `analysis_status` :
+
+| Valeur | Signification |
+|---|---|
+| `PRELIMINARY` | premier avis par règles, la suite arrive |
+| `COMPLETE` | analyse terminée |
+| `INCOMPLETE` | pas de cause trouvée, ou analyse interrompue : jamais d'action, revue humaine obligatoire |
+| `DEGRADED` | le LLM a échoué : repli sur les règles (`method` = `RULE`, `llm_meta.failure_cause` rempli), revue humaine obligatoire |
+
+- `method` : `RULE` ou `LLM`. Un repli après un échec du LLM s'écrit `DEGRADED` avec `RULE` (il n'y a pas de valeur `FALLBACK`).
+- `summary` (2000 caractères au plus) ; `probable_cause` (1000 au plus, facultatif).
+- `evidence` : extraits recopiés des données réellement lues (logs, état d'un conteneur…), vérifiés par l'agent 2. Jamais tirés de la documentation.
+- `confidence` : de 0 à 1, **calculée par l'agent 2** à partir des preuves vérifiées (ce n'est pas l'avis du LLM). Obligatoire si `method` = `LLM`. Au plus 0,5 pour une analyse `INCOMPLETE`.
+- `human_review_required` : un humain doit vérifier **l'analyse** (confiance sous le seuil, action à approuver, `DEGRADED` ou `INCOMPLETE`).
+
+#### Action proposée
+
+- `recommended_action` (facultative) : `action_id` (catalogue fermé des actions), `target` (composant), `justification`, `risk`, `requires_approval`.
+- **Proposée ne veut pas dire exécutée** : l'exécution passe par la demande d'approbation (message B).
+- `requires_approval` porte sur **l'action** (il vient du catalogue) ; `human_review_required` porte sur **la fiabilité de l'analyse**. Les deux sont indépendants. Une action de risque `HIGH` ou `CRITICAL` exige toujours une approbation.
+- `unverified_suggestion` (facultatif, 200 caractères au plus) : une idée du LLM hors catalogue. À afficher **en texte brut**, avec la mention « suggestion non vérifiée ». Elle n'est jamais approuvable ni exécutable.
+
+#### Documentation (RAG) et LLM
+
+- `rag_status` (obligatoire) : ce que la documentation a apporté à l'analyse.
+
+| Valeur | Signification |
+|---|---|
+| `USED` | au moins un passage cité (voir `rag_sources`) |
+| `NOT_USED` | des passages trouvés, aucun cité |
+| `NONE_RELEVANT` | aucune fiche pertinente : documentation à écrire |
+| `UNAVAILABLE` | documentation en panne |
+| `DISABLED` | documentation désactivée volontairement (ce n'est pas une panne) |
+| `NOT_CONSULTED` | analyse par règle, sans LLM |
+
+- `rag_sources` : seulement les passages **réellement cités** par l'analyse, dans l'ordre. Chacun indique `document` (identifiant de la fiche, par exemple `conteneur_oom`), `document_version` (version de la fiche utilisée), `section` (partie de la fiche, par exemple `Checks`) et `score` (pertinence, de 0 à 1). `rag_status` vaut `USED` si et seulement si `rag_sources` n'est pas vide.
+- `llm_meta` : absent si aucun LLM n'a été appelé (alors `rag_status` = `NOT_CONSULTED`). Sinon : `provider`, `model`, `attempts`, `failure_cause` (code court, jamais un message d'erreur).
+
+#### Ce que fait le backend
+
+- Il crée l'incident à la première version reçue, puis le complète.
+- Il garde la **version la plus grande**. Une version déjà reçue avec le même contenu reçoit `200` ; avec un contenu différent, `409` (section 5).
+- Il fait passer les événements regroupés à `ANALYZED`.
+- Il refuse (`422`) un message qui ne respecte pas le schéma, y compris une `schema_version` inconnue.
+
+#### Point à décider : l'`id` du message (section 2)
+
+La section 2 demande un `id` unique par message. L'analyse n'en a pas encore : le couple (`incident_id`, `version`) joue ce rôle, et il reste identique quand un message est renvoyé. **Proposition de l'équipe IA** : ajouter un `id` calculé à partir de ce couple (UUID version 5). Il respecte la règle commune et reste identique en cas de renvoi. À valider avec le backend.
 
 ### Message B : demande d'approbation (orchestrateur → backend)
 
@@ -452,7 +555,7 @@ Le bouton **« Tester la connexion »** (administrateur) n'appelle pas les agent
 | Route `POST /api/v1/internal/events` : validation, recherche de la source, doublons, réponses de la section 5 | Maintenant |
 | Validation de `component` : minuscules, chiffres et tirets, **ou** `UNKNOWN` | Avec la route |
 | Table des événements rejetés, avec la raison du refus | Plus tard |
-| Agent 2 : colonnes et statuts nécessaires à la section 9 (`FALLBACK`, `needs_review`, `action_type`, `target`, `expires_at`, `EXPIRED`, `EXECUTED`, `FAILED`…) | Quand l'équipe IA aura validé la section 9 |
+| Agent 2 : colonnes de l'analyse (message A : `analysis_status`, `version`, `changes_from_previous`, `criticality_reasons`, `evidence`, `human_review_required`, `recommended_action`, `unverified_suggestion`, `rag_status`, `llm_meta`) ; colonnes et statuts de l'approbation (message B : `expires_at`, `EXPIRED`, `EXECUTED`, `FAILED`…) | Message A : maintenant (contrat 1.1 décidé). Message B : quand l'équipe IA aura validé la suite de la section 9 |
 | Agent 2 : routes des messages A, B et D, appel du message C, passage automatique des demandes à `EXPIRED` | Après les colonnes |
 | Agent 3 : colonnes de la section 10 (`external_id`, `trace_id`, `approval_id`, `attempts`) et routes des messages E et F | Quand l'équipe IA aura validé la section 10 |
 | ~~Paramètres > IA (`GET /api/v1/settings/ai`, choix du fournisseur, test du LLM, route interne `settings/llm`)~~ ✅ Fait (section 11) | — |
