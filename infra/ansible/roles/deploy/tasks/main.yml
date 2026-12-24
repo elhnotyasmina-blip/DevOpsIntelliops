@@ -53,25 +53,28 @@
     group: root
     mode: "0750"
 
+# Meme chemin relatif que dans le depot, pour les fichiers Compose comme pour les annexes :
+# deux fichiers de meme nom (ex. monitoring/compose/vm-app.yml et infra/edge/compose/vm-app.yml)
+# ne s'ecrasent pas, et les montages "./..." du Compose restent valides.
+# "select" ecarte le dossier vide (fichier a la racine) : le dossier du projet garde son 0750.
+- name: Creer les sous-dossiers des fichiers Compose et annexes
+  ansible.builtin.file:
+    path: "{{ deploy_dossier }}/{{ deploy_projet }}/{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ (deploy_compose_fichiers + deploy_fichiers_annexes) | map('dirname') | select | unique | list }}"
+
 - name: Copier les fichiers Compose
   ansible.builtin.copy:
     src: "{{ deploy_source }}/{{ item }}"
-    dest: "{{ deploy_dossier }}/{{ deploy_projet }}/{{ item | basename }}"
+    dest: "{{ deploy_dossier }}/{{ deploy_projet }}/{{ item }}"
     owner: root
     group: root
     mode: "0640"
   loop: "{{ deploy_compose_fichiers }}"
 
-- name: Creer les dossiers des fichiers annexes
-  ansible.builtin.file:
-    path: "{{ deploy_dossier }}/{{ deploy_projet }}/{{ item | dirname }}"
-    state: directory
-    owner: root
-    group: root
-    mode: "0755"
-  loop: "{{ deploy_fichiers_annexes }}"
-
-# Meme chemin relatif que dans le depot : les montages "./infra/..." du Compose restent valides.
 # Lisibles par tous : les conteneurs (ex. utilisateur postgres) doivent les lire ; aucun secret ici.
 - name: Copier les fichiers annexes montes par le Compose
   ansible.builtin.copy:
@@ -113,7 +116,7 @@
   community.docker.docker_compose_v2:
     project_src: "{{ deploy_dossier }}/{{ deploy_projet }}"
     project_name: "{{ deploy_projet }}"
-    files: "{{ deploy_compose_fichiers | map('basename') | list }}"
+    files: "{{ deploy_compose_fichiers }}"
     state: present
     pull: "{{ deploy_pull }}"
     remove_orphans: true
