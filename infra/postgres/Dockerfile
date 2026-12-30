@@ -6,7 +6,7 @@
 # installerait aussi un serveur PostgreSQL 18 complet a cote du 16 (poids et failles inutiles).
 
 # Meme version que docker-compose.yml (dev) : une base creee par l'une est lisible par l'autre
-ARG POSTGRES_IMAGE=postgres:16.16-alpine@sha256:81e77a4833487b8132fe4b00bedd39dc3f74b8641e387f19312a48f7de218c2e
+ARG POSTGRES_IMAGE=postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
 
 # ----------------------------------------------------------------- compilation
 FROM ${POSTGRES_IMAGE} AS build
